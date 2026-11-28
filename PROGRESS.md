@@ -1004,7 +1004,12 @@ Owner requests (2026-11-11). Release notes: `docs/release-notes/0.4.8.md`. Built
 | 0.4.15 | Ink and canvas drawings in print and export; text selection and find inside a PDF block | built, waiting for device test |
 | 0.5 | Sync between your own devices: LocalSend-style direct sync and the home server as an always-on device. Slices 0.5.0 to 0.5.6, see `docs/v0.5-plan.md`. 25 extra features were added to 0.5.3 to 0.5.6 on 2026-11-17. The browser client moved to a later release | 0.5.0 to 0.5.2 built, not tried on two devices; 0.5.3 next |
 | 0.6 | Offline choices per item, storage page, sharing into ScaleNote and quick capture, on every device (Windows, Linux and Android). Slices 0.6.0 to 0.6.4, see `docs/v0.6-plan.md` | 0.6.0 built (partial sync in the core); 0.6.1 (offline choices in the app) next |
-| 1.0.0 | Hardening, accessibility, tests on every device | not started |
+| 0.7.0 | Animations in pages: `/animation`, steps drawn on the canvas, shown as steps, a video or a loop (see `docs/v0.7.0-animation.md`) | built; fixes after the owner's first try built |
+| 0.8.0 | Writing for studying (schedule set by the owner, 2026-11-28): math in the text, footnotes, code blocks with a language, colours and folding, better tables (a bar for the selected cell, simple formulas), toggle headings; and the automatic Fedora install check | planned |
+| 0.9.0 | The 3DS app, reading (owner, 2026-11-28): a .3dsx and a .cia; pairing with the same encryption as the other devices; the pages chosen to keep on the 3DS synced to its SD card; reading pages with their PDF slides on the 3DS, scrolling and zooming. Barebones on purpose: for when the laptop is out of charge | planned |
+| 0.10.0 | The 3DS app, taking notes (owner, 2026-11-28): drawing over the text, drawing on the page's canvas, pen tools (pen, highlighter, eraser, colours, widths, undo), and the new ink synced back and joined like ink from other devices | planned |
+| 0.11.0 | Organising and time (owner, 2026-11-28): tag colours and tag tools (suggestions while typing `#`, rename and merge), archive and bookmarks, reminders with notifications, date settings (first day of the week, week numbers, ISO dates) | planned |
+| 1.0.0 | Hardening, accessibility, tests on every device (the 3DS included) | not started |
 | 1.1 | Planning and calendar, templates, daily notes | not started |
 | 1.2 | AI assistant and the model Cookbook | not started |
 | 1.3 | Memory | not started |
@@ -1017,7 +1022,7 @@ Owner requests (2026-11-11). Release notes: `docs/release-notes/0.4.8.md`. Built
 | 1.10 | Rich blocks, link paste, saving whole web pages | not started |
 | 1.11 | Database views | not started |
 | 1.12 | Graph view, canvas polish, handwriting search | not started |
-| 1.13 | 3DS drawing clients | not started |
+| 1.13 | (moved: the 3DS app is 0.9.0 and 0.10.0) | — |
 | 1.14 | OneNote import | not started |
 | 1.15 | Dutch translation | not started |
 | 2.0.0 | Public release: security gates, outside review, signed builds | not started |

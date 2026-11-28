@@ -9,6 +9,16 @@ Written 2026-11-17 from the owner's decisions. These are features the owner want
 - **Opt-in rule.** Anything that suggests, shows or collects something on its own is **off until the user switches it on**. This covers suggested connections between pages, home widgets, the calendar, app lock, and statistics. It follows the same rule as the AI assistant: when a feature is off, no part of it is loaded and nothing for it appears in the interface.
 - **Each feature gets its own slice**, its own branch and pull request, and the usual checks from `CLAUDE.md`.
 
+## Given a version on 2026-11-28
+
+The owner moved these before 1.0.0, at least four things per .0 version (see the roadmap table in `PROGRESS.md`):
+
+- **0.8.0:** math, footnotes, code in many languages, better tables with table formulas, toggle headings, and the Fedora install check.
+- **0.9.0 and 0.10.0:** the 3DS app (was 1.13), as a .3dsx and a .cia. Barebones on purpose: when the laptop is out of charge, read pages and PDF slides that were added on the laptop, and take notes by drawing over the text and on the page's canvas. Synced with the other devices.
+- **0.11.0:** tag colours (with tag suggestions, rename and merge), archive and bookmarks, reminders, date and time settings.
+
+Some items below were built in the 0.5 extras since this file was written (app lock, About and Shortcuts pages, zoom, true black, back and forward, device rename, the backup screen, tray and open at login, folder colours). Check `PROGRESS.md` before planning any of them.
+
 ## Decide early (hard to change later)
 
 - **Settings are described as data once**, and each screen is built from that description. A computer shows a sidebar, a phone shows a full-screen list. Platform-only settings (for example tray or open at login) are simply not listed on platforms that cannot use them.
