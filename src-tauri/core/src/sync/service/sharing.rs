@@ -10,7 +10,7 @@ use super::super::invite::{Answer, Invitation, KIND_INVITE, KIND_INVITE_ANSWER, 
 use super::super::space::ShareMap;
 use super::super::shares::{Share, Shares, State, MAX_KEYS};
 use super::super::{Result, SyncError};
-use super::{connect_to, lock, record, record_changed, EventKind, Service, Shared, IO_TIMEOUT, KIND_REFUSED};
+use super::{connect_to, lock, record, record_changed, wait_for, EventKind, Service, Shared, IO_TIMEOUT, KIND_REFUSED, SERVE_WAIT};
 use std::net::{IpAddr, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -345,7 +345,9 @@ impl Service {
     /// One share sync with one device of another person.
     fn sync_share_with(&self, share: &Share, root: &std::path::Path, own_name: &str, person: &str, key: &[u8; KEY_LEN], address: &str) -> Result<super::super::engine::Report> {
         let shared = &self.shared;
-        let _session = self.take_session()?;
+        // A sync that just ended may still be closing (the other side's answer has come, but this
+        // side's part has not let go yet): wait a little for it, as a sync with an own device does.
+        let _session = self.wait_for_session(SERVE_WAIT)?;
         let mut channel = open_to(shared, address, &[*key])?;
         channel.stream().set_read_timeout(Some(super::SYNC_TIMEOUT))?;
         channel.stream().set_write_timeout(Some(super::SYNC_TIMEOUT))?;
@@ -473,13 +475,11 @@ pub(super) fn serve_share(shared: &Shared, channel: &mut Channel<TcpStream>, bod
     if !allowed {
         return refuse(shared, channel, "sync is paused");
     }
-    let guard = match shared.session.try_lock() {
-        Ok(guard) => guard,
-        Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-        Err(std::sync::TryLockError::WouldBlock) => {
-            let _ = channel.send(&[super::KIND_NO]);
-            return Err(SyncError::Refused("sync is busy"));
-        }
+    // Waits for a running sync like the answer to an own device does (serve in service.rs):
+    // refusing at once made a share sync fail when it came right after another sync.
+    let Some(guard) = wait_for(&shared.session, SERVE_WAIT) else {
+        let _ = channel.send(&[super::KIND_NO]);
+        return Err(SyncError::Refused("sync is busy"));
     };
     channel.stream().set_read_timeout(Some(super::SYNC_TIMEOUT))?;
     channel.stream().set_write_timeout(Some(super::SYNC_TIMEOUT))?;
