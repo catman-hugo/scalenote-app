@@ -11019,8 +11019,8 @@ await test("What's new on Android is the short list for Android, with a button t
   const text = await whatsNewText(page);
   assert.match(text, /Conflict copies opens at once/);
   assert.match(text, /About 11 MB instead of 164 MB/, "the line only for Android is there");
-  assert.doesNotMatch(text, /a hand over the grip/i, "the line only for computers is not");
-  assert.doesNotMatch(text, /Now only what changed is painted again|<!--|-->/);
+  assert.doesNotMatch(text, /Fedora package/i, "a line only for Linux is not");
+  assert.doesNotMatch(text, /Prices like|<!--|-->/);
   assert.doesNotMatch(text, /^(Android|Computers|Linux|Windows):/m);
   await page.click("#whatsNewFull");
   assert.deepEqual(await page.evaluate(() => window.__mock.opened), [`https://github.com/catman-hugo/scalenote-app/releases/tag/v${VERSION}`]);
@@ -11030,16 +11030,15 @@ await test("What's new from About on Windows is the short list for computers, wi
   await openAboutNotes(page);
   const text = await whatsNewText(page);
   assert.match(text, /Conflict copies opens at once/);
-  assert.match(text, /a hand over the grip/i, "the line only for computers is there");
   assert.doesNotMatch(text, /164 MB/, "the line only for Android is not");
-  assert.doesNotMatch(text, /Now only what changed is painted again|<!--/i);
+  assert.doesNotMatch(text, /Prices like|<!--/i);
   assert.equal(await page.isVisible("#whatsNewFull"), true);
 }, { viewport: { width: 1000, height: 800 }, settings: existingUser({ updates: false }), userAgent: WINDOWS_UA });
 
 await test("after an update downloaded with the app's Download button, a computer shows the full notes for its system once", async (page) => {
   await page.waitForSelector("#whatsnew[open]");
   const text = await whatsNewText(page);
-  assert.match(text, /Now only what changed is painted again/);
+  assert.match(text, /Prices like/);
   // These notes are the same for every system: only the hidden short list must stay out.
   assert.doesNotMatch(text, /<!--|-->|Videos and loops no longer show/i);
   assert.equal(await page.isVisible("#whatsNewFull"), false);
@@ -11051,7 +11050,7 @@ await test("after an update downloaded from GitHub, a computer shows the short l
   await page.waitForSelector("#whatsnew[open]");
   const text = await whatsNewText(page);
   assert.match(text, /Conflict copies opens at once/);
-  assert.doesNotMatch(text, /Now only what changed is painted again/i);
+  assert.doesNotMatch(text, /Prices like/i);
   assert.equal(await page.isVisible("#whatsNewFull"), true);
 }, { viewport: { width: 1000, height: 800 }, settings: existingUser({ lastSeenVersion: "0.0.1", updates: false }), userAgent: WINDOWS_UA });
 
@@ -11059,7 +11058,7 @@ await test("after an update a phone always shows the short list, even when the a
   await page.waitForSelector("#whatsnew[open]");
   const text = await whatsNewText(page);
   assert.match(text, /Conflict copies opens at once/);
-  assert.doesNotMatch(text, /Now only what changed is painted again/);
+  assert.doesNotMatch(text, /Prices like/);
 }, { viewport: { width: 390, height: 800 }, settings: existingUser({ lastSeenVersion: "0.0.1", downloadedInApp: VERSION, updates: false }), userAgent: ANDROID_UA });
 
 await test("the Pen test records keys a pen button sends, so a button tapped away from the screen can be found", async (page) => {
