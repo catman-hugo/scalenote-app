@@ -9,6 +9,7 @@ Last updated: 2026-11-28; 0.7.1 (fixes after trying 0.7.0) built, not tried on a
 Plan: `docs/v0.8.0-plan.md`. Slices, one pull request each:
 
 - Fedora check: built (branch `feature/v0.8-fedora-check`). A job installs the .rpm on Fedora and starts the app on a virtual screen for 20 seconds. Its first run is on GitHub.
+- Math: built, not tried on a real device (branch `feature/v0.8-math`). `$x^2$` in a sentence and `$$ … $$` blocks (one line, or `$$` lines around the formula) are shown as formulas with KaTeX 0.18.11 as MathML (no style sheet or fonts; the app's content rules forbid KaTeX's inline styles). The `$` rule follows Obsidian, so prices stay text. Click a formula (or Enter on a selected one) to change it in a small box with a live preview; a formula KaTeX cannot read shows its text in the error colour. Typing `$a+b$` makes a formula; `/math` adds a block, and a block left empty is taken away. A paragraph keeps being editable only when every formula comes back exactly (`sameMath` in `web/mathrules.js`); untouched blocks are written byte for byte as before. KaTeX runs with `trust: false` and size limits; formulas over 4000 characters stay text. Also fixed on the way: the text formatting bar no longer shows for a selected formula or link. Tests: `tests/mathrules.test.mjs`, four browser tests; screenshots in light and dark checked.
 
 ## 0.7.1: built, not tried on a real device (fixes after the owner tried 0.7.0)
 

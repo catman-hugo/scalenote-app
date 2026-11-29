@@ -11,6 +11,7 @@
 // This file has no editor code in it, so it can be tested on its own.
 
 import { readAnimationFence } from "./animfence.js";
+import { mathBlockEnd, opensMathBlock } from "./mathrules.js";
 
 import { withoutStyleSyntax } from "./inlinestyles.js";
 import { withoutTags } from "./tagrules.js";
@@ -55,7 +56,8 @@ const RAW_LINE_START = /^(<(?!\/?(?:u|sub|sup)>|span (?:style="color:|class="sn-
 const UNSAFE_INLINE = [
   /\[\[|\]\]/, // embeds and anything that is not a well formed link (links are taken out first)
   /==[^=\s][^=]*==/, // a highlight-like "==" pair that is not well formed
-  /\$[^$\s][^$\n]*\$/, // inline math
+  // Inline math (`$x$`) is no longer here (0.8.0): the editor shows it, and compose.js checks
+  // that every formula is written back exactly (see mathrules.js).
   /<[^>\n]+>/, // html and autolinks
   /!\[/, // images
   /\[\^/, // footnote references
@@ -119,6 +121,12 @@ function readBlock(lines, i) {
   if (DETAILS_OPEN.test(first)) {
     const end = findDetailsEnd(lines, i);
     if (end !== -1) return [end, "details"];
+  }
+  // A math block (0.8.0): `$$x$$` on one line, or `$$` lines around the formula. Anything else
+  // starting with `$$` stays raw, as before.
+  if (opensMathBlock(first)) {
+    const end = mathBlockEnd(lines.map((line) => line.text), i);
+    if (end !== -1) return [end, "mathblock"];
   }
   if (RAW_LINE_START.test(first)) return [skipToBlank(lines, i), "raw"];
   if (HEADING.test(first)) return [i, hasUnsafeInline(first) ? "raw" : "heading"];

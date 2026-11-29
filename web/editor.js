@@ -22,6 +22,7 @@ import { Highlight, Subscript, Superscript, Colour } from "./inlinemarks.js";
 import { Tags } from "./tags.js";
 import { Wikilink } from "./wikilinks.js";
 import { ToggleFold } from "./togglefold.js";
+import { InlineMath, MathBlock } from "./math.js";
 
 // Pictures: the same path for paste, drop and the slash menu. The file is copied into the
 // vault first, and only then an image block is placed in the note.
@@ -182,7 +183,7 @@ const SourceKeeper = Extension.create({
     const keep = { default: null, rendered: false };
     return [
       {
-        types: ["paragraph", "heading", "bulletList", "orderedList", "taskList", "blockquote", "codeBlock", "horizontalRule", "callout", "columns", "toggle", "table", "imageBlock", "pdfBlock", "canvasBlock", "animationBlock"],
+        types: ["paragraph", "heading", "bulletList", "orderedList", "taskList", "blockquote", "codeBlock", "horizontalRule", "callout", "columns", "toggle", "table", "imageBlock", "pdfBlock", "canvasBlock", "animationBlock", "mathBlock"],
         attributes: { src: keep, base: keep, gap: keep, idx: keep },
       },
       // Only paragraphs can carry a block link id on their last line.
@@ -338,6 +339,12 @@ function slashItems() {
         canvasOptions.createAnimation().then((id) => id && e.chain().focus().insertContent([{ type: "animationBlock", attrs: { id } }, { type: "paragraph" }]).run());
       },
     },
+    {
+      id: "math",
+      title: s.math,
+      words: "math formula equation latex katex tex sum fraction",
+      run: (e, r) => clear(e, r).insertMathBlock().run(),
+    },
     { id: "table", title: s.table, words: "table grid rows columns", run: (e, r) => clear(e, r).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
   ];
 }
@@ -492,6 +499,8 @@ export function createEditor(element, onChange, options = {}) {
         renderPicker: () => renderSlashMenu(strings.wikilinks.noPages),
       }),
       Tags.configure({ open: options.openTag || (() => {}) }),
+      InlineMath,
+      MathBlock,
       SourceKeeper,
       RawBlock,
       Callout,

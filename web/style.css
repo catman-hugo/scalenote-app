@@ -2302,3 +2302,40 @@ button.storage-row:hover { background: var(--bg-hover); }
 .dialog-error { color: var(--kind-warn); font-size: var(--text-s); }
 .dialog-error[hidden] { display: none; }
 .animation-block-paper { display: none; }
+
+/* ---------- math (0.8.0): formulas shown as MathML by KaTeX ---------- */
+.math-inline { cursor: pointer; border-radius: 3px; padding: 0 1px; }
+.math-block { cursor: pointer; margin: var(--space-2) 0; padding: var(--space-1) 0; text-align: center; overflow-x: auto; border-radius: var(--radius); }
+.math-inline:hover, .math-block:hover { background: var(--bg-hover); }
+.math-inline.selected, .math-block.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
+.math-shown math { font-size: 1.1em; }
+.math-block .math-shown math { font-size: 1.2em; }
+.math-error { color: var(--bad); font-family: var(--mono); font-size: var(--text-s); }
+.math-empty { color: var(--text-soft); font-size: var(--text-s); }
+.math-box {
+  position: fixed;
+  z-index: 40;
+  width: min(420px, calc(100vw - 16px));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  padding: var(--space-2);
+}
+.math-source {
+  width: 100%;
+  resize: vertical;
+  font-family: var(--mono);
+  font-size: var(--text-s);
+  color: var(--text);
+  background: var(--bg-code);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--space-1) var(--space-2);
+}
+.math-preview { min-height: 1.6em; text-align: center; overflow-x: auto; }
+.math-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.math-hint { margin: 0; color: var(--text-soft); font-size: var(--text-s); }
