@@ -448,6 +448,35 @@ await test("/footnote adds the next number and its note at the end of the page",
   assert.equal(await page.locator(".footnote-text").textContent(), "The new note.");
 });
 
+// ---------- toggle headings (0.8.0) ----------
+
+await test("a heading folds what is under it up to the next heading of its level, without changing the file", async (page) => {
+  const text = "# Alpha\n\nalpha text\n\n## Beta\n\nbeta text\n\n# Gamma\n\ngamma text\n\n# Empty\n";
+  await openSeeded(page, "H.md", text);
+  assert.equal(await page.locator(".heading-fold").count(), 3, "a heading with nothing under it has no arrow");
+  await page.hover(".note-body h1 >> nth=0");
+  await page.click(".note-body h1 >> nth=0 >> .heading-fold");
+  for (const hidden of ["alpha text", "beta text"]) assert.equal(await page.locator(".note-body p", { hasText: hidden }).isVisible(), false, hidden);
+  assert.equal(await page.locator(".note-body h2").isVisible(), false);
+  assert.equal(await page.locator(".note-body p", { hasText: "gamma text" }).isVisible(), true);
+  assert.equal(await page.locator(".heading-fold.is-folded").getAttribute("aria-label"), "Show this section (3 blocks)");
+  await page.click(".heading-fold.is-folded");
+  assert.equal(await page.locator(".note-body p", { hasText: "beta text" }).isVisible(), true);
+  await page.click("#newNote");
+  await page.waitForTimeout(800);
+  assert.equal((await files(page))["H.md"], text);
+});
+
+await test("folding the section the cursor is in moves the cursor to the heading", async (page) => {
+  await openSeeded(page, "H.md", "# Alpha\n\nalpha text\n");
+  await page.click(".note-body p");
+  await page.hover(".note-body h1");
+  await page.click(".heading-fold");
+  await page.keyboard.type("!");
+  await waitSaved(page);
+  assert.equal(bodyOfPage((await files(page))["H.md"]), "# Alpha!\n\nalpha text\n");
+});
+
 await test("the selection toolbar makes bold, italic, strike and code, and links", async (page) => {
   await openSeeded(page, "F.md", "alpha beta gamma\n");
   const p = page.locator(".note-body p");
