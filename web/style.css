@@ -2339,3 +2339,58 @@ button.storage-row:hover { background: var(--bg-hover); }
 .math-preview { min-height: 1.6em; text-align: center; overflow-x: auto; }
 .math-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .math-hint { margin: 0; color: var(--text-soft); font-size: var(--text-s); }
+
+/* ---------- code blocks (0.8.0): language picker, colours, folding ---------- */
+.code-block { position: relative; }
+.code-block pre { margin: 0; }
+.code-block.folded pre { overflow: hidden; }
+.code-language {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  z-index: 1;
+  font: inherit;
+  font-size: var(--text-s);
+  color: var(--text-soft);
+  background: var(--bg-code);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding: 2px var(--space-1);
+  cursor: pointer;
+  opacity: 0.8;
+}
+.code-language:hover, .code-language:focus { border-color: var(--line); opacity: 1; color: var(--text); }
+.code-language:disabled { cursor: default; }
+.code-fold {
+  display: block;
+  margin: var(--space-1) 0 0;
+  font: inherit;
+  font-size: var(--text-s);
+  color: var(--text-soft);
+  background: none;
+  border: none;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.code-fold:hover { color: var(--text); text-decoration: underline; }
+.code-fold[hidden] { display: none; }
+
+/* Colours by language (highlight.js class names). Few colours, each with a job. */
+.note-body pre .hljs-keyword, .note-body pre .hljs-selector-tag, .note-body pre .hljs-built_in, .note-body pre .hljs-literal { color: var(--code-keyword); }
+.note-body pre .hljs-string, .note-body pre .hljs-regexp, .note-body pre .hljs-attr-value, .note-body pre .hljs-template-string { color: var(--code-string); }
+.note-body pre .hljs-number, .note-body pre .hljs-symbol, .note-body pre .hljs-bullet { color: var(--code-number); }
+.note-body pre .hljs-comment, .note-body pre .hljs-quote, .note-body pre .hljs-meta { color: var(--code-comment); font-style: italic; }
+.note-body pre .hljs-title, .note-body pre .hljs-section, .note-body pre .hljs-name, .note-body pre .hljs-selector-class, .note-body pre .hljs-selector-id { color: var(--code-title); }
+.note-body pre .hljs-attr, .note-body pre .hljs-attribute, .note-body pre .hljs-variable, .note-body pre .hljs-property, .note-body pre .hljs-params, .note-body pre .hljs-type { color: var(--code-attr); }
+.note-body pre .hljs-addition { color: var(--code-string); }
+.note-body pre .hljs-deletion { color: var(--bad); }
+/* The code colours are the theme's own colours, so they are readable in every theme
+   (tests/themes.test.mjs checks those colours against the background). */
+:root {
+  --code-keyword: var(--accent);
+  --code-string: var(--kind-ok);
+  --code-number: var(--kind-warn);
+  --code-comment: var(--text-soft);
+  --code-title: var(--kind-info);
+  --code-attr: var(--bad);
+}
