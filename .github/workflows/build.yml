@@ -130,26 +130,72 @@ jobs:
 
   # The 3DS app (0.9.0): a separate program in C, built with devkitPro's tools in their own
   # container. The 3ds-dev group holds libctru, citro2d and the tools that make the .3dsx.
-  threeds:
-    name: 3DS (3dsx)
+  # makerom (Project_CTR) packs the 3DS app as a .cia; bannertool makes its Home Menu banner and
+  # icon. They are downloaded from their GitHub releases here, on the plain runner, and their
+  # checksums are printed; the container job then only builds.
+  threeds-tools:
+    name: 3DS packing tools
     runs-on: ubuntu-22.04
-    container: devkitpro/devkitarm:latest
+    steps:
+      - name: Get makerom and bannertool
+        run: |
+          mkdir -p tools work && cd work
+          curl --retry 3 -fSL -o makerom.zip https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.18.4/makerom-v0.18.4-ubuntu_x86_64.zip
+          curl --retry 3 -fSL -o bannertool.zip https://github.com/Steveice10/bannertool/releases/download/1.2.0/bannertool.zip
+          sha256sum makerom.zip bannertool.zip
+          unzip -q -o makerom.zip -d makerom
+          unzip -q -o bannertool.zip -d bannertool
+          find . -type f | head -n 30
+          cp "$(find makerom -type f -name makerom | head -n 1)" ../tools/makerom
+          cp "$(find bannertool -type f -path '*linux-x86_64*' -name bannertool | head -n 1)" ../tools/bannertool
+      - uses: actions/upload-artifact@v4
+        with:
+          name: threeds-tools
+          path: tools
+          if-no-files-found: error
+
+  threeds:
+    name: 3DS (3dsx, cia)
+    needs: threeds-tools
+    runs-on: ubuntu-22.04
+    # Pinned to one image (devkitARM r68, libctru 2.7.0, citro2d 1.7.0 when it was chosen).
+    container: devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
     steps:
       - uses: actions/checkout@v7
-      - name: Make sure the 3DS libraries are there
-        run: dkp-pacman -S --needed --noconfirm 3ds-dev
+      - name: The versions of the 3DS tools
+        run: dkp-pacman -Q devkitARM libctru citro2d citro3d 3dstools
       - name: Build the app
         working-directory: clients/3ds
         run: |
           version=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' ../../package.json)
           echo "Version $version"
           make SCALENOTE_VERSION="$version"
+          echo "$version" > /tmp/version
+      # makerom and bannertool come from the job before this one (see threeds-tools).
+      - uses: actions/download-artifact@v4
+        with:
+          name: threeds-tools
+          path: /tmp/tools
+      - name: Put the packing tools in place
+        run: |
+          cp /tmp/tools/makerom /tmp/tools/bannertool /usr/local/bin/
+          chmod +x /usr/local/bin/makerom /usr/local/bin/bannertool
+      - name: Make the cia
+        working-directory: clients/3ds
+        run: |
+          version=$(cat /tmp/version)
+          bannertool makebanner -i meta/banner.png -a meta/banner.wav -o build/banner.bnr
+          bannertool makesmdh -s "ScaleNote" -l "ScaleNote" -p "ScaleNote" -i icon.png -o build/icon.icn
+          makerom -f cia -o "ScaleNote_${version}_3ds.cia" -rsf meta/app.rsf -target t -desc app:4 \
+            -elf ScaleNote.elf -icon build/icon.icn -banner build/banner.bnr -exefslogo
           mv ScaleNote.3dsx "ScaleNote_${version}_3ds.3dsx"
-          ls -l *.3dsx
+          ls -l *.3dsx *.cia
       - uses: actions/upload-artifact@v4
         with:
           name: scalenote-3ds
-          path: clients/3ds/*.3dsx
+          path: |
+            clients/3ds/*.3dsx
+            clients/3ds/*.cia
           if-no-files-found: error
 
   # Installs the .rpm on Fedora and checks that the app starts there (0.8.0). The app is built on
