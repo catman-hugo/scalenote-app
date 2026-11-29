@@ -26,6 +26,7 @@ import { InlineMath, MathBlock } from "./math.js";
 import { CodeBlock } from "./codeblock.js";
 import { FootnoteRef } from "./footnote.js";
 import { HeadingFold } from "./headingfold.js";
+import { TableShow } from "./tableops.js";
 
 // Pictures: the same path for paste, drop and the slash menu. The file is copied into the
 // vault first, and only then an image block is placed in the note.
@@ -528,6 +529,7 @@ export function createEditor(element, onChange, options = {}) {
       CanvasBlock.configure({ drawing: options.canvasDrawing || (() => null) }),
       AnimationBlock.configure({ drawing: options.canvasDrawing || (() => null), edit: options.editAnimation || (() => {}), askSpeed: options.askSpeed || (async () => null) }),
       ...tableExtensions,
+      TableShow,
       SlashMenu,
       LinkShortcut,
       BlockMoveShortcuts,
