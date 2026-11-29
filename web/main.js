@@ -2159,6 +2159,9 @@ function goToAnchor(anchor) {
     showToast((blockId ? strings.wikilinks.missingBlock : strings.wikilinks.missingHeading).replace("{anchor}", anchor));
     return;
   }
+  // The link's heading or block is where the page should be: the page's remembered place
+  // must not take it back while pictures load.
+  if (placeWatch) placeWatch();
   dom.scrollIntoView({ block: "start" });
 }
 
@@ -2692,8 +2695,11 @@ function restorePlace(path) {
   } catch {
     // A place that is no text any more: the cursor stays where the page put it.
   }
+  // Once stopped (by scrolling, a key, a link to a heading, or after a while), a frame that was
+  // already asked for does nothing either.
+  let stopped = false;
   const apply = () => {
-    if (app.current?.path !== path) return;
+    if (stopped || app.current?.path !== path) return;
     const { tops, viewTop } = blockEdges();
     const top = scrollFor(place, tops, viewTop, scroller.scrollTop);
     if (top !== null) scroller.scrollTop = top;
@@ -2702,12 +2708,18 @@ function restorePlace(path) {
   requestAnimationFrame(apply);
   const root = app.editor.view.dom;
   const stop = () => {
+    stopped = true;
     clearTimeout(timer);
-    root.removeEventListener("load", apply, true);
+    root.removeEventListener("load", onPicture, true);
     for (const name of ["wheel", "touchstart", "keydown", "pointerdown"]) scroller.removeEventListener(name, stop, true);
     if (placeWatch === stop) placeWatch = null;
   };
-  root.addEventListener("load", apply, true);
+  // Only a picture that finished loading moves the page; small drawn icons (an SVG fires
+  // "load" too when it is put on the page) must not pull the page back.
+  function onPicture(event) {
+    if (event.target instanceof HTMLImageElement) apply();
+  }
+  root.addEventListener("load", onPicture, true);
   for (const name of ["wheel", "touchstart", "keydown", "pointerdown"]) scroller.addEventListener(name, stop, true);
   // Long enough for the pictures of a long PDF to load; after that the page is left alone.
   const timer = setTimeout(stop, 4000);

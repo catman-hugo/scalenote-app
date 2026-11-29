@@ -25,6 +25,7 @@ import { ToggleFold } from "./togglefold.js";
 import { InlineMath, MathBlock } from "./math.js";
 import { CodeBlock } from "./codeblock.js";
 import { FootnoteRef } from "./footnote.js";
+import { HeadingFold } from "./headingfold.js";
 
 // Pictures: the same path for paste, drop and the slash menu. The file is copied into the
 // vault first, and only then an image block is placed in the note.
@@ -520,6 +521,7 @@ export function createEditor(element, onChange, options = {}) {
       Column,
       Toggle,
       ToggleFold,
+      HeadingFold,
       FindMarks,
       ImageBlock.configure({ load: options.loadImage || (() => Promise.reject(new Error("no loader"))), words: options.loadWords || (() => Promise.reject(new Error("no words"))) }),
       PdfBlock.configure({ load: options.loadImage || (() => Promise.reject(new Error("no loader"))) }),
