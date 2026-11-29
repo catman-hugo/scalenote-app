@@ -148,8 +148,11 @@ jobs:
           echo "makerom release: $tag"
           gh release view "$tag" -R 3DSGuy/Project_CTR --json assets --jq '.assets[].name'
           gh release download "$tag" -R 3DSGuy/Project_CTR -p '*ubuntu*' -p '*linux*' -D makerom-zip
-          gh release view 1.2.0 -R Steveice10/bannertool --json assets --jq '.assets[].name'
-          gh release download 1.2.0 -R Steveice10/bannertool -p 'bannertool.zip' -D bannertool-zip
+          gh release list -R Steveice10/bannertool --limit 5
+          btag=$(gh release list -R Steveice10/bannertool --limit 10 --json tagName --jq '.[].tagName' | grep '1\.2\.0' | head -n 1)
+          echo "bannertool release: $btag"
+          gh release view "$btag" -R Steveice10/bannertool --json assets --jq '.assets[].name'
+          gh release download "$btag" -R Steveice10/bannertool -p 'bannertool.zip' -D bannertool-zip
           sha256sum makerom-zip/* bannertool-zip/*
           for f in makerom-zip/*.zip; do unzip -q -o "$f" -d makerom; done
           unzip -q -o bannertool-zip/bannertool.zip -d bannertool
