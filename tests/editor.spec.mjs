@@ -154,7 +154,7 @@ await test("slash menu offers every block and filters", async (page) => {
   await page.click("#editor .note-body");
   await page.keyboard.type("/");
   await page.waitForSelector(".slash-menu");
-  assert.equal(await page.locator(".slash-item").count(), 21, "with Math (0.8.0)");
+  assert.equal(await page.locator(".slash-item").count(), 22, "with Math and Footnote (0.8.0)");
   await page.keyboard.type("to-do");
   assert.deepEqual(await page.locator(".slash-item").allTextContents(), ["To-do list"]);
   await page.keyboard.press("Enter");
@@ -405,6 +405,46 @@ await test("a long code block can be folded and shown whole again", async (page)
   await page.click(".code-fold");
   assert.equal((await page.locator(".code-block pre").first().boundingBox()).height, tall);
   assert.equal(bodyOfPage((await files(page))["C.md"]), "```\n" + lines + "\n```\n\n```\nshort\n```\n", "folding does not change the file");
+});
+
+// ---------- footnotes (0.8.0) ----------
+
+await test("a footnote mark shows its note when clicked, and the page is saved unchanged", async (page) => {
+  const text = "A claim[^1] and another[^src].\n\n[^1]: The first source.\n[^src]: Second source.\n";
+  await openSeeded(page, "F.md", text);
+  await page.waitForSelector(".footnote-ref");
+  assert.deepEqual(await page.locator(".footnote-ref").allTextContents(), ["1", "src"]);
+  await page.click(".footnote-ref >> nth=1");
+  await page.waitForSelector(".footnote-card");
+  assert.equal(await page.locator(".footnote-text").textContent(), "Second source.");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.isVisible(".footnote-card"), false);
+  await page.click("#newNote");
+  await page.waitForTimeout(800);
+  assert.equal((await files(page))["F.md"], text);
+});
+
+await test("/footnote adds the next number and its note at the end of the page", async (page) => {
+  await openSeeded(page, "F.md", "Old[^1] mark.\n\n[^1]: Old note.\n");
+  await page.evaluate(() => {
+    const p = document.querySelector("#editor .note-body p");
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    range.collapse(false);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+    p.closest(".note-body").focus();
+  });
+  await page.waitForTimeout(100);
+  await page.keyboard.type(" New /footnote");
+  await page.waitForSelector(".slash-menu");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.activeElement && document.activeElement.classList.contains("raw-text"));
+  await page.keyboard.type("The new note.");
+  await waitSaved(page);
+  assert.equal(bodyOfPage((await files(page))["F.md"]), "Old[^1] mark. New [^2]\n\n[^1]: Old note.\n\n[^2]: The new note.\n");
+  await page.click(".footnote-ref >> nth=1");
+  assert.equal(await page.locator(".footnote-text").textContent(), "The new note.");
 });
 
 await test("the selection toolbar makes bold, italic, strike and code, and links", async (page) => {

@@ -60,7 +60,8 @@ const UNSAFE_INLINE = [
   // that every formula is written back exactly (see mathrules.js).
   /<[^>\n]+>/, // html and autolinks
   /!\[/, // images
-  /\[\^/, // footnote references
+  // Footnote marks (`[^1]`) are no longer here (0.8.0): the editor shows them, and compose.js
+  // checks that every mark is written back exactly (see footnoterules.js).
   /%%/, // comments
   /(^|\s)#[^\s#]/, // a "#word" that is not a well formed tag (a number, say; tags are taken out first)
   /(^|\s)\^[\w-]+\s*$/, // block ids

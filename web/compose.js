@@ -9,6 +9,7 @@ import { hasStyleSyntax, sameStyles, withoutStyleSyntax } from "./inlinestyles.j
 import { hasTags, sameTags } from "./tagrules.js";
 import { hasWikilinks, sameWikilinks } from "./wikilinkrules.js";
 import { hasMath, sameMath } from "./mathrules.js";
+import { hasFootnotes, sameFootnotes } from "./footnoterules.js";
 
 // Block types the editor can show and edit. Anything else is kept as a raw block.
 const EDITABLE_TYPES = new Set([
@@ -90,6 +91,8 @@ function loadSplit(text, front, body, { parse, serialize }) {
     if (hasWikilinks(src) && !sameWikilinks(src, base)) return rawNode(src, gap, idx);
     // And formulas (0.8.0): every `$...$` must come back exactly, or the block stays raw.
     if (!isRich && (hasMath(src) || hasMath(base)) && !sameMath(src, base)) return rawNode(src, gap, idx);
+    // And footnote marks, the same way.
+    if (!isRich && (hasFootnotes(src) || hasFootnotes(base)) && !sameFootnotes(src, base)) return rawNode(src, gap, idx);
     // And the same for #tags: a tag the editor wrote differently (escaped, say) would stop being a tag.
     // (A colour's "#f72525" is part of a style, not a tag, so styles are taken out first.)
     if (!isRich && hasTags(withoutStyleSyntax(src)) && !sameTags(withoutStyleSyntax(src), withoutStyleSyntax(base))) return rawNode(src, gap, idx);

@@ -776,6 +776,14 @@ export const strings = {
     mixedLineEndings: "This page mixes two kinds of line endings, so it is shown here but cannot be edited as text without changing them. Use the block editor instead.",
   },
 
+  footnote: {
+    markLabel: "Footnote {label}",
+    cardLabel: "Footnote {label}",
+    missing: "This footnote has no note yet. Add a line like [^1]: your note at the bottom of the page.",
+    empty: "This note is empty.",
+    goToNote: "Go to the note",
+  },
+
   code: {
     language: "Language of the code",
     plain: "Plain text",
@@ -815,6 +823,7 @@ export const strings = {
     canvas: "Canvas",
     animation: "Animation",
     math: "Math",
+    footnote: "Footnote",
     pdf: "PDF",
     columns2: "2 columns",
     columns3: "3 columns",
