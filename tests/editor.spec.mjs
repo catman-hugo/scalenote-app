@@ -5929,6 +5929,22 @@ await test("the line width is a slider with five stops that stays open while it 
   assert.equal(await page.locator('.canvas-menu[data-menu="width"]').isVisible(), true);
 }, ctxOpts);
 
+// The colour dots stay round on a narrow screen: a flex item may shrink in width but not in
+// height, which turned them into upright ovals on phones.
+const swatchSizes = (page, menu) => page.locator(`${menu} .canvas-swatch`).evaluateAll((dots) =>
+  dots.map((dot) => { const box = dot.getBoundingClientRect(); return [Math.round(box.width * 10) / 10, Math.round(box.height * 10) / 10]; }));
+
+await test("the canvas colour dots are circles on a phone", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await page.click('.canvas-toolbar [data-menu="colour"]');
+  const sizes = await swatchSizes(page, '.canvas-menu[data-menu="colour"]');
+  assert.equal(sizes.length, 16);
+  for (const [w, h] of sizes) assert.equal(w, h, `a colour dot is ${w} by ${h}`);
+  const [[w, h]] = await swatchSizes(page, '.canvas-toolbar [data-menu="colour"]');
+  assert.equal(w, h, `the toolbar's colour dot is ${w} by ${h}`);
+}, { ...ctxOpts, viewport: { width: 390, height: 800 }, userAgent: ANDROID_UA});
+
 await test("a drawing made with an older width shows the nearest stop", async (page) => {
   await canvasVault(page, '{"format":1,"strokes":[{"tool":"pen","color":"ink","width":5,"points":[[1,1,0.5],[40,40,0.5]]}]}');
   await openCanvas(page);
@@ -7590,6 +7606,15 @@ await test("the eraser removes a stroke, undo brings it back, redo erases it aga
   await page.click('.ink-bar button[aria-label="Redo"]');
   await inkCount(0);
 }, ctxOpts);
+
+await test("the text ink colour dots are circles on a phone", async (page) => {
+  await inkVault(page);
+  await startInk(page);
+  await page.click('.ink-bar [aria-label="Colour"]');
+  const sizes = await swatchSizes(page, '.canvas-menu[data-ink-menu="colour"]');
+  assert.equal(sizes.length, 16);
+  for (const [w, h] of sizes) assert.equal(w, h, `a colour dot is ${w} by ${h}`);
+}, { ...ctxOpts, viewport: { width: 390, height: 800 }, userAgent: ANDROID_UA });
 
 await test("colour and width are chosen from the bar and kept with the stroke", async (page) => {
   await inkVault(page);
