@@ -1,0 +1,15 @@
+SCALENOTE-3DS 1
+title: Welcome to ScaleNote
+---
+H|Welcome
+T|This is a sample page, so you can see
+T|how pages look on the 3DS before a sync.
+E|
+H|What you can do
+B|Scroll with the circle pad or the D-pad.
+B|Drag on the bottom screen to scroll too.
+B|Press L or R to zoom the slide below.
+E|
+I|slide-1.bmp
+E|
+T|Press B to go back to the list.

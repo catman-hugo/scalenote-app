@@ -128,7 +128,94 @@ jobs:
           path: ${{ matrix.files }}
           if-no-files-found: error
 
-  # Installs the .rpm on Fedora and checks that the app starts there (0.8.0). The app is built on
+  # The 3DS app (0.7.7): a separate program in C, built with devkitPro's tools in their own
+  # container. The 3ds-dev group holds libctru, citro2d and the tools that make the .3dsx.
+  # makerom (Project_CTR) packs the 3DS app as a .cia. It is downloaded from its GitHub release
+  # here, on the plain runner, and its checksum is printed; the container job then only builds.
+  # The Home Menu icon is the .smdh the 3DS build already makes. There is no animated banner:
+  # bannertool, the usual tool for it, is no longer published.
+  threeds-tools:
+    name: 3DS packing tools
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Get makerom
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p tools work && cd work
+          # The releases and their files, printed so the names in the log can be checked.
+          gh release list -R 3DSGuy/Project_CTR --limit 10
+          tag=$(gh release list -R 3DSGuy/Project_CTR --limit 30 --json tagName --jq '.[].tagName' | grep -i 'makerom' | grep '0\.18\.4' | head -n 1)
+          echo "makerom release: $tag"
+          gh release view "$tag" -R 3DSGuy/Project_CTR --json assets --jq '.assets[].name'
+          gh release download "$tag" -R 3DSGuy/Project_CTR -p '*ubuntu*' -p '*linux*' -D makerom-zip
+          # The checksum of makerom v0.18.4 for Ubuntu when it was chosen; a changed file stops here.
+          echo "dd596854718c195c6e3229286be485b122921715555af8ae5cf8e9a465d9f970  makerom-zip/makerom-v0.18.4-ubuntu_x86_64.zip" | sha256sum -c
+          for f in makerom-zip/*.zip; do unzip -q -o "$f" -d makerom; done
+          find makerom -type f | head -n 10
+          cp "$(find makerom -type f -name makerom | head -n 1)" ../tools/makerom
+      - uses: actions/upload-artifact@v4
+        with:
+          name: threeds-tools
+          path: tools
+          if-no-files-found: error
+
+  # The 3DS page reader only uses the C library, so its tests run on an ordinary computer.
+  threeds-tests:
+    name: 3DS page reader tests
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the tests
+        run: clients/3ds/tests/run.sh
+
+  threeds:
+    name: 3DS (3dsx, cia)
+    needs: [threeds-tools, threeds-tests]
+    runs-on: ubuntu-22.04
+    # Pinned to one image (devkitARM r68, libctru 2.7.0, citro2d 1.7.0 when it was chosen).
+    container: devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
+    steps:
+      - uses: actions/checkout@v7
+      - name: The versions of the 3DS tools
+        run: dkp-pacman -Q devkitARM libctru citro2d citro3d 3dstools
+      - name: Build the app
+        working-directory: clients/3ds
+        run: |
+          version=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' ../../package.json)
+          echo "Version $version"
+          make SCALENOTE_VERSION="$version"
+          echo "$version" > /tmp/version
+      # makerom comes from the job before this one (see threeds-tools).
+      - uses: actions/download-artifact@v4
+        with:
+          name: threeds-tools
+          path: /tmp/tools
+      - name: Put the packing tool in place
+        run: |
+          cp /tmp/tools/makerom /usr/local/bin/
+          chmod +x /usr/local/bin/makerom
+      - name: Make the cia
+        working-directory: clients/3ds
+        run: |
+          version=$(cat /tmp/version)
+          makerom -f cia -o "ScaleNote_${version}_3ds.cia" -rsf meta/app.rsf -target t -desc app:4 \
+            -elf ScaleNote.elf -icon ScaleNote.smdh -exefslogo
+          mv ScaleNote.3dsx "ScaleNote_${version}_3ds.3dsx"
+          # The sample page, as one file next to the app, for trying the reader before sync exists.
+          command -v zip >/dev/null || { apt-get update -qq && apt-get install -y -qq zip; }
+          (cd sample && zip -r -X "../ScaleNote_${version}_3ds-sample-page.zip" pages)
+          ls -l *.3dsx *.cia *.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scalenote-3ds
+          path: |
+            clients/3ds/*.3dsx
+            clients/3ds/*.cia
+            clients/3ds/*.zip
+          if-no-files-found: error
+
+  # Installs the .rpm on Fedora and checks that the app starts there (0.7.2). The app is built on
   # Ubuntu, so this is what shows that the package's dependencies resolve on Fedora and that no
   # library is missing. The app runs on a virtual screen for 20 seconds; still running then
   # counts as started. It does not hold back a release: a red check here is a reason to look.
@@ -305,7 +392,7 @@ jobs:
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [desktop, android, server]
+    needs: [desktop, android, server, threeds]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -333,7 +420,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --prerelease \
               --title "ScaleNote ${GITHUB_REF_NAME#v} (test build)" \
-              --notes "Test build for trying out on real devices. It is not a finished app. Install the file for your system: .msi or .exe for Windows, .deb for Linux Mint, .rpm for Fedora, .AppImage for any Linux, .apk for Android. Most of the code is written by AI and has not been human-reviewed, so keep backups." \
+              --notes "Test build for trying out on real devices. It is not a finished app. Install the file for your system: .msi or .exe for Windows, .deb for Linux Mint, .rpm for Fedora, .AppImage for any Linux, .apk for Android, .3dsx or .cia for a 3DS. Most of the code is written by AI and has not been human-reviewed, so keep backups." \
               "${files[@]}"
           fi
 
