@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { COLOURS } from "../web/inlinestyles.js";
 import { pageFill, parseCanvas } from "../web/canvasrules.js";
 import { blockTag } from "../web/textink.js";
+import { appNotes, notesFor } from "../web/whatsnew.js";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -10786,34 +10787,36 @@ await test("About copies the app's log so it can be sent from a phone", async (p
   await page.waitForFunction(() => document.getElementById("aboutCopyLog").textContent === "Copy the app's log", null, { timeout: 4000 });
 }, { viewport: { width: 390, height: 800 }, settings: existingUser({ updates: false }), userAgent: ANDROID_UA });
 
+// The tests compare what the screen shows with this version's own notes, read with the app's
+// real functions, so they keep working when the notes change with every version. Only the words
+// are compared: the screen shows the markdown without its marks.
+const NOTES = fs.readFileSync(path.join(here, "..", "docs", "release-notes", `${VERSION}.md`), "utf8");
+const wordsOf = (text) => (text.replace(/<!--|-->/g, " ").match(/[\p{L}\p{N}]+/gu) || []).join(" ");
+const expectNotes = (text, kind, platform) => {
+  assert.ok(NOTES.trim(), `docs/release-notes/${VERSION}.md is there`);
+  const wanted = notesFor(appNotes(NOTES, kind), platform);
+  assert.ok(wanted.trim(), `the ${kind} notes have lines for ${platform}`);
+  assert.equal(wordsOf(text), wordsOf(wanted));
+  assert.doesNotMatch(text, /<!--|-->/);
+  assert.doesNotMatch(text, /^(Android|Computers|Linux|Windows):/m, "the system word is taken off");
+};
+
 await test("What's new on Android is the short list for Android, with a button to the full notes", async (page) => {
   await openAboutNotes(page);
-  const text = await whatsNewText(page);
-  assert.match(text, /Conflict copies opens at once/);
-  assert.match(text, /About 11 MB instead of 164 MB/, "the line only for Android is there");
-  assert.doesNotMatch(text, /a hand over the grip/i, "the line only for computers is not");
-  assert.doesNotMatch(text, /Now only what changed is painted again|<!--|-->/);
-  assert.doesNotMatch(text, /^(Android|Computers|Linux|Windows):/m);
+  expectNotes(await whatsNewText(page), "short", "android");
   await page.click("#whatsNewFull");
   assert.deepEqual(await page.evaluate(() => window.__mock.opened), [`https://github.com/catman-hugo/scalenote-app/releases/tag/v${VERSION}`]);
 }, { viewport: { width: 390, height: 800 }, settings: existingUser({ updates: false }), userAgent: ANDROID_UA });
 
 await test("What's new from About on Windows is the short list for computers, with a button to the full notes", async (page) => {
   await openAboutNotes(page);
-  const text = await whatsNewText(page);
-  assert.match(text, /Conflict copies opens at once/);
-  assert.match(text, /a hand over the grip/i, "the line only for computers is there");
-  assert.doesNotMatch(text, /164 MB/, "the line only for Android is not");
-  assert.doesNotMatch(text, /Now only what changed is painted again|<!--/i);
+  expectNotes(await whatsNewText(page), "short", "windows");
   assert.equal(await page.isVisible("#whatsNewFull"), true);
 }, { viewport: { width: 1000, height: 800 }, settings: existingUser({ updates: false }), userAgent: WINDOWS_UA });
 
 await test("after an update downloaded with the app's Download button, a computer shows the full notes for its system once", async (page) => {
   await page.waitForSelector("#whatsnew[open]");
-  const text = await whatsNewText(page);
-  assert.match(text, /Now only what changed is painted again/);
-  // These notes are the same for every system: only the hidden short list must stay out.
-  assert.doesNotMatch(text, /<!--|-->|Videos and loops no longer show/i);
+  expectNotes(await whatsNewText(page), "full", "windows");
   assert.equal(await page.isVisible("#whatsNewFull"), false);
   await page.click("#whatsnew .dialog-actions .primary");
   await page.waitForFunction(() => JSON.parse(window.__mock.getSettings()).downloadedInApp === "");
@@ -10821,17 +10824,13 @@ await test("after an update downloaded with the app's Download button, a compute
 
 await test("after an update downloaded from GitHub, a computer shows the short list and a button to the full notes", async (page) => {
   await page.waitForSelector("#whatsnew[open]");
-  const text = await whatsNewText(page);
-  assert.match(text, /Conflict copies opens at once/);
-  assert.doesNotMatch(text, /Now only what changed is painted again/i);
+  expectNotes(await whatsNewText(page), "short", "windows");
   assert.equal(await page.isVisible("#whatsNewFull"), true);
 }, { viewport: { width: 1000, height: 800 }, settings: existingUser({ lastSeenVersion: "0.0.1", updates: false }), userAgent: WINDOWS_UA });
 
 await test("after an update a phone always shows the short list, even when the app downloaded it", async (page) => {
   await page.waitForSelector("#whatsnew[open]");
-  const text = await whatsNewText(page);
-  assert.match(text, /Conflict copies opens at once/);
-  assert.doesNotMatch(text, /Now only what changed is painted again/);
+  expectNotes(await whatsNewText(page), "short", "android");
 }, { viewport: { width: 390, height: 800 }, settings: existingUser({ lastSeenVersion: "0.0.1", downloadedInApp: VERSION, updates: false }), userAgent: ANDROID_UA });
 
 await test("the Pen test records keys a pen button sends, so a button tapped away from the screen can be found", async (page) => {
