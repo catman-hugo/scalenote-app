@@ -160,9 +160,18 @@ jobs:
           path: tools
           if-no-files-found: error
 
+  # The 3DS page reader only uses the C library, so its tests run on an ordinary computer.
+  threeds-tests:
+    name: 3DS page reader tests
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the tests
+        run: clients/3ds/tests/run.sh
+
   threeds:
     name: 3DS (3dsx, cia)
-    needs: threeds-tools
+    needs: [threeds-tools, threeds-tests]
     runs-on: ubuntu-22.04
     # Pinned to one image (devkitARM r68, libctru 2.7.0, citro2d 1.7.0 when it was chosen).
     container: devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
@@ -200,6 +209,7 @@ jobs:
           path: |
             clients/3ds/*.3dsx
             clients/3ds/*.cia
+            clients/3ds/sample/
           if-no-files-found: error
 
   # Installs the .rpm on Fedora and checks that the app starts there (0.8.0). The app is built on
