@@ -138,14 +138,22 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Get makerom and bannertool
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p tools work && cd work
-          curl --retry 3 -fSL -o makerom.zip https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.18.4/makerom-v0.18.4-ubuntu_x86_64.zip
-          curl --retry 3 -fSL -o bannertool.zip https://github.com/Steveice10/bannertool/releases/download/1.2.0/bannertool.zip
-          sha256sum makerom.zip bannertool.zip
-          unzip -q -o makerom.zip -d makerom
-          unzip -q -o bannertool.zip -d bannertool
-          find . -type f | head -n 30
+          # The releases and their files, printed so the names in the log can be checked.
+          gh release list -R 3DSGuy/Project_CTR --limit 10
+          tag=$(gh release list -R 3DSGuy/Project_CTR --limit 30 --json tagName --jq '.[].tagName' | grep -i 'makerom' | grep '0\.18\.4' | head -n 1)
+          echo "makerom release: $tag"
+          gh release view "$tag" -R 3DSGuy/Project_CTR --json assets --jq '.assets[].name'
+          gh release download "$tag" -R 3DSGuy/Project_CTR -p '*ubuntu*' -p '*linux*' -D makerom-zip
+          gh release view 1.2.0 -R Steveice10/bannertool --json assets --jq '.assets[].name'
+          gh release download 1.2.0 -R Steveice10/bannertool -p 'bannertool.zip' -D bannertool-zip
+          sha256sum makerom-zip/* bannertool-zip/*
+          for f in makerom-zip/*.zip; do unzip -q -o "$f" -d makerom; done
+          unzip -q -o bannertool-zip/bannertool.zip -d bannertool
+          find makerom bannertool -type f | head -n 30
           cp "$(find makerom -type f -name makerom | head -n 1)" ../tools/makerom
           cp "$(find bannertool -type f -path '*linux-x86_64*' -name bannertool | head -n 1)" ../tools/bannertool
       - uses: actions/upload-artifact@v4
