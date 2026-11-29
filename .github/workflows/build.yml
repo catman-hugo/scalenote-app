@@ -128,6 +128,30 @@ jobs:
           path: ${{ matrix.files }}
           if-no-files-found: error
 
+  # The 3DS app (0.9.0): a separate program in C, built with devkitPro's tools in their own
+  # container. The 3ds-dev group holds libctru, citro2d and the tools that make the .3dsx.
+  threeds:
+    name: 3DS (3dsx)
+    runs-on: ubuntu-22.04
+    container: devkitpro/devkitarm:latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Make sure the 3DS libraries are there
+        run: dkp-pacman -S --needed --noconfirm 3ds-dev
+      - name: Build the app
+        working-directory: clients/3ds
+        run: |
+          version=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' ../../package.json)
+          echo "Version $version"
+          make SCALENOTE_VERSION="$version"
+          mv ScaleNote.3dsx "ScaleNote_${version}_3ds.3dsx"
+          ls -l *.3dsx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scalenote-3ds
+          path: clients/3ds/*.3dsx
+          if-no-files-found: error
+
   # Installs the .rpm on Fedora and checks that the app starts there (0.8.0). The app is built on
   # Ubuntu, so this is what shows that the package's dependencies resolve on Fedora and that no
   # library is missing. The app runs on a virtual screen for 20 seconds; still running then
