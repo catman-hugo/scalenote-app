@@ -776,6 +776,13 @@ export const strings = {
     mixedLineEndings: "This page mixes two kinds of line endings, so it is shown here but cannot be edited as text without changing them. Use the block editor instead.",
   },
 
+  code: {
+    language: "Language of the code",
+    plain: "Plain text",
+    fold: "Fold",
+    showAll: "Show all {n} lines",
+  },
+
   math: {
     label: "Formula",
     editInline: "Change the formula",

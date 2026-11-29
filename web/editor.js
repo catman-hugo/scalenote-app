@@ -23,6 +23,7 @@ import { Tags } from "./tags.js";
 import { Wikilink } from "./wikilinks.js";
 import { ToggleFold } from "./togglefold.js";
 import { InlineMath, MathBlock } from "./math.js";
+import { CodeBlock } from "./codeblock.js";
 
 // Pictures: the same path for paste, drop and the slash menu. The file is copied into the
 // vault first, and only then an image block is placed in the note.
@@ -485,7 +486,10 @@ export function createEditor(element, onChange, options = {}) {
         // Obsidian shows too (see inlinestyles.js).
         link: { openOnClick: false, autolink: false },
         heading: { levels: [1, 2, 3, 4, 5, 6] },
+        // The code block with a language picker, colours and folding (codeblock.js, 0.8.0).
+        codeBlock: false,
       }),
+      CodeBlock,
       TaskList,
       TaskItem.configure({ nested: true }),
       Markdown,

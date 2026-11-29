@@ -372,6 +372,42 @@ await test("a formula block left empty is taken away again", async (page) => {
   assert.equal(await page.locator(".math-block").count(), 0);
 });
 
+// ---------- code blocks (0.8.0) ----------
+
+await test("a code block shows its language and colours, and the page is saved unchanged", async (page) => {
+  const text = "```python\ndef f(x):\n    return x + 1  # one more\n```\n\n```mermaid\ngraph TD\n```\n\n```\nplain\n```\n";
+  await openSeeded(page, "C.md", text);
+  await page.waitForSelector(".code-block .hljs-keyword");
+  assert.deepEqual(await page.locator(".code-language").evaluateAll((list) => list.map((s) => s.value)), ["python", "mermaid", ""]);
+  assert.equal(await page.locator(".code-language").nth(1).locator("option:checked").textContent(), "mermaid", "a word the picker does not know is kept");
+  assert.equal(await page.locator(".code-block").nth(2).locator("[class^=hljs]").count(), 0, "no guessing for a block without a language");
+  await page.click("#newNote");
+  await page.waitForTimeout(800);
+  assert.equal((await files(page))["C.md"], text);
+});
+
+await test("the language picker changes the fence word that is saved", async (page) => {
+  await openSeeded(page, "C.md", "```\nlet a = 1;\n```\n");
+  await page.selectOption(".code-language", "javascript");
+  await page.waitForSelector(".code-block .hljs-keyword");
+  await waitSaved(page);
+  assert.equal(bodyOfPage((await files(page))["C.md"]), "```javascript\nlet a = 1;\n```\n");
+});
+
+await test("a long code block can be folded and shown whole again", async (page) => {
+  const lines = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\n");
+  await openSeeded(page, "C.md", "```\n" + lines + "\n```\n\n```\nshort\n```\n");
+  assert.equal(await page.locator(".code-fold:visible").count(), 1, "only the long block can fold");
+  const tall = (await page.locator(".code-block pre").first().boundingBox()).height;
+  await page.click(".code-fold");
+  assert.equal(await page.locator(".code-fold").first().textContent(), "Show all 30 lines");
+  const short = (await page.locator(".code-block pre").first().boundingBox()).height;
+  assert.ok(short < tall / 2, `${short} < ${tall} / 2`);
+  await page.click(".code-fold");
+  assert.equal((await page.locator(".code-block pre").first().boundingBox()).height, tall);
+  assert.equal(bodyOfPage((await files(page))["C.md"]), "```\n" + lines + "\n```\n\n```\nshort\n```\n", "folding does not change the file");
+});
+
 await test("the selection toolbar makes bold, italic, strike and code, and links", async (page) => {
   await openSeeded(page, "F.md", "alpha beta gamma\n");
   const p = page.locator(".note-body p");
