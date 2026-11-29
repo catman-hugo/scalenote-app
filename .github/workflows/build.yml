@@ -130,9 +130,10 @@ jobs:
 
   # The 3DS app (0.9.0): a separate program in C, built with devkitPro's tools in their own
   # container. The 3ds-dev group holds libctru, citro2d and the tools that make the .3dsx.
-  # makerom (Project_CTR) packs the 3DS app as a .cia; bannertool makes its Home Menu banner and
-  # icon. They are downloaded from their GitHub releases here, on the plain runner, and their
-  # checksums are printed; the container job then only builds.
+  # makerom (Project_CTR) packs the 3DS app as a .cia. It is downloaded from its GitHub release
+  # here, on the plain runner, and its checksum is printed; the container job then only builds.
+  # The Home Menu icon is the .smdh the 3DS build already makes. There is no animated banner:
+  # bannertool, the usual tool for it, is no longer published.
   threeds-tools:
     name: 3DS packing tools
     runs-on: ubuntu-22.04
@@ -148,17 +149,10 @@ jobs:
           echo "makerom release: $tag"
           gh release view "$tag" -R 3DSGuy/Project_CTR --json assets --jq '.assets[].name'
           gh release download "$tag" -R 3DSGuy/Project_CTR -p '*ubuntu*' -p '*linux*' -D makerom-zip
-          gh release list -R Steveice10/bannertool --limit 5
-          btag=$(gh release list -R Steveice10/bannertool --limit 10 --json tagName --jq '.[].tagName' | grep '1\.2\.0' | head -n 1)
-          echo "bannertool release: $btag"
-          gh release view "$btag" -R Steveice10/bannertool --json assets --jq '.assets[].name'
-          gh release download "$btag" -R Steveice10/bannertool -p 'bannertool.zip' -D bannertool-zip
-          sha256sum makerom-zip/* bannertool-zip/*
+          sha256sum makerom-zip/*
           for f in makerom-zip/*.zip; do unzip -q -o "$f" -d makerom; done
-          unzip -q -o bannertool-zip/bannertool.zip -d bannertool
-          find makerom bannertool -type f | head -n 30
+          find makerom -type f | head -n 10
           cp "$(find makerom -type f -name makerom | head -n 1)" ../tools/makerom
-          cp "$(find bannertool -type f -path '*linux-x86_64*' -name bannertool | head -n 1)" ../tools/bannertool
       - uses: actions/upload-artifact@v4
         with:
           name: threeds-tools
@@ -182,15 +176,15 @@ jobs:
           echo "Version $version"
           make SCALENOTE_VERSION="$version"
           echo "$version" > /tmp/version
-      # makerom and bannertool come from the job before this one (see threeds-tools).
+      # makerom comes from the job before this one (see threeds-tools).
       - uses: actions/download-artifact@v4
         with:
           name: threeds-tools
           path: /tmp/tools
-      - name: Put the packing tools in place
+      - name: Put the packing tool in place
         run: |
-          cp /tmp/tools/makerom /tmp/tools/bannertool /usr/local/bin/
-          chmod +x /usr/local/bin/makerom /usr/local/bin/bannertool
+          cp /tmp/tools/makerom /usr/local/bin/
+          chmod +x /usr/local/bin/makerom
       - name: Make the cia
         working-directory: clients/3ds
         run: |
