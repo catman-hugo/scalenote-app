@@ -1,7 +1,7 @@
 {
   "name": "scalenote",
   "private": true,
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "ScaleNote: a local-first markdown note app.",
   "scripts": {
     "tauri": "tauri",
@@ -25,6 +25,7 @@
     "@tiptap/pm": "3.32.2",
     "@tiptap/starter-kit": "3.32.2",
     "@tiptap/suggestion": "3.32.2",
+    "katex": "0.18.11",
     "pdfjs-dist": "6.5.438"
   },
   "type": "module"

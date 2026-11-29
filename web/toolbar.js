@@ -302,7 +302,9 @@ export function attachToolbars(editor) {
   // ----- showing and hiding -----
   function refresh() {
     const { selection } = editor.state;
-    const hasText = !selection.empty && selection.$from.parent.isTextblock && !editor.isActive("codeBlock");
+    // A selected piece that is one whole thing (a formula, a link) has nothing to format.
+    const onePiece = selection.node && selection.node.isAtom;
+    const hasText = !selection.empty && !onePiece && selection.$from.parent.isTextblock && !editor.isActive("codeBlock");
     const show = hasText && (editor.isFocused || linkMode) && !pointerDown;
     bar.hidden = !show;
     if (!show) {

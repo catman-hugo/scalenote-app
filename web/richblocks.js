@@ -9,6 +9,7 @@
 // null, and the caller keeps the block raw, which can never lose anything.
 
 import { splitBlocks } from "./blocks.js";
+import { readMathBlock, writeMathBlock } from "./mathrules.js";
 import { readAnimationFence, writeAnimationFence } from "./animfence.js";
 
 export const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp"];
@@ -65,6 +66,8 @@ function readInnerBlock(kind, src, io, depth) {
       return readCanvasBlock(src);
     case "animationblock":
       return readAnimationBlock(src);
+    case "mathblock":
+      return readMathBlockNode(src);
     default:
       break;
   }
@@ -367,9 +370,18 @@ export function readRichBlock(kind, src, io) {
       return readCanvasBlock(src);
     case "animationblock":
       return readAnimationBlock(src);
+    case "mathblock":
+      return readMathBlockNode(src);
     default:
       return null;
   }
+}
+
+// ---------- math block (0.8.0): `$$ ... $$`, kept in the shape it was written in (mathrules.js) ----------
+
+function readMathBlockNode(src) {
+  const read = readMathBlock(src);
+  return read ? { type: "mathBlock", attrs: read } : null;
 }
 
 /** Writes any editor node as markdown: rich blocks here, everything else by the editor. */
@@ -391,6 +403,8 @@ export function writeBlock(node, serialize) {
       return writeCanvasBlock(node);
     case "animationBlock":
       return writeAnimationFence(node.attrs);
+    case "mathBlock":
+      return writeMathBlock(node.attrs || {});
     default: {
       const text = trimEnd(serialize({ type: "doc", content: [node] }));
       // A paragraph can carry a block link id at the end of its last line.

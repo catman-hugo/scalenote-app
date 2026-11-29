@@ -128,6 +128,50 @@ jobs:
           path: ${{ matrix.files }}
           if-no-files-found: error
 
+  # Installs the .rpm on Fedora and checks that the app starts there (0.8.0). The app is built on
+  # Ubuntu, so this is what shows that the package's dependencies resolve on Fedora and that no
+  # library is missing. The app runs on a virtual screen for 20 seconds; still running then
+  # counts as started. It does not hold back a release: a red check here is a reason to look.
+  fedora:
+    name: Fedora (install and start the rpm)
+    needs: desktop
+    runs-on: ubuntu-22.04
+    container: fedora:latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: scalenote-linux
+          path: built
+      - name: Install the rpm and a virtual screen
+        run: |
+          dnf install -y --setopt=install_weak_deps=False xorg-x11-server-Xvfb xorg-x11-xauth procps-ng findutils
+          rpm=$(find built -name '*.rpm' | head -n 1)
+          echo "Installing $rpm"
+          dnf install -y "./$rpm"
+          # The package's own name, read from the file (it need not be the file's name).
+          rpm -qp --qf '%{NAME}' "$rpm" > /tmp/pkg-name
+          echo "Package name: $(cat /tmp/pkg-name)"
+      - name: No library is missing
+        run: |
+          pkg=$(cat /tmp/pkg-name)
+          app=$(rpm -ql "$pkg" | grep -E '^/usr/bin/' | head -n 1)
+          echo "The package: $pkg; the program: $app"
+          if [ -z "$app" ] || [ ! -x "$app" ]; then echo "::error::the program of the rpm was not found"; rpm -ql "$pkg" | head -n 20; exit 1; fi
+          if ldd "$app" | grep "not found"; then echo "::error::libraries are missing on Fedora"; exit 1; fi
+          echo "$app" > /tmp/app-path
+      - name: The app starts and keeps running
+        run: |
+          app=$(cat /tmp/app-path)
+          mkdir -p /tmp/home /tmp/run && chmod 700 /tmp/run
+          set +e
+          HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/run WEBKIT_DISABLE_COMPOSITING_MODE=1 timeout 20 xvfb-run -a "$app" > /tmp/app.log 2>&1
+          code=$?
+          set -e
+          tail -n 40 /tmp/app.log
+          # 124: still running after 20 seconds, so it was stopped by the check: it started.
+          if [ "$code" != "124" ]; then echo "::error::the app stopped by itself on Fedora (exit code $code)"; exit 1; fi
+          echo "The app was still running after 20 seconds."
+
   # The home server: the sync part of the app as a program with no window, for Linux. Built on
   # the older runner so it runs on older distributions too.
   server:

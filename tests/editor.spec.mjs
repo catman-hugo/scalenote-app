@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { COLOURS } from "../web/inlinestyles.js";
 import { pageFill, parseCanvas } from "../web/canvasrules.js";
 import { blockTag } from "../web/textink.js";
+import { appNotes, notesFor } from "../web/whatsnew.js";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -154,7 +155,7 @@ await test("slash menu offers every block and filters", async (page) => {
   await page.click("#editor .note-body");
   await page.keyboard.type("/");
   await page.waitForSelector(".slash-menu");
-  assert.equal(await page.locator(".slash-item").count(), 20, "with Animation (0.7.0)");
+  assert.equal(await page.locator(".slash-item").count(), 21, "with Math (0.8.0)");
   await page.keyboard.type("to-do");
   assert.deepEqual(await page.locator(".slash-item").allTextContents(), ["To-do list"]);
   await page.keyboard.press("Enter");
@@ -183,7 +184,8 @@ await test("opening and leaving a tricky note changes nothing on disk", async (p
   await page.waitForSelector(".tree-button");
   await page.click('.tree-button[data-path="Tricky.md"]');
   await page.waitForSelector("#editor .note-body");
-  assert.ok((await page.locator(".raw-block").count()) >= 5);
+  assert.ok((await page.locator(".raw-block").count()) >= 4);
+  assert.equal(await page.locator(".math-block").count(), 1, "the $$ block is a formula since 0.8.0");
   await page.click("#newNote"); // opening another note flushes, and must not rewrite this one
   await page.waitForTimeout(1200);
   assert.equal((await files(page))["Tricky.md"], TRICKY);
@@ -294,6 +296,81 @@ async function openSeeded(page, name, text) {
   await page.click(`.tree-button[data-path="${name}"]`);
   await page.waitForSelector("#editor .note-body");
 }
+
+// ---------- math (0.8.0) ----------
+
+await test("math in a page is shown as formulas, and the page is saved unchanged", async (page) => {
+  const text = "Area $\\pi r^2$ here. Costs $5 and $6.\n\nNot inline: $$\\frac{a$$.\n\n$$\n\\frac{a}{b}\n$$\n\n$$\\bad{$$\n";
+  await openSeeded(page, "M.md", text);
+  await page.waitForSelector(".math-inline math");
+  assert.equal(await page.locator(".math-inline").count(), 1, "the prices stay text");
+  assert.equal(await page.locator(".math-block math").count(), 1);
+  assert.equal(await page.locator(".math-block .math-error").count(), 1, "a formula KaTeX cannot read shows its text");
+  assert.match(await page.locator(".math-block .math-error").textContent(), /\\bad\{/);
+  // Typing elsewhere saves the page; the formulas are written back exactly.
+  // The cursor goes to the end of the first line by its text, not by a click that could land on a formula.
+  await page.evaluate(() => {
+    const p = [...document.querySelectorAll("#editor .note-body p")].find((node) => node.textContent.includes("Costs"));
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    p.closest(".note-body").focus();
+  });
+  // The editor takes the new place from the browser a moment later (selectionchange).
+  await page.waitForFunction(() => document.querySelectorAll(".ProseMirror-selectednode").length === 0);
+  await page.waitForTimeout(100);
+  await page.keyboard.type(" More.");
+  await waitSaved(page);
+  assert.equal(bodyOfPage((await files(page))["M.md"]), text.replace("Costs $5 and $6.", () => "Costs $5 and $6. More."));
+});
+
+await test("clicking a formula opens its source; Enter keeps the change, Escape keeps the old one", async (page) => {
+  await openSeeded(page, "M.md", "Value $x^2$ end\n");
+  await page.click(".math-inline");
+  await page.waitForSelector(".math-box");
+  await page.fill(".math-source", "y_1");
+  await page.waitForSelector(".math-preview math");
+  await page.keyboard.press("Enter");
+  await waitSaved(page);
+  assert.equal(bodyOfPage((await files(page))["M.md"]), "Value $y_1$ end\n");
+  await page.click(".math-inline");
+  await page.fill(".math-source", "zzz");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.isVisible(".math-box"), false);
+  assert.equal(await page.locator(".math-inline").getAttribute("aria-label"), "Formula: y_1");
+});
+
+await test("typing $a+b$ makes a formula, and /math adds a formula block", async (page) => {
+  await start(page);
+  await page.click("#newNote");
+  await page.click("#editor .note-body");
+  await page.keyboard.type("Sum $a+b$ done");
+  await page.waitForSelector(".math-inline");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/math");
+  await page.waitForSelector(".slash-menu");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".math-box");
+  await page.keyboard.type("\\sqrt{2}");
+  await page.keyboard.press("Control+Enter");
+  await waitSaved(page);
+  assert.equal(bodyOfPage((await files(page))["Untitled.md"]), "Sum $a+b$ done\n\n$$\n\\sqrt{2}\n$$\n");
+});
+
+await test("a formula block left empty is taken away again", async (page) => {
+  await start(page);
+  await page.click("#newNote");
+  await page.click("#editor .note-body");
+  await page.keyboard.type("/math");
+  await page.waitForSelector(".slash-menu");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".math-box");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".math-block").count(), 0);
+});
 
 await test("the selection toolbar makes bold, italic, strike and code, and links", async (page) => {
   await openSeeded(page, "F.md", "alpha beta gamma\n");
@@ -10786,34 +10863,36 @@ await test("About copies the app's log so it can be sent from a phone", async (p
   await page.waitForFunction(() => document.getElementById("aboutCopyLog").textContent === "Copy the app's log", null, { timeout: 4000 });
 }, { viewport: { width: 390, height: 800 }, settings: existingUser({ updates: false }), userAgent: ANDROID_UA });
 
+// The tests compare what the screen shows with this version's own notes, read with the app's
+// real functions, so they keep working when the notes change with every version. Only the words
+// are compared: the screen shows the markdown without its marks.
+const NOTES = fs.readFileSync(path.join(here, "..", "docs", "release-notes", `${VERSION}.md`), "utf8");
+const wordsOf = (text) => (text.replace(/<!--|-->/g, " ").match(/[\p{L}\p{N}]+/gu) || []).join(" ");
+const expectNotes = (text, kind, platform) => {
+  assert.ok(NOTES.trim(), `docs/release-notes/${VERSION}.md is there`);
+  const wanted = notesFor(appNotes(NOTES, kind), platform);
+  assert.ok(wanted.trim(), `the ${kind} notes have lines for ${platform}`);
+  assert.equal(wordsOf(text), wordsOf(wanted));
+  assert.doesNotMatch(text, /<!--|-->/);
+  assert.doesNotMatch(text, /^(Android|Computers|Linux|Windows):/m, "the system word is taken off");
+};
+
 await test("What's new on Android is the short list for Android, with a button to the full notes", async (page) => {
   await openAboutNotes(page);
-  const text = await whatsNewText(page);
-  assert.match(text, /Conflict copies opens at once/);
-  assert.match(text, /About 11 MB instead of 164 MB/, "the line only for Android is there");
-  assert.doesNotMatch(text, /a hand over the grip/i, "the line only for computers is not");
-  assert.doesNotMatch(text, /Now only what changed is painted again|<!--|-->/);
-  assert.doesNotMatch(text, /^(Android|Computers|Linux|Windows):/m);
+  expectNotes(await whatsNewText(page), "short", "android");
   await page.click("#whatsNewFull");
   assert.deepEqual(await page.evaluate(() => window.__mock.opened), [`https://github.com/catman-hugo/scalenote-app/releases/tag/v${VERSION}`]);
 }, { viewport: { width: 390, height: 800 }, settings: existingUser({ updates: false }), userAgent: ANDROID_UA });
 
 await test("What's new from About on Windows is the short list for computers, with a button to the full notes", async (page) => {
   await openAboutNotes(page);
-  const text = await whatsNewText(page);
-  assert.match(text, /Conflict copies opens at once/);
-  assert.match(text, /a hand over the grip/i, "the line only for computers is there");
-  assert.doesNotMatch(text, /164 MB/, "the line only for Android is not");
-  assert.doesNotMatch(text, /Now only what changed is painted again|<!--/i);
+  expectNotes(await whatsNewText(page), "short", "windows");
   assert.equal(await page.isVisible("#whatsNewFull"), true);
 }, { viewport: { width: 1000, height: 800 }, settings: existingUser({ updates: false }), userAgent: WINDOWS_UA });
 
 await test("after an update downloaded with the app's Download button, a computer shows the full notes for its system once", async (page) => {
   await page.waitForSelector("#whatsnew[open]");
-  const text = await whatsNewText(page);
-  assert.match(text, /Now only what changed is painted again/);
-  // These notes are the same for every system: only the hidden short list must stay out.
-  assert.doesNotMatch(text, /<!--|-->|Videos and loops no longer show/i);
+  expectNotes(await whatsNewText(page), "full", "windows");
   assert.equal(await page.isVisible("#whatsNewFull"), false);
   await page.click("#whatsnew .dialog-actions .primary");
   await page.waitForFunction(() => JSON.parse(window.__mock.getSettings()).downloadedInApp === "");
@@ -10821,17 +10900,13 @@ await test("after an update downloaded with the app's Download button, a compute
 
 await test("after an update downloaded from GitHub, a computer shows the short list and a button to the full notes", async (page) => {
   await page.waitForSelector("#whatsnew[open]");
-  const text = await whatsNewText(page);
-  assert.match(text, /Conflict copies opens at once/);
-  assert.doesNotMatch(text, /Now only what changed is painted again/i);
+  expectNotes(await whatsNewText(page), "short", "windows");
   assert.equal(await page.isVisible("#whatsNewFull"), true);
 }, { viewport: { width: 1000, height: 800 }, settings: existingUser({ lastSeenVersion: "0.0.1", updates: false }), userAgent: WINDOWS_UA });
 
 await test("after an update a phone always shows the short list, even when the app downloaded it", async (page) => {
   await page.waitForSelector("#whatsnew[open]");
-  const text = await whatsNewText(page);
-  assert.match(text, /Conflict copies opens at once/);
-  assert.doesNotMatch(text, /Now only what changed is painted again/);
+  expectNotes(await whatsNewText(page), "short", "android");
 }, { viewport: { width: 390, height: 800 }, settings: existingUser({ lastSeenVersion: "0.0.1", downloadedInApp: VERSION, updates: false }), userAgent: ANDROID_UA });
 
 await test("the Pen test records keys a pen button sends, so a button tapped away from the screen can be found", async (page) => {
