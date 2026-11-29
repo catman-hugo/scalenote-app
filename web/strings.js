@@ -776,6 +776,11 @@ export const strings = {
     mixedLineEndings: "This page mixes two kinds of line endings, so it is shown here but cannot be edited as text without changing them. Use the block editor instead.",
   },
 
+  headingFold: {
+    fold: "Fold this section",
+    unfold: "Show this section ({n} blocks)",
+  },
+
   footnote: {
     markLabel: "Footnote {label}",
     cardLabel: "Footnote {label}",

@@ -2418,3 +2418,28 @@ button.storage-row:hover { background: var(--bg-hover); }
 .footnote-text { margin: 0 0 var(--space-1); white-space: pre-wrap; overflow-wrap: anywhere; }
 .footnote-ref::selection, .math-inline ::selection { background: transparent; }
 .footnote-card .link-button { padding: 0; }
+
+/* ---------- toggle headings (0.8.0) ---------- */
+.note-body .folded-away { display: none; }
+.heading-fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  width: 22px;
+  height: 22px;
+  margin-left: var(--space-1);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-soft);
+  cursor: pointer;
+  opacity: 0;
+}
+.note-body h1:hover .heading-fold, .note-body h2:hover .heading-fold, .note-body h3:hover .heading-fold,
+.note-body h4:hover .heading-fold, .note-body h5:hover .heading-fold, .note-body h6:hover .heading-fold,
+.heading-fold:focus-visible, .heading-fold.is-folded { opacity: 1; }
+.heading-fold:hover { background: var(--bg-hover); color: var(--text); }
+/* On a touch screen there is no pointer to hover with, so the arrow always shows. */
+@media (hover: none) { .heading-fold { opacity: 1; } }
