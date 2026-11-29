@@ -155,7 +155,7 @@ await test("slash menu offers every block and filters", async (page) => {
   await page.click("#editor .note-body");
   await page.keyboard.type("/");
   await page.waitForSelector(".slash-menu");
-  assert.equal(await page.locator(".slash-item").count(), 20, "with Animation (0.7.0)");
+  assert.equal(await page.locator(".slash-item").count(), 21, "with Math (0.8.0)");
   await page.keyboard.type("to-do");
   assert.deepEqual(await page.locator(".slash-item").allTextContents(), ["To-do list"]);
   await page.keyboard.press("Enter");
@@ -184,7 +184,8 @@ await test("opening and leaving a tricky note changes nothing on disk", async (p
   await page.waitForSelector(".tree-button");
   await page.click('.tree-button[data-path="Tricky.md"]');
   await page.waitForSelector("#editor .note-body");
-  assert.ok((await page.locator(".raw-block").count()) >= 5);
+  assert.ok((await page.locator(".raw-block").count()) >= 4);
+  assert.equal(await page.locator(".math-block").count(), 1, "the $$ block is a formula since 0.8.0");
   await page.click("#newNote"); // opening another note flushes, and must not rewrite this one
   await page.waitForTimeout(1200);
   assert.equal((await files(page))["Tricky.md"], TRICKY);
@@ -295,6 +296,81 @@ async function openSeeded(page, name, text) {
   await page.click(`.tree-button[data-path="${name}"]`);
   await page.waitForSelector("#editor .note-body");
 }
+
+// ---------- math (0.8.0) ----------
+
+await test("math in a page is shown as formulas, and the page is saved unchanged", async (page) => {
+  const text = "Area $\\pi r^2$ here. Costs $5 and $6.\n\nNot inline: $$\\frac{a$$.\n\n$$\n\\frac{a}{b}\n$$\n\n$$\\bad{$$\n";
+  await openSeeded(page, "M.md", text);
+  await page.waitForSelector(".math-inline math");
+  assert.equal(await page.locator(".math-inline").count(), 1, "the prices stay text");
+  assert.equal(await page.locator(".math-block math").count(), 1);
+  assert.equal(await page.locator(".math-block .math-error").count(), 1, "a formula KaTeX cannot read shows its text");
+  assert.match(await page.locator(".math-block .math-error").textContent(), /\\bad\{/);
+  // Typing elsewhere saves the page; the formulas are written back exactly.
+  // The cursor goes to the end of the first line by its text, not by a click that could land on a formula.
+  await page.evaluate(() => {
+    const p = [...document.querySelectorAll("#editor .note-body p")].find((node) => node.textContent.includes("Costs"));
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    p.closest(".note-body").focus();
+  });
+  // The editor takes the new place from the browser a moment later (selectionchange).
+  await page.waitForFunction(() => document.querySelectorAll(".ProseMirror-selectednode").length === 0);
+  await page.waitForTimeout(100);
+  await page.keyboard.type(" More.");
+  await waitSaved(page);
+  assert.equal(bodyOfPage((await files(page))["M.md"]), text.replace("Costs $5 and $6.", () => "Costs $5 and $6. More."));
+});
+
+await test("clicking a formula opens its source; Enter keeps the change, Escape keeps the old one", async (page) => {
+  await openSeeded(page, "M.md", "Value $x^2$ end\n");
+  await page.click(".math-inline");
+  await page.waitForSelector(".math-box");
+  await page.fill(".math-source", "y_1");
+  await page.waitForSelector(".math-preview math");
+  await page.keyboard.press("Enter");
+  await waitSaved(page);
+  assert.equal(bodyOfPage((await files(page))["M.md"]), "Value $y_1$ end\n");
+  await page.click(".math-inline");
+  await page.fill(".math-source", "zzz");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.isVisible(".math-box"), false);
+  assert.equal(await page.locator(".math-inline").getAttribute("aria-label"), "Formula: y_1");
+});
+
+await test("typing $a+b$ makes a formula, and /math adds a formula block", async (page) => {
+  await start(page);
+  await page.click("#newNote");
+  await page.click("#editor .note-body");
+  await page.keyboard.type("Sum $a+b$ done");
+  await page.waitForSelector(".math-inline");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/math");
+  await page.waitForSelector(".slash-menu");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".math-box");
+  await page.keyboard.type("\\sqrt{2}");
+  await page.keyboard.press("Control+Enter");
+  await waitSaved(page);
+  assert.equal(bodyOfPage((await files(page))["Untitled.md"]), "Sum $a+b$ done\n\n$$\n\\sqrt{2}\n$$\n");
+});
+
+await test("a formula block left empty is taken away again", async (page) => {
+  await start(page);
+  await page.click("#newNote");
+  await page.click("#editor .note-body");
+  await page.keyboard.type("/math");
+  await page.waitForSelector(".slash-menu");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".math-box");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".math-block").count(), 0);
+});
 
 await test("the selection toolbar makes bold, italic, strike and code, and links", async (page) => {
   await openSeeded(page, "F.md", "alpha beta gamma\n");

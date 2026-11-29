@@ -56,7 +56,10 @@ test("syntax the editor does not know is kept as raw blocks", () => {
   }
   assert.deepEqual(kinds("<div>html</div>"), ["raw"]);
   assert.deepEqual(kinds("> [!note] Title\n> body"), ["callout"]);
-  assert.deepEqual(kinds("$$\nx^2\n$$"), ["raw"]);
+  assert.deepEqual(kinds("$$\nx^2\n$$"), ["mathblock"], "a math block (0.8.0)");
+  assert.deepEqual(kinds("$$x^2$$"), ["mathblock"], "a math block on one line");
+  assert.deepEqual(kinds("$$\nx^2\n\ny\n$$"), ["raw", "paragraph"], "an empty line inside: not a math block");
+  assert.deepEqual(kinds("$$\nnever closed"), ["raw"]);
   assert.deepEqual(kinds("Text with == highlight == inside"), ["paragraph"], "spaced == is just text");
   assert.deepEqual(kinds("Text with ==highlight ==  inside"), ["raw"], "a malformed highlight is kept raw");
   assert.deepEqual(kinds("![[image.png]]"), ["raw"]);
@@ -65,7 +68,8 @@ test("syntax the editor does not know is kept as raw blocks", () => {
   assert.deepEqual(kinds("A line with a #tag in it"), ["paragraph"], "a well formed tag is editable (compose.js checks that it is kept)");
   assert.deepEqual(kinds("# Heading with #tag"), ["heading"]);
   assert.deepEqual(kinds("#tag at the start\n#second"), ["paragraph"]);
-  for (const odd of ["Issue #1984 is open", "#tag<b>", "x #é <u>ok</u> ==bad == y", "Text #tag and $math$"]) {
+  assert.deepEqual(kinds("Text #tag and $math$"), ["paragraph"], "inline math is editable (0.8.0); compose.js checks it is kept");
+  for (const odd of ["Issue #1984 is open", "#tag<b>", "x #é <u>ok</u> ==bad == y"]) {
     assert.deepEqual(kinds(odd), ["raw"], odd);
   }
   assert.deepEqual(kinds("A line with a #1984 in it"), ["raw"], "a number is not a tag, and the editor is not asked to keep it");

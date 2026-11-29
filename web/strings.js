@@ -776,6 +776,19 @@ export const strings = {
     mixedLineEndings: "This page mixes two kinds of line endings, so it is shown here but cannot be edited as text without changing them. Use the block editor instead.",
   },
 
+  math: {
+    label: "Formula",
+    editInline: "Change the formula",
+    editBlock: "Change the formula block",
+    source: "Formula source (LaTeX)",
+    placeholder: "For example x^2 or \\frac{a}{b}",
+    hintInline: "Enter to finish, Esc to cancel",
+    hintBlock: "Ctrl+Enter to finish, Esc to cancel",
+    done: "Done",
+    empty: "Empty formula",
+    cannotRead: "This formula cannot be shown. Its text is kept as written.",
+  },
+
   slash: {
     text: "Text",
     heading1: "Heading 1",
@@ -794,6 +807,7 @@ export const strings = {
     image: "Image",
     canvas: "Canvas",
     animation: "Animation",
+    math: "Math",
     pdf: "PDF",
     columns2: "2 columns",
     columns3: "3 columns",

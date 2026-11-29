@@ -8,6 +8,7 @@ import { readRichBlock, writeBlock } from "./richblocks.js";
 import { hasStyleSyntax, sameStyles, withoutStyleSyntax } from "./inlinestyles.js";
 import { hasTags, sameTags } from "./tagrules.js";
 import { hasWikilinks, sameWikilinks } from "./wikilinkrules.js";
+import { hasMath, sameMath } from "./mathrules.js";
 
 // Block types the editor can show and edit. Anything else is kept as a raw block.
 const EDITABLE_TYPES = new Set([
@@ -72,7 +73,7 @@ function loadSplit(text, front, body, { parse, serialize }) {
   const { lead, blocks } = splitBlocks(body);
   const content = blocks.map(({ src, gap, kind }, idx) => {
     if (kind === "raw") return rawNode(src, gap, idx);
-    const isRich = ["callout", "details", "table", "image", "canvasblock", "animationblock"].includes(kind);
+    const isRich = ["callout", "details", "table", "image", "canvasblock", "animationblock", "mathblock"].includes(kind);
     // A closing " ^id" on a paragraph is kept as the paragraph's block id, apart from its text.
     const idMatch = kind === "paragraph" ? BLOCK_ID.exec(src) : null;
     const node = isRich ? richNode(kind, src, { parse, serialize }) : oneEditableNode(idMatch ? src.slice(0, idMatch.index) : src, parse);
@@ -87,6 +88,8 @@ function loadSplit(text, front, body, { parse, serialize }) {
     // Links are kept the same way: if the editor would not write every link back exactly as it
     // was written (a link inside a heading's bold text, say), the block stays raw.
     if (hasWikilinks(src) && !sameWikilinks(src, base)) return rawNode(src, gap, idx);
+    // And formulas (0.8.0): every `$...$` must come back exactly, or the block stays raw.
+    if (!isRich && (hasMath(src) || hasMath(base)) && !sameMath(src, base)) return rawNode(src, gap, idx);
     // And the same for #tags: a tag the editor wrote differently (escaped, say) would stop being a tag.
     // (A colour's "#f72525" is part of a style, not a tag, so styles are taken out first.)
     if (!isRich && hasTags(withoutStyleSyntax(src)) && !sameTags(withoutStyleSyntax(src), withoutStyleSyntax(base))) return rawNode(src, gap, idx);
