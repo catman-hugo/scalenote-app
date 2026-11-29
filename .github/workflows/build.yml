@@ -149,7 +149,8 @@ jobs:
           echo "makerom release: $tag"
           gh release view "$tag" -R 3DSGuy/Project_CTR --json assets --jq '.assets[].name'
           gh release download "$tag" -R 3DSGuy/Project_CTR -p '*ubuntu*' -p '*linux*' -D makerom-zip
-          sha256sum makerom-zip/*
+          # The checksum of makerom v0.18.4 for Ubuntu when it was chosen; a changed file stops here.
+          echo "dd596854718c195c6e3229286be485b122921715555af8ae5cf8e9a465d9f970  makerom-zip/makerom-v0.18.4-ubuntu_x86_64.zip" | sha256sum -c
           for f in makerom-zip/*.zip; do unzip -q -o "$f" -d makerom; done
           find makerom -type f | head -n 10
           cp "$(find makerom -type f -name makerom | head -n 1)" ../tools/makerom
