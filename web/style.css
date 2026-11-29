@@ -2443,3 +2443,13 @@ button.storage-row:hover { background: var(--bg-hover); }
 .heading-fold:hover { background: var(--bg-hover); color: var(--text); }
 /* On a touch screen there is no pointer to hover with, so the arrow always shows. */
 @media (hover: none) { .heading-fold { opacity: 1; } }
+
+/* ---------- tables (0.8.0): column alignment, formula results, the bar's dividers ---------- */
+.note-body td.align-left, .note-body th.align-left { text-align: left; }
+.note-body td.align-center, .note-body th.align-center { text-align: center; }
+.note-body td.align-right, .note-body th.align-right { text-align: right; }
+/* A formula cell shows its result; the formula itself is shown again when the cursor is in the cell. */
+.note-body td.formula-cell > p { display: none; }
+.note-body td.formula-cell::after { content: attr(data-result); font-variant-numeric: tabular-nums; }
+.note-body td.formula-error::after { color: var(--bad); }
+.bar-divider { width: 1px; align-self: stretch; margin: 2px var(--space-1); background: var(--line); }
