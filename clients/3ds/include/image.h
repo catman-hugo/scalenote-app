@@ -1,4 +1,4 @@
-// Slides and pictures on the 3DS (0.9.0): the laptop saves them as plain 24-bit BMP files sized
+// Slides and pictures on the 3DS (0.7.7): the laptop saves them as plain 24-bit BMP files sized
 // for the top screen, and the 3DS turns each into a texture to draw. See image.c.
 #ifndef SCALENOTE_IMAGE_H
 #define SCALENOTE_IMAGE_H

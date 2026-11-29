@@ -1,5 +1,5 @@
-// A page as the 3DS keeps it (0.9.0): the laptop prepares it in a simple form, already cut into
-// lines that fit the top screen, so the 3DS only has to draw them. See docs/v0.9.0-plan.md and
+// A page as the 3DS keeps it (0.7.7): the laptop prepares it in a simple form, already cut into
+// lines that fit the top screen, so the 3DS only has to draw them. See docs/v0.8.0-3ds-plan.md and
 // clients/3ds/README.md for the file format.
 #ifndef SCALENOTE_PAGE_H
 #define SCALENOTE_PAGE_H

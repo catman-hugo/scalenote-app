@@ -1,5 +1,5 @@
 #---------------------------------------------------------------------------------
-# The ScaleNote app for the 3DS (0.9.0). Built with devkitARM and libctru; see
+# The ScaleNote app for the 3DS (0.7.7). Built with devkitARM and libctru; see
 # clients/3ds/README.md. This follows the standard 3DS template of devkitPro's examples.
 #---------------------------------------------------------------------------------
 .SUFFIXES:

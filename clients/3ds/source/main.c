@@ -1,6 +1,6 @@
-// The ScaleNote app for the 3DS (0.9.0). It lists the pages kept on the SD card on the bottom
+// The ScaleNote app for the 3DS (0.7.7). It lists the pages kept on the SD card on the bottom
 // screen and shows the one you open on the top screen: its text, already cut into lines by the
-// laptop, and its slides. Syncing comes in a later slice (docs/v0.9.0-plan.md).
+// laptop, and its slides. Syncing comes in a later slice (docs/v0.8.0-3ds-plan.md).
 //
 // Drawing is done with citro2d, devkitPro's small 2D library for the 3DS, using the system's own
 // font, so the app needs no font files of its own.

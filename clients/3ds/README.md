@@ -1,6 +1,6 @@
 # ScaleNote for the 3DS
 
-A small, separate app in C for the 3DS family (New 2DS XL, older 3DS), for reading and writing on pages when the laptop is out of charge. The plan is in [docs/v0.9.0-plan.md](../../docs/v0.9.0-plan.md).
+A small, separate app in C for the 3DS family (New 2DS XL, older 3DS), for reading and writing on pages when the laptop is out of charge. The plan is in [docs/v0.8.0-3ds-plan.md](../../docs/v0.8.0-3ds-plan.md).
 
 ## Building
 
@@ -10,7 +10,7 @@ Every sentence the app shows is in `include/texts.h`.
 
 ## Pages on the SD card
 
-Each page the laptop keeps for the 3DS is a folder in `sdmc:/3ds/ScaleNote/pages/`, with a `page.txt` and the page's slides as pictures. Syncing will fill this folder (a later slice of 0.9.0); until then a page can be copied there by hand. The build's download has a sample in `sample/pages/`: copy the `welcome` folder to `3ds/ScaleNote/pages/` on the SD card to try the reader.
+Each page the laptop keeps for the 3DS is a folder in `sdmc:/3ds/ScaleNote/pages/`, with a `page.txt` and the page's slides as pictures. Syncing will fill this folder (0.8.0, after pairing by QR code); until then a page can be copied there by hand. Each release has a sample page, `ScaleNote_<version>_3ds-sample-page.zip` (from `sample/` here): unzip it into `3ds/ScaleNote/` on the SD card, so the `welcome` folder ends up in `3ds/ScaleNote/pages/`, to try the reader.
 
 `page.txt` is plain text in UTF-8. The laptop has already cut the text into lines that fit the top screen, so the 3DS only draws them:
 

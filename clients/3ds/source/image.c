@@ -1,4 +1,4 @@
-// Loading a slide or picture from a BMP file into a texture (0.9.0).
+// Loading a slide or picture from a BMP file into a texture (0.7.7).
 //
 // Only one kind of BMP is taken: uncompressed, 24 bits a pixel, as the laptop writes it. That
 // keeps the reader small and safe; anything else is refused. The picture is copied into a

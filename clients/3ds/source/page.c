@@ -1,4 +1,4 @@
-// Reading the pages the laptop prepared for the 3DS (0.9.0). The file format is in
+// Reading the pages the laptop prepared for the 3DS (0.7.7). The file format is in
 // clients/3ds/README.md. Everything read is checked against the limits in page.h: a line that is
 // too long is cut, a file with too many lines stops there, and an unknown line is skipped.
 
