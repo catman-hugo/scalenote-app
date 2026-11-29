@@ -148,10 +148,15 @@ jobs:
           rpm=$(find built -name '*.rpm' | head -n 1)
           echo "Installing $rpm"
           dnf install -y "./$rpm"
+          # The package's own name, read from the file (it need not be the file's name).
+          rpm -qp --qf '%{NAME}' "$rpm" > /tmp/pkg-name
+          echo "Package name: $(cat /tmp/pkg-name)"
       - name: No library is missing
         run: |
-          app=$(rpm -ql $(rpm -qa | grep -i scalenote | head -n 1) | grep '/usr/bin/' | head -n 1)
-          echo "The program: $app"
+          pkg=$(cat /tmp/pkg-name)
+          app=$(rpm -ql "$pkg" | grep -E '^/usr/bin/' | head -n 1)
+          echo "The package: $pkg; the program: $app"
+          if [ -z "$app" ] || [ ! -x "$app" ]; then echo "::error::the program of the rpm was not found"; rpm -ql "$pkg" | head -n 20; exit 1; fi
           if ldd "$app" | grep "not found"; then echo "::error::libraries are missing on Fedora"; exit 1; fi
           echo "$app" > /tmp/app-path
       - name: The app starts and keeps running
