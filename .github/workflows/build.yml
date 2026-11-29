@@ -138,7 +138,7 @@ jobs:
     name: 3DS packing tools
     runs-on: ubuntu-22.04
     steps:
-      - name: Get makerom and bannertool
+      - name: Get makerom
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -189,10 +189,8 @@ jobs:
         working-directory: clients/3ds
         run: |
           version=$(cat /tmp/version)
-          bannertool makebanner -i meta/banner.png -a meta/banner.wav -o build/banner.bnr
-          bannertool makesmdh -s "ScaleNote" -l "ScaleNote" -p "ScaleNote" -i icon.png -o build/icon.icn
           makerom -f cia -o "ScaleNote_${version}_3ds.cia" -rsf meta/app.rsf -target t -desc app:4 \
-            -elf ScaleNote.elf -icon build/icon.icn -banner build/banner.bnr -exefslogo
+            -elf ScaleNote.elf -icon ScaleNote.smdh -exefslogo
           mv ScaleNote.3dsx "ScaleNote_${version}_3ds.3dsx"
           ls -l *.3dsx *.cia
       - uses: actions/upload-artifact@v4
