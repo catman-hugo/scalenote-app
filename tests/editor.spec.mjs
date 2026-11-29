@@ -531,6 +531,53 @@ await test("editing a callout title, a toggle and a table cell changes only thos
   assert.match(saved, /^# Rich\n\n> \[!tip\] Remember well\n> Cells are small\.\n\n<details>\n<summary>Why not<\/summary>\n\nBecause\.\n\n<\/details>\n\n\| name \| qty \|\n\| :--- \| ---: \|\n\| apple pie \| 3 \|\n\|  \|  \|\n\nA closing line\n$/m);
 });
 
+// ---------- tables (0.8.0) ----------
+
+const SHOP = "| item | qty | price |\n| --- | --- | --- |\n| pear | 5 | 2 |\n| apple | 3 | 1,5 |\n| fig | 10 | 4 |\n| total | =SUM(B1:B3) | =AVERAGE(C1:C3) |\n";
+
+await test("a formula cell shows its result, shows the formula again while edited, and is saved as written", async (page) => {
+  await openSeeded(page, "T.md", SHOP);
+  const result = (n) => page.locator(".note-body td.formula-cell").nth(n).getAttribute("data-result");
+  assert.equal(await result(0), "18");
+  assert.equal(await result(1), "2.5");
+  // Into the formula cell: its text shows; change it to MAX.
+  await page.locator(".note-body tr").last().locator("td").nth(1).click();
+  await page.waitForFunction(() => document.querySelectorAll(".note-body td.formula-cell").length === 1);
+  await page.keyboard.press("End");
+  for (let i = 0; i < "SUM(B1:B3)".length; i++) await page.keyboard.press("Backspace");
+  await page.keyboard.type("MAX(B1:B3)");
+  await page.locator(".note-body td").first().click();
+  await page.waitForFunction(() => document.querySelectorAll(".note-body td.formula-cell").length === 2);
+  assert.equal(await result(0), "10");
+  await waitSaved(page);
+  assert.equal(bodyOfPage((await files(page))["T.md"]), SHOP.replace("=SUM(B1:B3)", "=MAX(B1:B3)"));
+});
+
+await test("a wrong formula shows a mark and says why", async (page) => {
+  await openSeeded(page, "T.md", "| a |\n| --- |\n| 1 |\n| =SUM(A9) |\n");
+  const cell = page.locator(".note-body td.formula-cell");
+  assert.equal(await cell.getAttribute("data-result"), "#?");
+  assert.match(await cell.getAttribute("title"), /outside the table/);
+});
+
+await test("the table bar moves a row and a column, sorts and aligns, each in one undo step", async (page) => {
+  await openSeeded(page, "T.md", "| item | qty |\n| --- | --- |\n| pear | 5 |\n| apple | 3 |\n| fig | 10 |\n");
+  const saved = async () => { await waitSaved(page); return bodyOfPage((await files(page))["T.md"]); };
+  await page.locator(".note-body td", { hasText: "pear" }).click();
+  await page.click('.float-bar [aria-label="Move the row down"]');
+  assert.equal(await saved(), "| item | qty |\n| --- | --- |\n| apple | 3 |\n| pear | 5 |\n| fig | 10 |\n");
+  await page.click('.float-bar [aria-label="Move the column right"]');
+  assert.equal(await saved(), "| qty | item |\n| --- | --- |\n| 3 | apple |\n| 5 | pear |\n| 10 | fig |\n");
+  await page.locator(".note-body td", { hasText: "10" }).click();
+  await page.click('.float-bar [aria-label="Sort by this column, Z to A or large to small"]');
+  assert.equal(await saved(), "| qty | item |\n| --- | --- |\n| 10 | fig |\n| 5 | pear |\n| 3 | apple |\n", "numbers sort by size");
+  await page.click('.float-bar [aria-label="Align the column right"]');
+  assert.equal(await saved(), "| qty | item |\n| ---: | --- |\n| 10 | fig |\n| 5 | pear |\n| 3 | apple |\n");
+  assert.equal(await page.locator(".note-body td.align-right").count(), 3);
+  await page.keyboard.press("Control+z");
+  assert.equal(await saved(), "| qty | item |\n| --- | --- |\n| 10 | fig |\n| 5 | pear |\n| 3 | apple |\n", "one undo takes the alignment back");
+});
+
 await test("slash menu inserts a callout, a toggle and a table", async (page) => {
   await start(page);
   await page.click("#newNote");

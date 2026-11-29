@@ -8,6 +8,7 @@ import { icon } from "./icons.js";
 import { normalizeUrl } from "./links.js";
 import { COLOURS } from "./inlinestyles.js";
 import { strings } from "./strings.js";
+import { alignColumn, moveColumn, moveRow, sortByColumn } from "./tableops.js";
 
 const MARGIN = 8;
 const TOUCH_CLEARANCE = 36;
@@ -285,15 +286,37 @@ export function attachToolbars(editor) {
   tableBar.setAttribute("aria-label", strings.table.barLabel);
   tableBar.hidden = true;
   const t = strings.table;
+  const view = () => editor.view;
+  // Short labels on the buttons, the whole action as the tooltip and for a screen reader.
   const tableActions = [
-    [t.addRow, () => editor.chain().focus().addRowAfter().run()],
-    [t.addColumn, () => editor.chain().focus().addColumnAfter().run()],
-    [t.deleteRow, () => editor.chain().focus().deleteRow().run()],
-    [t.deleteColumn, () => editor.chain().focus().deleteColumn().run()],
-    [t.deleteTable, () => editor.chain().focus().deleteTable().run()],
+    [t.addRow, t.addRow, () => editor.chain().focus().addRowAfter().run()],
+    [t.addColumn, t.addColumn, () => editor.chain().focus().addColumnAfter().run()],
+    [t.deleteRow, t.deleteRow, () => editor.chain().focus().deleteRow().run()],
+    [t.deleteColumn, t.deleteColumn, () => editor.chain().focus().deleteColumn().run()],
+    [t.deleteTable, t.deleteTable, () => editor.chain().focus().deleteTable().run()],
+    null,
+    [t.rowUp, t.rowUpShort, () => moveRow(view(), -1)],
+    [t.rowDown, t.rowDownShort, () => moveRow(view(), 1)],
+    [t.columnLeft, t.columnLeftShort, () => moveColumn(view(), -1)],
+    [t.columnRight, t.columnRightShort, () => moveColumn(view(), 1)],
+    null,
+    [t.sortUp, t.sortUpShort, () => sortByColumn(view(), false)],
+    [t.sortDown, t.sortDownShort, () => sortByColumn(view(), true)],
+    null,
+    [t.alignLeft, t.alignLeftShort, () => alignColumn(view(), "left")],
+    [t.alignCenter, t.alignCenterShort, () => alignColumn(view(), "center")],
+    [t.alignRight, t.alignRightShort, () => alignColumn(view(), "right")],
   ];
-  for (const [label, run] of tableActions) {
-    const node = button(label, label, "");
+  for (const action of tableActions) {
+    if (!action) {
+      const line = document.createElement("span");
+      line.className = "bar-divider";
+      line.setAttribute("aria-hidden", "true");
+      tableBar.append(line);
+      continue;
+    }
+    const [label, text, run] = action;
+    const node = button(label, text, "");
     keepFocus(node, run);
     tableBar.append(node);
   }
