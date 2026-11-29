@@ -2394,3 +2394,27 @@ button.storage-row:hover { background: var(--bg-hover); }
   --code-title: var(--kind-info);
   --code-attr: var(--bad);
 }
+
+/* ---------- footnotes (0.8.0) ---------- */
+.footnote-ref {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 0.75em;
+  padding: 0 1px;
+  border-radius: 3px;
+}
+.footnote-ref:hover { background: var(--bg-hover); }
+.footnote-ref.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
+.footnote-card {
+  position: fixed;
+  z-index: 40;
+  max-width: min(360px, calc(100vw - 16px));
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  padding: var(--space-2) var(--space-3);
+}
+.footnote-text { margin: 0 0 var(--space-1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.footnote-ref::selection, .math-inline ::selection { background: transparent; }
+.footnote-card .link-button { padding: 0; }

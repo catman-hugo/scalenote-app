@@ -24,6 +24,7 @@ import { Wikilink } from "./wikilinks.js";
 import { ToggleFold } from "./togglefold.js";
 import { InlineMath, MathBlock } from "./math.js";
 import { CodeBlock } from "./codeblock.js";
+import { FootnoteRef } from "./footnote.js";
 
 // Pictures: the same path for paste, drop and the slash menu. The file is copied into the
 // vault first, and only then an image block is placed in the note.
@@ -346,6 +347,12 @@ function slashItems() {
       words: "math formula equation latex katex tex sum fraction",
       run: (e, r) => clear(e, r).insertMathBlock().run(),
     },
+    {
+      id: "footnote",
+      title: s.footnote,
+      words: "footnote note reference source citation",
+      run: (e, r) => clear(e, r).insertFootnote().run(),
+    },
     { id: "table", title: s.table, words: "table grid rows columns", run: (e, r) => clear(e, r).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
   ];
 }
@@ -505,6 +512,7 @@ export function createEditor(element, onChange, options = {}) {
       Tags.configure({ open: options.openTag || (() => {}) }),
       InlineMath,
       MathBlock,
+      FootnoteRef,
       SourceKeeper,
       RawBlock,
       Callout,
