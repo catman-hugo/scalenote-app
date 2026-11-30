@@ -411,7 +411,7 @@ jobs:
         run: |
           # The installer names contain spaces, so the list is built as a real array
           # (null-separated) instead of being split on spaces by the shell.
-          # Signature files are not uploaded on their own: they go into latest.json below.
+          # Signature files are not uploaded on their own: they go into updater.json below.
           mapfile -d '' files < <(find built -type f ! -name '*.sig' -print0)
           printf '%s\n' "${files[@]}"
           # A release made by hand on the website already exists by the time this runs,
@@ -427,20 +427,23 @@ jobs:
               "${files[@]}"
           fi
 
-      # latest.json tells the computer app where each kind of installer is and its signature
-      # (scripts/latest-json.mjs). Only made when the installers were signed.
+      # updater.json tells the computer app where each kind of installer is and its signature
+      # (scripts/latest-json.mjs). Only made when the installers were signed. The same file is also
+      # uploaded as latest.json, the name copies up to 0.7.7 look for; that copy can go once no
+      # device runs 0.7.7 or older (DECISIONS.md, 2026-11-30).
       - uses: actions/checkout@v7
         with:
           path: source
-      - name: Add latest.json for updates from inside the app
+      - name: Add updater.json for updates from inside the app
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$(find built -name '*.sig' -print -quit)" ]; then
-            echo "::warning::No signed installers, so no latest.json: this version cannot be installed from inside the app."
+            echo "::warning::No signed installers, so no updater.json: this version cannot be installed from inside the app."
             exit 0
           fi
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq '.assets' > assets.json
-          node source/scripts/latest-json.mjs "$GITHUB_REF_NAME" built assets.json > latest.json
-          cat latest.json
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber latest.json
+          node source/scripts/latest-json.mjs "$GITHUB_REF_NAME" built assets.json > updater.json
+          cat updater.json
+          cp updater.json latest.json
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber updater.json latest.json

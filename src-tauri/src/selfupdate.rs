@@ -3,8 +3,11 @@
 // How it works:
 // - When the app is packed, Tauri writes into the program which kind of file it came in
 //   (.msi, .exe installer, .deb, .rpm or AppImage). `install_kind` reads that back.
-// - Each release has a small file, `latest.json`, with the download address and signature of
-//   each kind of file (made by `scripts/latest-json.mjs` in the build service).
+// - Each release has a small file, `updater.json`, with the download address and signature of
+//   each kind of file (made by `scripts/latest-json.mjs` in the build service). It was called
+//   `latest.json` up to 0.7.7; the new name sorts it after the installers on the release page,
+//   which lists files alphabetically. Releases keep a copy under the old name for a while,
+//   because a copy up to 0.7.7 looks for that name.
 // - `install_update` asks Tauri's updater for the file of the same kind, checks its signature
 //   against the public key in tauri.conf.json, and installs it the way that kind is installed:
 //   the Windows installers run and close the app; on Linux a .deb or .rpm asks for the
@@ -107,7 +110,7 @@ pub async fn install_update(app: AppHandle, version: String) -> Result<(), Strin
         if !is_plain_version(&version) {
             return Err("invalid_version".to_string());
         }
-        let address = format!("{RELEASES}/v{version}/latest.json");
+        let address = format!("{RELEASES}/v{version}/updater.json");
         let url = tauri::Url::parse(&address).map_err(|_| "invalid_version".to_string())?;
         let updater = app
             .updater_builder()

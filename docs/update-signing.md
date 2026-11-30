@@ -55,11 +55,11 @@ next version.
 
 ## 5. Check
 
-After the next tagged release, the release has a file called `latest.json` next to the installers.
+After the next tagged release, the release has a file called `updater.json` next to the installers (and, for now, the same file as `latest.json`, which versions up to 0.7.7 look for).
 The build log of the "Build the app" step no longer warns that the signing key is not set up.
 
 ## How it fits together
 
 - `src-tauri/src/selfupdate.rs`: finds out how this copy was installed and installs the update.
-- `scripts/latest-json.mjs`: writes `latest.json` for each release.
-- `.github/workflows/build.yml`: signs the installers and uploads `latest.json`.
+- `scripts/latest-json.mjs`: writes `updater.json` for each release.
+- `.github/workflows/build.yml`: signs the installers and uploads `updater.json` (and a copy as `latest.json`).
