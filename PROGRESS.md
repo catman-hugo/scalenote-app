@@ -8,6 +8,10 @@ Last updated: 2026-11-30; 0.7.8 (the 3DS app reads the notes folder itself, the 
 
 Release notes `docs/release-notes/0.7.8.md`, security checklist `docs/security-checklist-0.7.8.md`. Asked for by the owner on 2026-11-30 after trying 0.7.7 on a 3DS, to test before 0.8.0 adds sync.
 
+- Canvas feedback (2026-11-30): built, not tried on a real device (branch `feature/v0.8-3ds-reader`).
+  - A loop selection gets a small bar right above it (or under it near the top) with Copy, Paste and Delete. Paste is also in the toolbar, with Ctrl+C, Ctrl+V and Ctrl+X. A paste lands 24 screen pixels further each time, selected, as one Undo step. The copy is kept in memory for the window, so it can go to another page or step. Writing over the text has no loop tool, so this is canvas only.
+  - Eraser size: with the eraser in hand, the width menu sets its size (6, 10, 16, 24 or 36 screen pixels; 10 was the only size before). The canvas and writing over the text share it (`web/erasersize.js`), and it is remembered on the device.
+  - Three browser tests. Screenshots checked in light and dark.
 - The 3DS app reads the notes folder itself: built, not tried on a 3DS (branch `feature/v0.8-3ds-reader`). It reads `sdmc:/3ds/ScaleNote/vault/`, with the same folders and `.md` pages as the laptop, in the laptop's order, and folder icons and colours from `.scalenote/folder-icons.json`. This replaces the 0.7.7 page format, which only the sample used. What it reads, its limits and its buttons are in `clients/3ds/README.md`.
   - The page is markdown read on the 3DS (`markdown.c`). It is wrapped to a column the width of the bottom screen (`layout.c`), and runs from the top screen on to the bottom one. L and R change the text size (five sizes) and keep the place; ZL and ZR open the page before or after; the C-stick scrolls fast.
   - Pictures: PNG, JPEG and BMP, read with stb_image v2.34 (`picture.c`). They are loaded when they come on screen and at most 6 are kept. A or a tap shows a picture on its own, at up to 1024 pixels, with zoom and moving around.
