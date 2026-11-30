@@ -873,7 +873,8 @@ body.block-dragging .float-bar { visibility: hidden; }
 .canvas-menu[data-menu="colour"]:not([hidden]),
 .canvas-menu[data-ink-menu="colour"]:not([hidden]) { display: grid; grid-template-columns: repeat(6, 2rem); justify-content: start; }
 .canvas-menu-row { font-size: var(--text-s); padding: var(--space-2) var(--space-3); min-height: 2rem; }
-.canvas-swatch { display: block; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--line); }
+/* flex: none, so a narrow button cannot squeeze the dot's width (but not its height) into an oval. */
+.canvas-swatch { display: block; flex: none; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--line); }
 .pen-ink { background: var(--text); }
 .pen-yellow { background: var(--pen-yellow); }
 .pen-orange { background: var(--pen-orange); }
