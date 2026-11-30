@@ -6,11 +6,11 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 
 ## Current progress
 
-*Last updated: 2026-11-30. Latest version: 0.7.8.*
+*Last updated: 2026-11-30. Latest version: 0.7.9 (built, waiting to be released; 0.7.8 is released).*
 
 - **Done:**
   - a block editor with math, code, tables and footnotes;
-  - drawing with a pen on a canvas and over the text, with animations in steps;
+  - drawing with a pen on a canvas and over the text, with animations in steps, and copy and paste with the loop;
   - PDFs to read and write on;
   - search, tags, links and page history;
   - sync between your own devices, with no account or cloud, and an optional home server;

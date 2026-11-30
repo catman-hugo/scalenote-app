@@ -40,6 +40,9 @@ const paths = {
   paper: "M3 2.5h10v11H3zM3 6.5h10M3 9.5h10M6 2.5v11",
   undo: "M5.5 3.5l-3 3 3 3M2.5 6.5h6.5a3.5 3.5 0 0 1 0 7H6",
   redo: "M10.5 3.5l3 3-3 3M13.5 6.5H7a3.5 3.5 0 0 0 0 7h3",
+  // Copy and paste on the canvas (0.7.8): two sheets, and a clipboard.
+  copy: "M5.5 5.5h8v8h-8zM2.5 10.5v-8h8",
+  paste: "M4 3.5H2.5v10h11v-10H12M5.5 2.5h5v2h-5zM5.5 8h5M5.5 10.5h3",
   folderOpen: "M2 13V4.5h4L7.5 6H12v2M2 13l2-5h11l-2 5z",
   // A page or folder that is on another device but not on this one (offline choices, 0.6.3).
   cloud: "M4.5 12.5h7a2.5 2.5 0 0 0 .3-5A3.5 3.5 0 0 0 5 6.3a3 3 0 0 0-.5 6.2z",

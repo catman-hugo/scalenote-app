@@ -617,6 +617,12 @@ export const strings = {
     width: "Line width",
     more: "More drawing options",
     deleteSelection: "Delete what is selected",
+    copySelection: "Copy what is selected",
+    paste: "Paste",
+    copyShort: "Copy",
+    deleteShort: "Delete",
+    eraserSize: "Eraser size",
+    eraserSizes: ["Smallest eraser", "Small eraser", "Medium eraser", "Large eraser", "Largest eraser"],
     noteLabel: "Text of the sticky note",
     notePlaceholder: "Type here",
     noteDrag: "Drag to draw the size of the note.",
@@ -799,6 +805,9 @@ export const strings = {
     plain: "Plain text",
     fold: "Fold",
     showAll: "Show all {n} lines",
+    copy: "Copy code",
+    copied: "Copied",
+    copyFailed: "Could not copy",
   },
 
   math: {

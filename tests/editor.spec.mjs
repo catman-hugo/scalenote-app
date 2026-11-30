@@ -386,6 +386,29 @@ await test("a code block shows its language and colours, and the page is saved u
   assert.equal((await files(page))["C.md"], text);
 });
 
+await test("a code block is a card with an edge, its language on the left and Copy on the right; Copy copies the code", async (page) => {
+  await openSeeded(page, "C.md", "```python\nprint('hi')\n```\n");
+  await page.waitForSelector(".code-block .hljs-built_in");
+  const look = await page.locator(".code-block").evaluate((block) => {
+    const style = getComputedStyle(block);
+    const page = getComputedStyle(document.querySelector(".note-body"));
+    return { edge: style.borderTopWidth, fill: style.backgroundColor, page: page.backgroundColor };
+  });
+  assert.equal(look.edge, "1px", "a thin edge");
+  assert.notEqual(look.fill, look.page, "a fill of its own, unlike the page");
+  const header = await page.locator(".code-header").boundingBox();
+  const language = await page.locator(".code-header .code-language").boundingBox();
+  const copy = await page.locator(".code-header .code-copy").boundingBox();
+  const code = await page.locator(".code-block pre").boundingBox();
+  assert.ok(language.x < copy.x && language.x - header.x < 20, "the language on the left, Copy on the right");
+  assert.ok(header.y + header.height <= code.y + 1, "the header is above the code, not over it");
+  assert.equal(await page.locator(".code-header .code-language").inputValue(), "python");
+  await page.evaluate(() => { window.__copied = null; navigator.clipboard.writeText = async (t) => { window.__copied = t; }; });
+  await page.click(".code-copy");
+  assert.equal(await page.evaluate(() => window.__copied), "print('hi')");
+  assert.equal(await page.textContent(".code-copy"), "Copied");
+});
+
 await test("the language picker changes the fence word that is saved", async (page) => {
   await openSeeded(page, "C.md", "```\nlet a = 1;\n```\n");
   await page.selectOption(".code-language", "javascript");
@@ -5453,6 +5476,86 @@ await test("a loop selects what it surrounds, the selection can be moved, delete
   assert.ok(Math.abs((await items(page))[0].points[0][1] - 86) < 2, "the lower one is gone, the moved one is left");
 }, ctxOpts);
 
+// ---------- 0.7.8: copy, paste and delete next to the selection; the eraser's size ----------
+
+await test("a loop selection gets a bar to copy and delete; paste puts a copy a little further on, selected, and Undo takes it back", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await drawLine(page, [60, 80], [260, 80]);
+  await tool(page, "Select with a loop");
+  assert.equal(await page.locator(".canvas-selection-bar").isVisible(), false, "no bar without a selection");
+  assert.equal(await page.locator('.canvas-toolbar [data-action="paste"]').isDisabled(), true, "nothing to paste yet");
+  await dragPath(page, [[30, 50], [290, 50], [290, 120], [30, 120], [30, 52]], 3);
+  await page.waitForSelector(".canvas-selection-bar:not([hidden])");
+  // The bar sits just above the selection.
+  const bar = await page.locator(".canvas-selection-bar").boundingBox();
+  const sheet = await sheetBox(page);
+  assert.ok(bar.y + bar.height <= sheet.y + 80 && bar.y >= sheet.y, `above the line: ${JSON.stringify(bar)}`);
+  assert.equal(await page.locator('[data-action="paste-here"]').isVisible(), false, "paste shows once something is copied");
+  await page.click('[data-action="copy-selection"]');
+  assert.equal(await page.locator('[data-action="paste-here"]').isVisible(), true);
+  await page.click('[data-action="paste-here"]');
+  await waitSaved(page);
+  let saved = await items(page);
+  assert.equal(saved.length, 2);
+  const shift = [saved[1].points[0][0] - saved[0].points[0][0], saved[1].points[0][1] - saved[0].points[0][1]];
+  assert.deepEqual(shift.map(Math.round), [24, 24], "the copy lands a little down and to the right");
+  // The copy is what is selected now: delete from the bar takes only it.
+  await page.click('[data-action="delete-here"]');
+  await waitSaved(page);
+  assert.equal((await items(page)).length, 1);
+  // Ctrl+V pastes too, from the toolbar's Paste as well; one Undo takes one paste back.
+  await page.locator(".canvas-surface").focus();
+  await page.keyboard.press("Control+V");
+  await page.click('.canvas-toolbar [data-action="paste"]');
+  await waitSaved(page);
+  saved = await items(page);
+  assert.equal(saved.length, 3);
+  assert.deepEqual(saved.map((item) => Math.round(saved[0].points[0][1] - item.points[0][1])), [0, -48, -72], "each paste further on");
+  await tool(page, "Undo");
+  await waitSaved(page);
+  assert.equal((await items(page)).length, 2);
+  // Ctrl+X cuts: copy and delete.
+  await page.locator(".canvas-surface").focus();
+  await dragPath(page, [[30, 50], [290, 50], [290, 120], [30, 120], [30, 52]], 3);
+  await page.keyboard.press("Control+X");
+  await waitSaved(page);
+  assert.equal((await items(page)).length, 1);
+  // A copy can be pasted on another page's drawing too.
+  await page.keyboard.press("Control+V");
+  await waitSaved(page);
+  assert.equal((await items(page)).length, 2);
+}, ctxOpts);
+
+await test("with the eraser in hand the width menu sets the eraser's size, which is remembered", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await drawLine(page, [60, 80], [260, 80]);
+  await tool(page, "Eraser");
+  await page.click('.canvas-toolbar [data-menu="width"]');
+  const slider = page.locator('.canvas-menu[data-menu="width"] input[type=range]');
+  assert.equal(await slider.getAttribute("aria-label"), "Eraser size");
+  assert.equal(await slider.inputValue(), "1", "the normal size first");
+  assert.equal(await page.getAttribute('.canvas-toolbar button[aria-label="Eraser"]', "aria-pressed"), "true", "opening the menu keeps the eraser");
+  // 25 pixels away from the line: the normal eraser (10) misses it.
+  await dragPath(page, [[60, 105], [260, 105]]);
+  await waitSaved(page).catch(() => {});
+  assert.equal((await items(page)).length, 1, "the small eraser missed");
+  await page.click('.canvas-toolbar [data-menu="width"]');
+  await slider.fill("4");
+  assert.equal(await page.getAttribute('.canvas-toolbar button[aria-label="Eraser"]', "aria-pressed"), "true", "still the eraser");
+  assert.equal(await page.locator('.canvas-toolbar [data-menu="width"] .canvas-eraser-size').getAttribute("data-size"), "4");
+  await page.keyboard.press("Escape");
+  await dragPath(page, [[60, 105], [260, 105]]);
+  await waitSaved(page);
+  assert.equal((await items(page)).length, 0, "the largest eraser (36) reaches it");
+  assert.equal(await page.evaluate(() => localStorage.getItem("scalenote.eraserSize")), "4");
+  // The pen keeps its own width.
+  await tool(page, "Pen");
+  assert.equal(await slider.getAttribute("aria-label"), "Line width");
+  assert.equal(await page.locator('.canvas-toolbar [data-menu="width"] .canvas-line').getAttribute("data-size"), "1");
+}, ctxOpts);
+
 await test("a tap away from the selection, Escape or another tool clears it, and a loop around nothing selects nothing", async (page) => {
   await canvasVault(page);
   await openCanvas(page);
@@ -5935,11 +6038,11 @@ await test("the line width is a slider with five stops that stays open while it 
   await slider.focus();
   await page.keyboard.press("ArrowLeft");
   assert.equal(await slider.inputValue(), "3");
-  // Moving the slider with the eraser chosen goes back to the pen, as choosing a colour does.
+  // With the eraser chosen the slider sets the eraser's size instead (0.7.8), and the eraser stays.
   await page.click('.canvas-toolbar button[aria-label="Eraser"]');
   await page.click('.canvas-toolbar [data-menu="width"]');
   await slider.fill("2");
-  assert.equal(await page.getAttribute('.canvas-toolbar button[aria-label="Pen"]', "aria-pressed"), "true");
+  assert.equal(await page.getAttribute('.canvas-toolbar button[aria-label="Eraser"]', "aria-pressed"), "true");
   assert.equal(await page.locator('.canvas-menu[data-menu="width"]').isVisible(), true);
 }, ctxOpts);
 
@@ -7629,6 +7732,22 @@ await test("the text ink colour dots are circles on a phone", async (page) => {
   assert.equal(sizes.length, 16);
   for (const [w, h] of sizes) assert.equal(w, h, `a colour dot is ${w} by ${h}`);
 }, { ...ctxOpts, viewport: { width: 390, height: 800 }, userAgent: ANDROID_UA });
+
+await test("writing over the text: with the eraser the width menu sets the same eraser size as the canvas", async (page) => {
+  // A size chosen before, on the canvas or in an earlier session.
+  await page.evaluate(() => localStorage.setItem("scalenote.eraserSize", "3"));
+  await page.reload();
+  await inkVault(page);
+  await startInk(page);
+  await page.click('.ink-bar button[aria-label="Eraser"]');
+  await page.click('.ink-bar [aria-label="Eraser size"]');
+  const slider = page.locator('.canvas-menu[data-ink-menu="width"] input[type=range]');
+  assert.equal(await slider.getAttribute("aria-label"), "Eraser size");
+  assert.equal(await slider.inputValue(), "3", "the size chosen before");
+  await slider.fill("0");
+  assert.equal(await page.evaluate(() => localStorage.getItem("scalenote.eraserSize")), "0");
+  assert.equal(await page.getAttribute('.ink-bar button[aria-label="Eraser"]', "aria-pressed"), "true");
+}, ctxOpts);
 
 await test("colour and width are chosen from the bar and kept with the stroke", async (page) => {
   await inkVault(page);
