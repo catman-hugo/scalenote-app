@@ -70,7 +70,7 @@ Open an [issue](../../issues) and say which system and version you use, and what
 
 ## Licence
 
-ScaleNote is free for personal and other noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may change it and share your changed version, but not sell it or use it in a paid product or service. If you pass on ScaleNote or a changed version, you must pass on the licence and its `Required Notice:` lines. Those lines say who started ScaleNote, and that a changed version is not the official one. It comes as is, without any warranty. The libraries ScaleNote uses keep their own licences.
+ScaleNote is free software under the [GNU Affero General Public License, version 3 or later](LICENSE), with a few extra terms in [NOTICE.md](NOTICE.md). You may use, change and share it, also for money. Anyone who shares a version, or runs a changed version for others over a network, must give its full source code away under the same licence. A changed version must keep the line saying who started ScaleNote, and must be marked as changed and not the official ScaleNote. It must also use another name and logo. ScaleNote comes with no warranty. The libraries it uses keep their own licences.
 
 ## Star History
 

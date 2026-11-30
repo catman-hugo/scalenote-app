@@ -14,5 +14,8 @@
 #define S_PAGE_COUNT_ONE "1 page"
 #define S_PAGE_COUNT "%u pages"
 #define S_ZOOM "Slides at %d%%"
+// The licence's "Appropriate Legal Notices" (NOTICE.md), on the start screen.
+#define S_LICENCE "Free software: GNU AGPL 3.0 or later. No warranty."
+#define S_ORIGIN "Started by catman-hugo: github.com/catman-hugo/scalenote-app"
 
 #endif

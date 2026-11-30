@@ -255,6 +255,8 @@ int main(void) {
             draw_text(buffer, S_APP_NAME, TOP_WIDTH / 2, 90.0f, 1.0f, COLOUR_ACCENT, C2D_AlignCenter);
             draw_text(buffer, S_VERSION_LABEL " " SCALENOTE_VERSION, TOP_WIDTH / 2, 130.0f, 0.5f, COLOUR_SOFT, C2D_AlignCenter);
             if (unreadable) draw_text(buffer, S_PAGE_UNREADABLE, TOP_WIDTH / 2, 160.0f, 0.5f, COLOUR_SOFT, C2D_AlignCenter);
+            draw_text(buffer, S_LICENCE, TOP_WIDTH / 2, 200.0f, 0.42f, COLOUR_SOFT, C2D_AlignCenter);
+            draw_text(buffer, S_ORIGIN, TOP_WIDTH / 2, 216.0f, 0.42f, COLOUR_SOFT, C2D_AlignCenter);
         }
 
         // The bottom screen: the list of pages, or the open page's title and what the buttons do.
