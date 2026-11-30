@@ -62,7 +62,11 @@ function codeBlockView({ node, getPos, editor }) {
   const code = document.createElement("code");
   pre.append(code);
 
-  // The language, at the top right, over the code: a small picker.
+  // A header row above the code (0.7.9): the language on the left, as a small picker, and a
+  // button to copy the code on the right. It is not part of the code, so it never moves the text.
+  const header = document.createElement("div");
+  header.className = "code-header";
+  header.contentEditable = "false";
   const picker = document.createElement("select");
   picker.className = "code-language";
   picker.setAttribute("aria-label", t.language);
@@ -86,6 +90,27 @@ function codeBlockView({ node, getPos, editor }) {
     editor.view.dispatch(editor.view.state.tr.setNodeMarkup(position, undefined, { ...current.attrs, language: picker.value || null }));
     editor.commands.focus();
   });
+
+  const copyButton = document.createElement("button");
+  copyButton.type = "button";
+  copyButton.className = "code-copy";
+  copyButton.textContent = t.copy;
+  let copyReset = 0;
+  copyButton.addEventListener("click", async () => {
+    let done = false;
+    try {
+      await navigator.clipboard.writeText(current.textContent);
+      done = true;
+    } catch {
+      // The system clipboard can refuse (no permission); the button says so for a moment.
+    }
+    copyButton.textContent = done ? t.copied : t.copyFailed;
+    clearTimeout(copyReset);
+    copyReset = setTimeout(() => {
+      copyButton.textContent = t.copy;
+    }, 1500);
+  });
+  header.append(picker, copyButton);
 
   // Folding, for long blocks only.
   const foldButton = document.createElement("button");
@@ -114,7 +139,7 @@ function codeBlockView({ node, getPos, editor }) {
     foldButton.setAttribute("aria-expanded", String(!folded));
   };
 
-  dom.append(picker, pre, foldButton);
+  dom.append(header, pre, foldButton);
   fill();
   drawFold();
   return {
@@ -128,9 +153,9 @@ function codeBlockView({ node, getPos, editor }) {
       drawFold();
       return true;
     },
-    // Only the code itself belongs to the editor; the picker and the button are ours.
+    // Only the code itself belongs to the editor; the header and the fold button are ours.
     ignoreMutation: (mutation) => mutation.type !== "selection" && !code.contains(mutation.target),
-    stopEvent: (event) => picker.contains(event.target) || foldButton.contains(event.target),
+    stopEvent: (event) => header.contains(event.target) || foldButton.contains(event.target),
   };
 }
 

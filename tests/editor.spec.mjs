@@ -386,6 +386,29 @@ await test("a code block shows its language and colours, and the page is saved u
   assert.equal((await files(page))["C.md"], text);
 });
 
+await test("a code block is a card with an edge, its language on the left and Copy on the right; Copy copies the code", async (page) => {
+  await openSeeded(page, "C.md", "```python\nprint('hi')\n```\n");
+  await page.waitForSelector(".code-block .hljs-built_in");
+  const look = await page.locator(".code-block").evaluate((block) => {
+    const style = getComputedStyle(block);
+    const page = getComputedStyle(document.querySelector(".note-body"));
+    return { edge: style.borderTopWidth, fill: style.backgroundColor, page: page.backgroundColor };
+  });
+  assert.equal(look.edge, "1px", "a thin edge");
+  assert.notEqual(look.fill, look.page, "a fill of its own, unlike the page");
+  const header = await page.locator(".code-header").boundingBox();
+  const language = await page.locator(".code-header .code-language").boundingBox();
+  const copy = await page.locator(".code-header .code-copy").boundingBox();
+  const code = await page.locator(".code-block pre").boundingBox();
+  assert.ok(language.x < copy.x && language.x - header.x < 20, "the language on the left, Copy on the right");
+  assert.ok(header.y + header.height <= code.y + 1, "the header is above the code, not over it");
+  assert.equal(await page.locator(".code-header .code-language").inputValue(), "python");
+  await page.evaluate(() => { window.__copied = null; navigator.clipboard.writeText = async (t) => { window.__copied = t; }; });
+  await page.click(".code-copy");
+  assert.equal(await page.evaluate(() => window.__copied), "print('hi')");
+  assert.equal(await page.textContent(".code-copy"), "Copied");
+});
+
 await test("the language picker changes the fence word that is saved", async (page) => {
   await openSeeded(page, "C.md", "```\nlet a = 1;\n```\n");
   await page.selectOption(".code-language", "javascript");

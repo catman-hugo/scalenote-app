@@ -805,6 +805,9 @@ export const strings = {
     plain: "Plain text",
     fold: "Fold",
     showAll: "Show all {n} lines",
+    copy: "Copy code",
+    copied: "Copied",
+    copyFailed: "Could not copy",
   },
 
   math: {
