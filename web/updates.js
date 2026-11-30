@@ -6,6 +6,8 @@
 export const RELEASES_URL = "https://api.github.com/repos/catman-hugo/scalenote-app/releases?per_page=20";
 // The only addresses a "download" button may open.
 export const RELEASE_PAGE = "https://github.com/catman-hugo/scalenote-app/releases";
+/** The code, its licence and the extra terms (NOTICE.md), opened from Settings, About. */
+export const SOURCE_PAGE = "https://github.com/catman-hugo/scalenote-app";
 export const MAX_RESPONSE_BYTES = 512 * 1024;
 export const MAX_NOTES_CHARS = 8000;
 export const CHECK_EVERY_MS = 12 * 60 * 60 * 1000;

@@ -1568,6 +1568,20 @@ await test("About shows the version and build day, its notes, the releases page,
   assert.match(await page.textContent("#whatsnew h2"), new RegExp(`What's new in ${VERSION.replace(/\./g, "\\.")}`));
 }, { settings: FOLDER_SETTINGS });
 
+await test("About shows the licence, no warranty, who started ScaleNote, and opens the source", async (page) => {
+  await page.waitForSelector("#newNote");
+  await page.click("#openSettings");
+  await page.click("#settingsTab-about");
+  const about = await page.textContent("#settingsPanel-about");
+  assert.match(about, /GNU Affero General Public License, version 3 or later/);
+  assert.match(about, /no warranty/);
+  assert.match(about, /started by catman-hugo/);
+  assert.match(about, /not the official ScaleNote/);
+  await page.click("#aboutLicence");
+  await page.waitForFunction(() => window.__mock.opened.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.__mock.opened), ["https://github.com/catman-hugo/scalenote-app"]);
+}, { settings: FOLDER_SETTINGS });
+
 // ---------- 0.5.6: app lock ----------
 const seedLock = (lock) => (page) => page.addInitScript((l) => { window.__seedLock = l; }, lock);
 

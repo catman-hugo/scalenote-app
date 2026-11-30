@@ -279,6 +279,11 @@ export const strings = {
     copyLogHint: "Copies what ScaleNote noted down recently (times, errors, how long things took) so you can paste it in a message when something goes wrong. It holds no page text, but can hold page and file names.",
     logCopied: "Copied!",
     logCopyFailed: "The log could not be copied.",
+    licenceHeading: "Licence",
+    licence: "ScaleNote is free software under the GNU Affero General Public License, version 3 or later, with a few extra terms. It comes with no warranty.",
+    origin: "ScaleNote was started by catman-hugo (https://github.com/catman-hugo/scalenote-app). A changed version is not the official ScaleNote.",
+    licenceButton: "Licence and source code",
+    licenceHint: "Opens ScaleNote's code, its licence and the extra terms on GitHub in your browser.",
   },
 
   shortcuts: {

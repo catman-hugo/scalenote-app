@@ -7,7 +7,7 @@ import { writeImage } from "./richblocks.js";
 import { openSettingsAt, openSettings } from "./settings.js";
 import { shortcutTables } from "./shortcuts.js";
 import { cleanLockAfter, lockSettingsRows, showLockScreen, watchForLock } from "./applock.js";
-import { checkForUpdate, platformOf, shouldCheck, RELEASE_PAGE } from "./updates.js";
+import { checkForUpdate, platformOf, shouldCheck, RELEASE_PAGE, SOURCE_PAGE } from "./updates.js";
 import { startInstall } from "./apkinstall.js";
 import { createInstallBar, isInstallBusy, paintInstallButton, setInstallState } from "./installbar.js";
 import { appNotes, notesFor, renderNotes } from "./whatsnew.js";
@@ -745,6 +745,12 @@ function aboutRows() {
   copyLog.id = "aboutCopyLog";
   rows.push(notes, all, textElement("p", t.allChangesHint, "setting-hint"), copyLog, textElement("p", t.copyLogHint, "setting-hint"), textElement("h3", t.howMade, "setting-heading"));
   for (const point of strings.disclosure.points) rows.push(textElement("p", point, "setting-hint"));
+  // The licence's "Appropriate Legal Notices": the licence, no warranty, who started ScaleNote
+  // (an additional term in NOTICE.md), and where the source is, which the AGPL asks a program
+  // used over a network (the home server) to offer.
+  const licence = buttonElement(t.licenceButton, () => openUrlOrWarn(SOURCE_PAGE));
+  licence.id = "aboutLicence";
+  rows.push(textElement("h3", t.licenceHeading, "setting-heading"), textElement("p", t.licence, "setting-hint"), textElement("p", t.origin, "setting-hint"), licence, textElement("p", t.licenceHint, "setting-hint"));
   return rows;
 }
 
