@@ -7,6 +7,7 @@ Last updated: 2026-11-29; 0.7.2, 0.7.3, 0.7.4, 0.7.5, 0.7.6, 0.7.7 (one version 
 ## Next version (after 0.7.7): built, not released
 
 - Licence chosen by the owner: GNU AGPL 3.0 or later, with extra terms on attribution, marking changed versions and the name (`LICENSE`, `NOTICE.md`, `DECISIONS.md`), so ScaleNote can go on F-Droid later. Settings, About shows the licence, that there is no warranty, who started ScaleNote and a link to the source (browser test; screenshots checked in light and dark). The 3DS app shows the licence and who started ScaleNote on its start screen (built by GitHub, not tried on a 3DS). The README is cut down to a short status, a plan, installing (now with the 3DS), building and the licence.
+- Fixed: the 0.7.7 release also carried `makerom`, the tool that packs the 3DS `.cia`, because the release took every file the build made. It now takes only the app's own files (`pattern: scalenote-*`). Takes effect at the next tag.
 - Fixed: the pen colour dots in the canvas and text-ink colour menus were upright ovals on a phone (10 by 14 pixels): a narrow button squeezed their width but not their height. They now keep their size. Browser tests measure every dot at phone width in both menus; checked on screenshots in light and dark. Not tried on a real phone yet. Branch `fix/round-colour-dots`.
 
 ## 0.7.7: built, not tried on a 3DS (the first 3DS app)
