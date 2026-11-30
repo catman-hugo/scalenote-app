@@ -6,7 +6,7 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 
 ## Current progress
 
-*Last updated: 2026-11-30. Latest version: 0.7.7. Since then: round colour dots on phones, and releases no longer include the 3DS packing tool.*
+*Last updated: 2026-11-30. Latest version: 0.7.8.*
 
 - **Done:**
   - a block editor with math, code, tables and footnotes;
@@ -14,9 +14,10 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
   - PDFs to read and write on;
   - search, tags, links and page history;
   - sync between your own devices, with no account or cloud, and an optional home server;
-  - sharing pages with people nearby.
-- **Working on now (0.8.0):** the 3DS app. It can already read pages copied to its SD card. Next, it pairs with your laptop by scanning a QR code, and the pages you choose sync to it.
-- **Not tried on a real device yet:** most of what came after 0.6.7, including the 3DS app.
+  - sharing pages with people nearby;
+  - a 3DS app that reads your notes folder from its SD card: the same folders, pages, pictures, drawings and animations.
+- **Working on now (0.8.0):** sync for the 3DS. It pairs with your laptop by scanning a QR code, and the pages you choose are kept on the 3DS.
+- **Not tried on a real device yet:** most of what came after 0.6.7, including the 3DS app of 0.7.8.
 
 The details, version by version, are in [PROGRESS.md](PROGRESS.md).
 
@@ -46,7 +47,7 @@ Download the file for your system from the newest release on the [Releases page]
 | Fedora | `.rpm` | Open it with the software installer, or run `sudo dnf install ./file.rpm`. |
 | Any Linux | `.AppImage` | Allow running it as a program in its Properties, then open it. |
 | Android | `.apk` | Open it on the device and allow installing from this source. |
-| 3DS with homebrew | `.3dsx` or `.cia` | Put the `.3dsx` in `3ds/` on the SD card for the Homebrew Launcher, or install the `.cia` with a CIA installer. To try it before sync exists, unzip the `3ds-sample-page.zip` into `3ds/ScaleNote/` on the SD card. |
+| 3DS with homebrew | `.3dsx` or `.cia` | Put the `.3dsx` in `3ds/` on the SD card for the Homebrew Launcher, or install the `.cia` with a CIA installer. Your notes go in `3ds/ScaleNote/vault/` on the SD card, in the same folders as on your laptop. To try it first, unzip the `3ds-sample-notes.zip` into `3ds/ScaleNote/`. |
 
 The [setup guide](docs/setup-guide.md) covers syncing your devices, a home server, the app lock and backups.
 

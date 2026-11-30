@@ -160,9 +160,10 @@ jobs:
           path: tools
           if-no-files-found: error
 
-  # The 3DS page reader only uses the C library, so its tests run on an ordinary computer.
+  # Most of the 3DS app (reading pages, drawings, pictures, folders) is plain C, so its tests run on
+  # an ordinary computer.
   threeds-tests:
-    name: 3DS page reader tests
+    name: 3DS app tests
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
@@ -202,9 +203,9 @@ jobs:
           makerom -f cia -o "ScaleNote_${version}_3ds.cia" -rsf meta/app.rsf -target t -desc app:4 \
             -elf ScaleNote.elf -icon ScaleNote.smdh -exefslogo
           mv ScaleNote.3dsx "ScaleNote_${version}_3ds.3dsx"
-          # The sample page, as one file next to the app, for trying the reader before sync exists.
+          # The sample notes folder, as one file next to the app, for trying it before sync exists.
           command -v zip >/dev/null || { apt-get update -qq && apt-get install -y -qq zip; }
-          (cd sample && zip -r -X "../ScaleNote_${version}_3ds-sample-page.zip" pages)
+          (cd sample && zip -r -X "../ScaleNote_${version}_3ds-sample-notes.zip" vault)
           ls -l *.3dsx *.cia *.zip
       - uses: actions/upload-artifact@v4
         with:

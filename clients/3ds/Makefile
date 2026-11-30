@@ -24,7 +24,7 @@ GRAPHICS	:=	gfx
 ROMFS		:=
 
 APP_TITLE	:=	ScaleNote
-APP_DESCRIPTION	:=	Your notes, to read when the laptop is out of charge
+APP_DESCRIPTION	:=	ScaleNote for the 3DS family
 APP_AUTHOR	:=	ScaleNote
 ICON		:=	icon.png
 

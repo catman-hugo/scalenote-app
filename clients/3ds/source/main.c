@@ -1,19 +1,26 @@
-// The ScaleNote app for the 3DS (0.7.7). It lists the pages kept on the SD card on the bottom
-// screen and shows the one you open on the top screen: its text, already cut into lines by the
-// laptop, and its slides. Syncing comes in a later slice (docs/v0.8.0-3ds-plan.md).
+// The ScaleNote app for the 3DS family (0.7.8). It reads the notes folder kept on the SD card, in
+// the same folders as on the laptop: a list of folders and pages on the bottom screen, and a page
+// that runs over both screens, top then bottom, like one tall column. Pictures, drawing regions
+// and animations are shown in the text; A or a tap opens one on its own to look closer.
 //
-// Drawing is done with citro2d, devkitPro's small 2D library for the 3DS, using the system's own
-// font, so the app needs no font files of its own.
+// Drawing is done with citro2d, devkitPro's 2D library for the 3DS, with the system's own font.
+// The app only reads: nothing on the SD card is changed. Sync comes in 0.8.0.
 
 #include <3ds.h>
 #include <citro2d.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "image.h"
-#include "page.h"
+#include "canvas.h"
+#include "draw.h"
+#include "layout.h"
+#include "markdown.h"
+#include "picture.h"
+#include "text.h"
 #include "texts.h"
+#include "vault.h"
 #include "version.h"
 
 // The colours of ScaleNote's light theme (web/style.css), so the 3DS looks like the other apps.
@@ -23,281 +30,855 @@
 #define COLOUR_SOFT C2D_Color32(0x5c, 0x58, 0x54, 0xff)
 #define COLOUR_ACCENT C2D_Color32(0x80, 0x5c, 0x29, 0xff)
 #define COLOUR_LINE C2D_Color32(0xcc, 0xcb, 0xc8, 0xff)
+#define COLOUR_CODE C2D_Color32(0xef, 0xec, 0xe8, 0xff)
 
 #define TOP_WIDTH 400.0f
 #define BOTTOM_WIDTH 320.0f
 #define SCREEN_HEIGHT 240.0f
 #define MARGIN 10.0f
-#define LIST_ROW 24.0f
-#define LIST_TOP 28.0f
+// The page is one column as wide as the bottom screen, so it runs on from the top screen to the
+// bottom one without a jump; on the wider top screen it sits in the middle.
+#define COLUMN (BOTTOM_WIDTH - 2 * MARGIN)
+#define TOP_LEFT ((TOP_WIDTH - BOTTOM_WIDTH) / 2 + MARGIN)
+#define LIST_ROW 26.0f
+#define LIST_TOP 26.0f
 #define LIST_ROWS 7
-#define MAX_PICTURES 40
+#define MAX_OBJECTS 12000      // citro2d pieces per frame
+#define DRAW_BUDGET 9000       // of which drawings may use this many
+#define MAX_TEXTURES 6         // pictures kept in memory at once
+#define PAGE_FILE_LIMIT (2 * 1024 * 1024)
+#define PAD_DEAD 24            // the circle pad sends small values at rest; below this is no push
+#define TAP_SLACK 6            // a touch that moves less than this is a tap, not a drag
 
-// Heights of the kinds of line, in pixels, and the text sizes that go with them.
-#define TEXT_SCALE 0.5f
-#define HEADING_SCALE 0.65f
-#define TEXT_HEIGHT 16.0f
-#define HEADING_HEIGHT 24.0f
-#define EMPTY_HEIGHT 8.0f
+static const float SIZES[] = {0.42f, 0.5f, 0.6f, 0.72f, 0.86f};
+#define SIZE_COUNT (int)(sizeof SIZES / sizeof SIZES[0])
+#define SIZE_NORMAL 1
 
-static const float ZOOMS[] = {1.0f, 1.5f, 2.0f};
-#define ZOOM_COUNT (sizeof ZOOMS / sizeof ZOOMS[0])
+typedef enum { MODE_LIST, MODE_PAGE, MODE_VIEW, MODE_ABOUT } Mode;
+
+// What is known about a picture, drawing region or animation block of the open page.
+typedef struct {
+    bool sized, unusable;
+    float width, height;     // its own size (pixels, or sheet units for drawings)
+    Picture picture;         // pictures only, loaded when on screen
+    unsigned long used;      // the frame it was last on screen, to know which to let go
+    int step;                // animations: the step shown
+    u64 step_time;           // when the step was last moved on
+    char resolved[VAULT_MAX_PATH];
+} Media;
 
 typedef struct {
+    // The list.
+    char folder[VAULT_MAX_PATH];
+    Entry* entries;
+    size_t count, selected, first_row;
+    FolderLooks* looks;
+    // The open page.
+    char page_folder[VAULT_MAX_PATH];
+    bool page_open;
     Page page;
-    float* tops;        // where each line starts, from the top of the page
-    int* picture_of;    // for an image line, its picture (or -1)
-    Picture pictures[MAX_PICTURES];
-    int picture_count;
-    float height;       // the whole page
-    float scroll;       // how far down the page the top of the screen is
-    float pan;          // how far right, for zoomed slides
-    unsigned zoom;      // an index into ZOOMS
-} Reader;
+    Layout layout;
+    Drawing drawing;
+    bool has_drawing;
+    Media* media;
+    int size_index;
+    float scroll;
+    bool failed;
+    // Looking at one thing.
+    int view_block;          // a media block, or -1 for the whole drawing
+    float view_x, view_y, view_zoom;
+    Picture view_picture;    // a sharper copy of a picture, for looking closer
+    // Text.
+    C2D_TextBuf text_buffer, measure_buffer;
+    unsigned long frame;
+    int textures;
+} App;
 
-// Draws one line of text. The buffer is cleared every frame, so only what is on screen is parsed.
-static void draw_text(C2D_TextBuf buffer, const char* words, float x, float y, float scale, u32 colour, u32 flags) {
+static App app;
+
+// ---- text ----
+
+static float measure(void* context, const char* words, float scale) {
+    (void)context;
     C2D_Text text;
-    C2D_TextParse(&text, buffer, words);
+    C2D_TextBufClear(app.measure_buffer);
+    if (!C2D_TextParse(&text, app.measure_buffer, words)) return 0;
+    float width = 0;
+    C2D_TextGetDimensions(&text, scale, scale, &width, NULL);
+    return width;
+}
+
+static void draw_text(const char* words, float x, float y, float scale, u32 colour, u32 flags) {
+    C2D_Text text;
+    if (!C2D_TextParse(&text, app.text_buffer, words)) return;
     C2D_TextOptimize(&text);
     C2D_DrawText(&text, C2D_WithColor | flags, x, y, 0.0f, scale, scale, colour);
 }
 
-static float picture_height(const Reader* reader, int index) {
-    if (index < 0) return TEXT_HEIGHT;
-    const Picture* picture = &reader->pictures[index];
-    float width = TOP_WIDTH - 2 * MARGIN;
-    return picture->height * (width / picture->width) * ZOOMS[reader->zoom];
+static void draw_wrapped(const char* words, float x, float y, float scale, u32 colour, float width) {
+    C2D_Text text;
+    if (!C2D_TextParse(&text, app.text_buffer, words)) return;
+    C2D_TextOptimize(&text);
+    C2D_DrawText(&text, C2D_WithColor | C2D_WordWrap, x, y, 0.0f, scale, scale, colour, width);
 }
 
-// Works out where every line goes (again after a zoom).
-static void lay_out(Reader* reader) {
-    float y = MARGIN;
-    for (size_t i = 0; i < reader->page.count; i++) {
-        reader->tops[i] = y;
-        switch (reader->page.lines[i].kind) {
-            case LINE_HEADING: y += HEADING_HEIGHT; break;
-            case LINE_EMPTY: y += EMPTY_HEIGHT; break;
-            case LINE_IMAGE: y += picture_height(reader, reader->picture_of[i]) + 6.0f; break;
-            default: y += TEXT_HEIGHT; break;
+// ---- the list ----
+
+static void list_load(const char* folder) {
+    char copy[VAULT_MAX_PATH];
+    text_copy(copy, sizeof copy, folder);
+    text_copy(app.folder, sizeof app.folder, copy);
+    app.count = vault_list(VAULT_ROOT, app.folder, app.looks, app.entries, VAULT_MAX_ENTRIES);
+    app.selected = 0;
+    app.first_row = 0;
+}
+
+static void keep_selected_visible(void) {
+    if (app.selected < app.first_row) app.first_row = app.selected;
+    if (app.selected >= app.first_row + LIST_ROWS) app.first_row = app.selected - LIST_ROWS + 1;
+}
+
+static void list_up(void) {
+    // Back to the folder above, with the folder we came from chosen.
+    char from[VAULT_MAX_NAME];
+    char above[VAULT_MAX_PATH];
+    text_copy(above, sizeof above, app.folder);
+    char* slash = strrchr(above, '/');
+    text_copy(from, sizeof from, slash ? slash + 1 : above);
+    if (slash) *slash = '\0';
+    else above[0] = '\0';
+    list_load(above);
+    for (size_t i = 0; i < app.count; i++) {
+        if (app.entries[i].kind == ENTRY_FOLDER && strcmp(app.entries[i].name, from) == 0) app.selected = i;
+    }
+    keep_selected_visible();
+}
+
+static u32 entry_colour(const Entry* entry) {
+    if (entry->colour < 0) return COLOUR_SOFT;
+    unsigned rgb = VAULT_COLOURS[entry->colour].rgb;
+    return C2D_Color32((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff, 0xff);
+}
+
+// The small icon in front of a name: the folder's style and colour, as on the laptop, or a page.
+static void draw_icon(const Entry* entry, float x, float y) {
+    u32 colour = entry_colour(entry);
+    if (entry->kind == ENTRY_PAGE) {
+        C2D_DrawRectSolid(x + 2, y, 0, 12, 16, COLOUR_SOFT);
+        C2D_DrawRectSolid(x + 3, y + 1, 0, 10, 14, COLOUR_BG);
+        C2D_DrawRectSolid(x + 5, y + 5, 0, 6, 1, COLOUR_SOFT);
+        C2D_DrawRectSolid(x + 5, y + 8, 0, 6, 1, COLOUR_SOFT);
+        C2D_DrawRectSolid(x + 5, y + 11, 0, 4, 1, COLOUR_SOFT);
+        return;
+    }
+    switch (entry->style) {
+        case STYLE_NOTEBOOK:
+            C2D_DrawRectSolid(x + 1, y, 0, 14, 16, colour);
+            C2D_DrawRectSolid(x + 4, y, 0, 1, 16, COLOUR_BG);
+            break;
+        case STYLE_LINE:
+            C2D_DrawRectSolid(x + 6, y, 0, 4, 16, colour);
+            break;
+        case STYLE_FOLDER:
+            C2D_DrawRectSolid(x, y + 1, 0, 7, 3, colour);
+            C2D_DrawRectSolid(x, y + 3, 0, 16, 12, colour);
+            break;
+    }
+}
+
+static void draw_list_top(void) {
+    draw_text(S_APP_NAME, TOP_WIDTH / 2, 40.0f, 1.0f, COLOUR_ACCENT, C2D_AlignCenter);
+    char line[64];
+    snprintf(line, sizeof line, S_VERSION, SCALENOTE_VERSION);
+    draw_text(line, TOP_WIDTH / 2, 80.0f, 0.5f, COLOUR_SOFT, C2D_AlignCenter);
+    // Where we are, and what is chosen.
+    draw_wrapped(app.folder[0] ? app.folder : S_TOP_FOLDER, MARGIN * 2, 126.0f, 0.55f, COLOUR_TEXT, TOP_WIDTH - 4 * MARGIN);
+    if (app.count) {
+        const Entry* entry = &app.entries[app.selected];
+        draw_text(entry->kind == ENTRY_FOLDER ? S_FOLDER_KIND : S_PAGE_KIND, MARGIN * 2, 170.0f, 0.45f, COLOUR_SOFT, 0);
+        draw_wrapped(entry->title, MARGIN * 2, 186.0f, 0.6f, COLOUR_ACCENT, TOP_WIDTH - 4 * MARGIN);
+    }
+}
+
+static void draw_list_bottom(void) {
+    char line[64];
+    if (app.count == 0) {
+        draw_text(app.folder[0] ? S_EMPTY_FOLDER : S_EMPTY, 16.0f, 24.0f, 0.6f, COLOUR_TEXT, 0);
+        if (!app.folder[0]) draw_wrapped(S_EMPTY_HINT, 16.0f, 56.0f, 0.5f, COLOUR_SOFT, BOTTOM_WIDTH - 32.0f);
+    } else {
+        if (app.count == 1) snprintf(line, sizeof line, "%s", S_COUNT_ONE);
+        else snprintf(line, sizeof line, S_COUNT, (unsigned)app.count);
+        draw_text(line, MARGIN, 5.0f, 0.45f, COLOUR_SOFT, 0);
+        for (size_t row = app.first_row; row < app.count && row < app.first_row + LIST_ROWS; row++) {
+            float y = LIST_TOP + (float)(row - app.first_row) * LIST_ROW;
+            const Entry* entry = &app.entries[row];
+            if (row == app.selected) C2D_DrawRectSolid(0, y, 0, BOTTOM_WIDTH, LIST_ROW, COLOUR_SIDE);
+            draw_icon(entry, MARGIN, y + 5);
+            draw_text(entry->title, MARGIN + 24, y + 5, 0.55f, row == app.selected ? COLOUR_ACCENT : COLOUR_TEXT, 0);
+            C2D_DrawRectSolid(MARGIN, y + LIST_ROW - 1, 0, BOTTOM_WIDTH - 2 * MARGIN, 1, COLOUR_LINE);
         }
     }
-    reader->height = y + MARGIN;
+    draw_text(S_LIST_HINT, MARGIN, 218.0f, 0.42f, COLOUR_SOFT, 0);
 }
 
-static void reader_close(Reader* reader) {
-    for (int i = 0; i < reader->picture_count; i++) picture_free(&reader->pictures[i]);
-    reader->picture_count = 0;
-    free(reader->tops);
-    free(reader->picture_of);
-    reader->tops = NULL;
-    reader->picture_of = NULL;
-    page_free(&reader->page);
+// ---- the open page ----
+
+static bool is_pdf(const char* path) {
+    return text_ends_with(path, ".pdf");
 }
 
-static bool reader_open(Reader* reader, const char* folder) {
-    memset(reader, 0, sizeof *reader);
-    if (!page_read(folder, &reader->page)) return false;
-    size_t count = reader->page.count ? reader->page.count : 1;
-    reader->tops = calloc(count, sizeof *reader->tops);
-    reader->picture_of = calloc(count, sizeof *reader->picture_of);
-    if (!reader->tops || !reader->picture_of) {
-        reader_close(reader);
-        return false;
+// Finds the picture a page names: from the page's folder, from the top of the notes folder, and
+// for ![[name]] in the attachments folder. The path may not lead outside the notes folder.
+static bool find_picture(const char* written, char* out, size_t size) {
+    const char* bases[3] = {app.page_folder, "", "attachments"};
+    for (int i = 0; i < 3; i++) {
+        char relative[VAULT_MAX_PATH], full[VAULT_MAX_PATH];
+        if (!text_resolve(relative, sizeof relative, bases[i], written)) continue;
+        if (!text_join(full, sizeof full, VAULT_ROOT, relative)) continue;
+        FILE* file = fopen(full, "rb");
+        if (file) {
+            fclose(file);
+            text_copy(out, size, full);
+            return true;
+        }
     }
-    for (size_t i = 0; i < reader->page.count; i++) {
-        reader->picture_of[i] = -1;
-        PageLine* line = &reader->page.lines[i];
-        if (line->kind != LINE_IMAGE || reader->picture_count >= MAX_PICTURES) continue;
-        char path[300];
-        snprintf(path, sizeof path, "%s/%s/%s", PAGES_ROOT, folder, line->text);
-        if (picture_load(path, &reader->pictures[reader->picture_count])) reader->picture_of[i] = reader->picture_count++;
-    }
-    lay_out(reader);
+    return false;
+}
+
+// The size of a picture from the start of its file, without reading all of it.
+static bool picture_file_size(const char* path, float* width, float* height) {
+    FILE* file = fopen(path, "rb");
+    if (!file) return false;
+    static unsigned char head[256 * 1024];
+    size_t got = fread(head, 1, sizeof head, file);
+    fclose(file);
+    int w, h;
+    if (!picture_size(head, got, &w, &h)) return false;
+    *width = (float)w;
+    *height = (float)h;
     return true;
 }
 
-static float clamp(float value, float low, float high) {
-    if (value < low) return low;
-    if (value > high) return high;
-    return value;
+static bool media_size(void* context, int block, float* width, float* height) {
+    (void)context;
+    Media* m = &app.media[block];
+    const Block* b = &app.page.blocks[block];
+    if (!m->sized) {
+        m->sized = true;
+        m->unusable = true;
+        if (b->kind == BLOCK_IMAGE && !is_pdf(b->path) && find_picture(b->path, m->resolved, sizeof m->resolved)) {
+            m->unusable = !picture_file_size(m->resolved, &m->width, &m->height);
+        } else if (b->kind == BLOCK_CANVAS && app.has_drawing) {
+            const Box* box = canvas_frame(&app.drawing, b->id);
+            if (box) { m->width = box->w; m->height = box->h; m->unusable = false; }
+        } else if (b->kind == BLOCK_ANIMATION && app.has_drawing) {
+            const Animation* a = canvas_animation(&app.drawing, b->id);
+            if (a && a->step_count > 0) { m->width = a->box.w; m->height = a->box.h; m->unusable = false; }
+        }
+    }
+    *width = m->width;
+    *height = m->height;
+    return !m->unusable;
 }
 
-static void draw_page(const Reader* reader, C2D_TextBuf buffer) {
-    float width = TOP_WIDTH - 2 * MARGIN;
-    for (size_t i = 0; i < reader->page.count; i++) {
-        float y = reader->tops[i] - reader->scroll;
-        const PageLine* line = &reader->page.lines[i];
-        float height = (i + 1 < reader->page.count ? reader->tops[i + 1] : reader->height) - reader->tops[i];
-        if (y + height < 0 || y > SCREEN_HEIGHT) continue;
-        switch (line->kind) {
-            case LINE_HEADING:
-                draw_text(buffer, line->text, MARGIN, y, HEADING_SCALE, COLOUR_TEXT, 0);
-                break;
-            case LINE_BULLET:
-                C2D_DrawRectSolid(MARGIN + 2, y + 7, 0.0f, 4, 4, COLOUR_TEXT);
-                draw_text(buffer, line->text, MARGIN + 12, y, TEXT_SCALE, COLOUR_TEXT, 0);
-                break;
-            case LINE_TEXT:
-                draw_text(buffer, line->text, MARGIN, y, TEXT_SCALE, COLOUR_TEXT, 0);
-                break;
-            case LINE_IMAGE: {
-                int index = reader->picture_of[i];
-                if (index < 0) {
-                    draw_text(buffer, S_PICTURE_MISSING, MARGIN, y, TEXT_SCALE, COLOUR_SOFT, 0);
-                    break;
-                }
-                const Picture* picture = &reader->pictures[index];
-                float scale = width / picture->width * ZOOMS[reader->zoom];
-                C2D_DrawImageAt(picture->image, MARGIN - reader->pan, y, 0.0f, NULL, scale, scale);
-                break;
-            }
-            case LINE_EMPTY:
-                break;
+static void free_textures(void) {
+    if (!app.media) return;
+    for (size_t i = 0; i < app.page.count; i++) {
+        if (app.media[i].picture.loaded) picture_free(&app.media[i].picture);
+    }
+    app.textures = 0;
+}
+
+static void page_close(void) {
+    free_textures();
+    if (app.view_picture.loaded) picture_free(&app.view_picture);
+    free(app.media);
+    app.media = NULL;
+    layout_free(&app.layout);
+    md_free(&app.page);
+    if (app.has_drawing) canvas_free(&app.drawing);
+    app.has_drawing = false;
+    app.page_open = false;
+}
+
+static void relayout(void) {
+    // Keep the block at the top of the screen at the top after the text size changes.
+    int anchor_block = app.layout.count ? app.layout.rows[layout_row_at(&app.layout, app.scroll)].block : 0;
+    layout_free(&app.layout);
+    Measures measures = {measure, media_size, NULL};
+    if (!layout_page(&app.page, COLUMN, SIZES[app.size_index], &measures, &app.layout)) {
+        app.failed = true;
+        return;
+    }
+    app.scroll = 0;
+    for (size_t i = 0; i < app.layout.count; i++) {
+        if (app.layout.rows[i].block >= anchor_block) {
+            app.scroll = app.layout.rows[i].y - 4;
+            break;
         }
     }
 }
+
+static void page_open(const char* folder, const char* name) {
+    page_close();
+    text_copy(app.page_folder, sizeof app.page_folder, folder);
+    app.page_open = true;
+    app.failed = true;
+    app.scroll = 0;
+    char relative[VAULT_MAX_PATH], path[VAULT_MAX_PATH];
+    if (!text_join(relative, sizeof relative, folder, name) || !text_join(path, sizeof path, VAULT_ROOT, relative)) return;
+    size_t length = 0;
+    char* text = vault_read(path, PAGE_FILE_LIMIT, &length);
+    if (!text) return;
+    bool ok = md_parse(text, length, &app.page);
+    free(text);
+    if (!ok) return;
+    // The page's drawing sits next to it: "Name.md" has "Name.canvas.json".
+    size_t base = strlen(path) - 3;
+    char drawing_path[VAULT_MAX_PATH + 16];
+    snprintf(drawing_path, sizeof drawing_path, "%.*s.canvas.json", (int)base, path);
+    char* drawing = vault_read(drawing_path, CANVAS_FILE_LIMIT, &length);
+    if (drawing) {
+        app.has_drawing = canvas_parse(drawing, length, &app.drawing);
+        free(drawing);
+    }
+    app.media = calloc(app.page.count ? app.page.count : 1, sizeof *app.media);
+    if (!app.media) return;
+    app.failed = false;
+    relayout();
+}
+
+static float page_max_scroll(void) {
+    float room = app.layout.height - 2 * SCREEN_HEIGHT;
+    return room > 0 ? room : 0;
+}
+
+// Loads a picture that has come on screen, and lets go of the one off screen longest ago when
+// too many are kept. One a frame, so scrolling stays smooth.
+static bool loaded_this_frame;
+static void need_picture(int block) {
+    Media* m = &app.media[block];
+    m->used = app.frame;
+    if (m->picture.loaded || m->unusable || loaded_this_frame) return;
+    loaded_this_frame = true;
+    if (app.textures >= MAX_TEXTURES) {
+        int oldest = -1;
+        for (size_t i = 0; i < app.page.count; i++) {
+            if (app.media[i].picture.loaded && (int)i != block && (oldest < 0 || app.media[i].used < app.media[oldest].used)) oldest = (int)i;
+        }
+        if (oldest >= 0) {
+            picture_free(&app.media[oldest].picture);
+            app.textures--;
+        }
+    }
+    size_t length = 0;
+    unsigned char* bytes = (unsigned char*)vault_read(m->resolved, PICTURE_FILE_LIMIT, &length);
+    Pixels pixels;
+    bool ok = bytes && picture_decode(bytes, length, 512, 1024, &pixels);
+    free(bytes);
+    if (ok) {
+        ok = picture_upload(&pixels, &m->picture);
+        pixels_free(&pixels);
+    }
+    if (ok) app.textures++;
+    else m->unusable = true;
+}
+
+// The step an animation shows now; video and loop move on by themselves at their speed.
+static int animation_step(int block, const Animation* a) {
+    Media* m = &app.media[block];
+    const Block* b = &app.page.blocks[block];
+    if (m->step >= a->step_count) m->step = 0;
+    if (b->show == SHOW_STEPS) return m->step;
+    u64 now = osGetTime();
+    if (m->step_time == 0) m->step_time = now;
+    u64 every = (u64)(1000.0f / b->fps);
+    while (now - m->step_time >= every) {
+        m->step_time += every;
+        if (m->step + 1 < a->step_count) m->step++;
+        else if (b->show == SHOW_LOOP) m->step = 0;
+        else { m->step_time = now; break; }  // a video stops at its last step
+    }
+    return m->step;
+}
+
+static void draw_animation(int block, const Animation* a, float x, float y, float w, float h, float base) {
+    int step = animation_step(block, a);
+    float scale = w / a->box.w;
+    View view = {0, 0, x, y, scale, x, y, x + w, y + h, COLOUR_TEXT, app.text_buffer};
+    C2D_DrawRectSolid(x, y, 0, w, 1, COLOUR_LINE);
+    C2D_DrawRectSolid(x, y + h - 1, 0, w, 1, COLOUR_LINE);
+    draw_items(&a->background, &view);
+    draw_items(&a->steps[step].items, &view);
+    // Under it: "Step 2 of 5" only when stepping by hand, then the step's title, or its words.
+    char line[64];
+    float at = y + h + 2;
+    const Step* s = &a->steps[step];
+    if (app.page.blocks[block].show == SHOW_STEPS) {
+        snprintf(line, sizeof line, S_STEP, step + 1, a->step_count);
+        draw_text(line, x, at, base * 0.85f, COLOUR_SOFT, 0);
+        at += layout_row_height(base);
+    }
+    if (s->title[0]) draw_text(s->title, x, at, base, COLOUR_TEXT, 0);
+    else if (s->text && s->text[0]) draw_text(s->text, x, at, base * 0.9f, COLOUR_SOFT, 0);
+}
+
+static void draw_media(const Row* row, float left, float top) {
+    int block = row->block;
+    const Block* b = &app.page.blocks[block];
+    Media* m = &app.media[block];
+    float y = top + row->y;
+    float caption = b->kind == BLOCK_ANIMATION ? layout_caption_height(row->scale) : 0;
+    float w = COLUMN, h = row->h - caption;
+    if (m->unusable) {
+        const char* message = b->kind == BLOCK_IMAGE ? (is_pdf(b->path) ? S_PDF : S_PICTURE_MISSING) : b->kind == BLOCK_CANVAS ? S_REGION_MISSING : S_ANIMATION_MISSING;
+        draw_wrapped(message, left, y, row->scale * 0.9f, COLOUR_SOFT, COLUMN);
+        return;
+    }
+    if (b->kind == BLOCK_IMAGE) {
+        need_picture(block);
+        if (m->picture.loaded) {
+            float scale = w / (float)m->picture.width;
+            C2D_DrawImageAt(m->picture.image, left, y, 0, NULL, scale, scale);
+        } else {
+            C2D_DrawRectSolid(left, y, 0, w, h, COLOUR_SIDE);
+        }
+    } else if (b->kind == BLOCK_CANVAS) {
+        const Box* box = canvas_frame(&app.drawing, b->id);
+        if (!box) return;
+        View view = {box->x, box->y, left, y, w / box->w, left, y, left + w, y + h, COLOUR_TEXT, app.text_buffer};
+        C2D_DrawRectSolid(left, y, 0, w, 1, COLOUR_LINE);
+        C2D_DrawRectSolid(left, y + h - 1, 0, w, 1, COLOUR_LINE);
+        draw_items(&app.drawing.items, &view);
+    } else if (b->kind == BLOCK_ANIMATION) {
+        const Animation* a = canvas_animation(&app.drawing, b->id);
+        if (a) draw_animation(block, a, left, y, w, h, row->scale);
+    }
+}
+
+static void draw_row(const Row* row, float left, float top) {
+    const Block* b = &app.page.blocks[row->block];
+    float y = top + row->y;
+    if (row->kind == ROW_RULE) {
+        C2D_DrawRectSolid(left, y + row->h / 2, 0, COLUMN, 1, COLOUR_LINE);
+        return;
+    }
+    if (row->kind == ROW_MEDIA) {
+        draw_media(row, left, top);
+        return;
+    }
+    u32 colour = COLOUR_TEXT;
+    if (b->kind == BLOCK_CODE) C2D_DrawRectSolid(left, y, 0, COLUMN, row->h, COLOUR_CODE);
+    if (b->kind == BLOCK_QUOTE) {
+        C2D_DrawRectSolid(left + 2, y, 0, 3, row->h, COLOUR_LINE);
+        colour = COLOUR_SOFT;
+    }
+    if (b->kind == BLOCK_BULLET && row->first) {
+        float mark = measure(NULL, b->marker, row->scale) + 8.0f * row->scale / 0.5f;
+        draw_text(b->marker, left + row->x - mark, y, row->scale, COLOUR_SOFT, 0);
+    }
+    if (row->text && row->text[0]) draw_text(row->text, left + row->x, y, row->scale, colour, 0);
+}
+
+// Draws the rows that fall on one screen. `offset` is how far down the page this screen starts.
+static void draw_page_part(float left, float offset, bool first_screen) {
+    if (app.failed) {
+        if (first_screen) draw_wrapped(S_PAGE_UNREADABLE, left, 20, 0.55f, COLOUR_TEXT, COLUMN);
+        return;
+    }
+    if (app.layout.count == 0) return;
+    // Start a little above, so a tall picture that began on the screen before is drawn too.
+    size_t first = layout_row_at(&app.layout, offset);
+    while (first > 0 && app.layout.rows[first - 1].kind == ROW_MEDIA && app.layout.rows[first - 1].y + app.layout.rows[first - 1].h > offset) first--;
+    for (size_t i = first; i < app.layout.count; i++) {
+        const Row* row = &app.layout.rows[i];
+        if (row->y > offset + SCREEN_HEIGHT) break;
+        draw_row(row, left, -offset);
+    }
+}
+
+// The animation in steps that is most on screen, for D-pad left and right.
+static int animation_on_screen(void) {
+    int best = -1;
+    float best_seen = 0;
+    for (size_t i = 0; i < app.layout.count; i++) {
+        const Row* row = &app.layout.rows[i];
+        if (row->kind != ROW_MEDIA || app.page.blocks[row->block].kind != BLOCK_ANIMATION || app.media[row->block].unusable) continue;
+        float top = row->y > app.scroll ? row->y : app.scroll;
+        float bottom = row->y + row->h < app.scroll + 2 * SCREEN_HEIGHT ? row->y + row->h : app.scroll + 2 * SCREEN_HEIGHT;
+        if (bottom - top > best_seen) {
+            best_seen = bottom - top;
+            best = row->block;
+        }
+    }
+    return best;
+}
+
+// The picture, drawing or animation under a point of the page, or -1.
+static int media_at(float page_y) {
+    for (size_t i = 0; i < app.layout.count; i++) {
+        const Row* row = &app.layout.rows[i];
+        if (row->kind == ROW_MEDIA && page_y >= row->y && page_y < row->y + row->h && !app.media[row->block].unusable) return row->block;
+    }
+    return -1;
+}
+
+// The first picture, drawing or animation on the screens, for A.
+static int media_on_screen(void) {
+    for (size_t i = 0; i < app.layout.count; i++) {
+        const Row* row = &app.layout.rows[i];
+        if (row->y + row->h < app.scroll) continue;
+        if (row->y > app.scroll + 2 * SCREEN_HEIGHT) break;
+        if (row->kind == ROW_MEDIA && !app.media[row->block].unusable) return row->block;
+    }
+    return -1;
+}
+
+// Opens the page before or after this one in its folder (ZL, ZR).
+static void neighbour_page(int direction) {
+    size_t at = app.selected;
+    while (true) {
+        if (direction < 0 && at == 0) return;
+        if (direction > 0 && at + 1 >= app.count) return;
+        at = direction < 0 ? at - 1 : at + 1;
+        if (app.entries[at].kind == ENTRY_PAGE) break;
+    }
+    app.selected = at;
+    keep_selected_visible();
+    page_open(app.folder, app.entries[at].name);
+}
+
+// ---- looking at one thing ----
+
+static void view_open(int block) {
+    app.view_block = block;
+    app.view_zoom = 1.0f;
+    app.view_x = 0;
+    app.view_y = 0;
+    if (app.view_picture.loaded) picture_free(&app.view_picture);
+    if (block >= 0 && app.page.blocks[block].kind == BLOCK_IMAGE) {
+        // A sharper copy than the one in the text, for zooming in.
+        size_t length = 0;
+        unsigned char* bytes = (unsigned char*)vault_read(app.media[block].resolved, PICTURE_FILE_LIMIT, &length);
+        Pixels pixels;
+        if (bytes && picture_decode(bytes, length, PICTURE_MAX_SIDE, PICTURE_MAX_SIDE, &pixels)) {
+            picture_upload(&pixels, &app.view_picture);
+            pixels_free(&pixels);
+        }
+        free(bytes);
+    }
+}
+
+// What is looked at: where it starts on the sheet and its size, in its own units.
+static bool view_content(float* x, float* y, float* w, float* h) {
+    int block = app.view_block;
+    if (block < 0) {
+        float x1, y1;
+        if (!app.has_drawing || !canvas_bounds(&app.drawing, x, y, &x1, &y1)) return false;
+        *x -= 20;
+        *y -= 20;
+        *w = x1 - *x + 20;
+        *h = y1 - *y + 20;
+        return true;
+    }
+    const Block* b = &app.page.blocks[block];
+    if (b->kind == BLOCK_IMAGE) {
+        if (!app.view_picture.loaded) return false;
+        *x = 0;
+        *y = 0;
+        *w = (float)app.view_picture.width;
+        *h = (float)app.view_picture.height;
+        return true;
+    }
+    const Animation* a = b->kind == BLOCK_ANIMATION ? canvas_animation(&app.drawing, b->id) : NULL;
+    const Box* box = a ? &a->box : b->kind == BLOCK_CANVAS ? canvas_frame(&app.drawing, b->id) : NULL;
+    if (!box) return false;
+    // An animation's items are placed from its own corner; a region's are on the sheet.
+    *x = a ? 0 : box->x;
+    *y = a ? 0 : box->y;
+    *w = box->w;
+    *h = box->h;
+    return true;
+}
+
+static void draw_view_top(void) {
+    float x, y, w, h;
+    if (!view_content(&x, &y, &w, &h)) {
+        draw_text(S_NO_DRAWING, TOP_WIDTH / 2, 100, 0.6f, COLOUR_SOFT, C2D_AlignCenter);
+        return;
+    }
+    // At zoom 1 it fits the top screen; view_x and view_y are how far it has been moved.
+    float fit = fminf(TOP_WIDTH / w, SCREEN_HEIGHT / h);
+    float scale = fit * app.view_zoom;
+    float left = (TOP_WIDTH - w * scale) / 2 - app.view_x;
+    float top = (SCREEN_HEIGHT - h * scale) / 2 - app.view_y;
+    int block = app.view_block;
+    if (block >= 0 && app.page.blocks[block].kind == BLOCK_IMAGE) {
+        C2D_DrawImageAt(app.view_picture.image, left, top, 0, NULL, scale, scale);
+        return;
+    }
+    View view = {x, y, left, top, scale, 0, 0, TOP_WIDTH, SCREEN_HEIGHT, COLOUR_TEXT, app.text_buffer};
+    if (block >= 0 && app.page.blocks[block].kind == BLOCK_ANIMATION) {
+        const Animation* a = canvas_animation(&app.drawing, app.page.blocks[block].id);
+        int step = animation_step(block, a);
+        draw_items(&a->background, &view);
+        draw_items(&a->steps[step].items, &view);
+        return;
+    }
+    draw_items(&app.drawing.items, &view);
+}
+
+static void draw_view_bottom(void) {
+    int block = app.view_block;
+    if (block >= 0 && app.page.blocks[block].kind == BLOCK_ANIMATION) {
+        const Animation* a = canvas_animation(&app.drawing, app.page.blocks[block].id);
+        if (a) {
+            int step = animation_step(block, a);
+            char line[64];
+            snprintf(line, sizeof line, S_STEP, step + 1, a->step_count);
+            draw_text(line, MARGIN, MARGIN, 0.5f, COLOUR_SOFT, 0);
+            if (a->steps[step].title[0]) draw_wrapped(a->steps[step].title, MARGIN, 34, 0.55f, COLOUR_TEXT, BOTTOM_WIDTH - 2 * MARGIN);
+            if (a->steps[step].text) draw_wrapped(a->steps[step].text, MARGIN, 60, 0.48f, COLOUR_SOFT, BOTTOM_WIDTH - 2 * MARGIN);
+        }
+    }
+    if (block < 0 && app.has_drawing && app.drawing.partial) draw_wrapped(S_DRAWING_PARTIAL, MARGIN, 150, 0.45f, COLOUR_SOFT, BOTTOM_WIDTH - 2 * MARGIN);
+    draw_text(S_VIEW_HINT, MARGIN, 218.0f, 0.42f, COLOUR_SOFT, 0);
+}
+
+// ---- about ----
+
+static void draw_about_top(void) {
+    draw_text(S_ABOUT_TITLE, TOP_WIDTH / 2, 30, 0.8f, COLOUR_ACCENT, C2D_AlignCenter);
+    char line[64];
+    snprintf(line, sizeof line, S_VERSION, SCALENOTE_VERSION);
+    draw_text(line, TOP_WIDTH / 2, 70, 0.5f, COLOUR_SOFT, C2D_AlignCenter);
+    draw_wrapped(S_LICENCE, MARGIN * 2, 110, 0.5f, COLOUR_TEXT, TOP_WIDTH - 4 * MARGIN);
+    draw_wrapped(S_ORIGIN, MARGIN * 2, 160, 0.5f, COLOUR_TEXT, TOP_WIDTH - 4 * MARGIN);
+}
+
+static void draw_about_bottom(void) {
+    draw_wrapped(S_CONTROLS, MARGIN, MARGIN, 0.42f, COLOUR_TEXT, BOTTOM_WIDTH - 2 * MARGIN);
+    draw_text(S_ABOUT_HINT, MARGIN, 218.0f, 0.42f, COLOUR_SOFT, 0);
+}
+
+// ---- input ----
+
+typedef struct {
+    u32 pressed, held, released;
+    int pad_x, pad_y;  // the circle pad, with its resting noise taken off
+    touchPosition touch;
+} Input;
+
+static int dead_zone(int value) {
+    if (value > PAD_DEAD) return value - PAD_DEAD;
+    if (value < -PAD_DEAD) return value + PAD_DEAD;
+    return 0;
+}
+
+static void read_input(Input* in) {
+    hidScanInput();
+    in->pressed = hidKeysDown();
+    in->held = hidKeysHeld();
+    in->released = hidKeysUp();
+    circlePosition pad;
+    hidCircleRead(&pad);
+    in->pad_x = dead_zone(pad.dx);
+    in->pad_y = dead_zone(pad.dy);
+    hidTouchRead(&in->touch);
+}
+
+static Mode back_from_about = MODE_LIST;
+static touchPosition touch_start, touch_last;
+static bool touching, dragged;
+
+static Mode list_input(const Input* in) {
+    if (in->pressed & KEY_SELECT) {
+        back_from_about = MODE_LIST;
+        return MODE_ABOUT;
+    }
+    if ((in->pressed & KEY_B) && app.folder[0]) list_up();
+    if (app.count == 0) return MODE_LIST;
+    if ((in->pressed & KEY_DOWN) && app.selected + 1 < app.count) app.selected++;
+    if ((in->pressed & KEY_UP) && app.selected > 0) app.selected--;
+    if (in->pressed & (KEY_R | KEY_DRIGHT)) app.selected = app.selected + LIST_ROWS < app.count ? app.selected + LIST_ROWS : app.count - 1;
+    if (in->pressed & (KEY_L | KEY_DLEFT)) app.selected = app.selected > LIST_ROWS ? app.selected - LIST_ROWS : 0;
+    bool open = in->pressed & KEY_A;
+    if (in->pressed & KEY_TOUCH) {
+        float y = in->touch.py - LIST_TOP;
+        size_t row = app.first_row + (size_t)(y / LIST_ROW);
+        if (y >= 0 && row < app.count && row < app.first_row + LIST_ROWS) {
+            app.selected = row;
+            open = true;
+        }
+    }
+    keep_selected_visible();
+    if (!open) return MODE_LIST;
+    const Entry* entry = &app.entries[app.selected];
+    if (entry->kind == ENTRY_FOLDER) {
+        char inside[VAULT_MAX_PATH];
+        if (text_join(inside, sizeof inside, app.folder, entry->name)) list_load(inside);
+        return MODE_LIST;
+    }
+    page_open(app.folder, entry->name);
+    return MODE_PAGE;
+}
+
+static Mode page_input(const Input* in) {
+    if (in->pressed & KEY_B) {
+        page_close();
+        return MODE_LIST;
+    }
+    if (in->pressed & KEY_SELECT) {
+        back_from_about = MODE_PAGE;
+        return MODE_ABOUT;
+    }
+    if (in->pressed & KEY_ZL) neighbour_page(-1);
+    if (in->pressed & KEY_ZR) neighbour_page(1);
+    if (app.failed) return MODE_PAGE;
+    // Text size, keeping the place.
+    int size = app.size_index;
+    if ((in->pressed & KEY_R) && size + 1 < SIZE_COUNT) size++;
+    if ((in->pressed & KEY_L) && size > 0) size--;
+    if (size != app.size_index) {
+        app.size_index = size;
+        relayout();
+    }
+    // Scrolling: the circle pad (faster the further it is pushed), the D-pad, the C-stick, or a
+    // drag on the bottom screen.
+    float speed = (float)in->pad_y / 10.0f;
+    if (in->held & KEY_DUP) speed += 6.0f;
+    if (in->held & KEY_DDOWN) speed -= 6.0f;
+    if (in->held & KEY_CSTICK_UP) speed += 14.0f;
+    if (in->held & KEY_CSTICK_DOWN) speed -= 14.0f;
+    app.scroll -= speed;
+    if (in->pressed & KEY_TOUCH) {
+        touch_start = touch_last = in->touch;
+        touching = true;
+        dragged = false;
+    } else if ((in->held & KEY_TOUCH) && touching) {
+        app.scroll -= (float)in->touch.py - (float)touch_last.py;
+        if (abs(in->touch.py - touch_start.py) > TAP_SLACK || abs(in->touch.px - touch_start.px) > TAP_SLACK) dragged = true;
+        touch_last = in->touch;
+    } else if ((in->released & KEY_TOUCH) && touching) {
+        touching = false;
+        // A tap on a picture, drawing or animation opens it on its own.
+        if (!dragged) {
+            int block = media_at(app.scroll + SCREEN_HEIGHT + touch_last.py);
+            if (block >= 0) {
+                view_open(block);
+                return MODE_VIEW;
+            }
+        }
+    }
+    float max = page_max_scroll();
+    if (app.scroll > max) app.scroll = max;
+    if (app.scroll < 0) app.scroll = 0;
+    // Animations in steps: D-pad left and right.
+    int animation = animation_on_screen();
+    if (animation >= 0 && (in->pressed & (KEY_DLEFT | KEY_DRIGHT))) {
+        const Animation* a = canvas_animation(&app.drawing, app.page.blocks[animation].id);
+        Media* m = &app.media[animation];
+        if (a && (in->pressed & KEY_DRIGHT) && m->step + 1 < a->step_count) m->step++;
+        if (a && (in->pressed & KEY_DLEFT) && m->step > 0) m->step--;
+        m->step_time = osGetTime();
+    }
+    if (in->pressed & KEY_A) {
+        int block = media_on_screen();
+        if (block >= 0) {
+            view_open(block);
+            return MODE_VIEW;
+        }
+    }
+    if ((in->pressed & KEY_Y) && app.has_drawing) {
+        view_open(-1);
+        return MODE_VIEW;
+    }
+    return MODE_PAGE;
+}
+
+static Mode view_input(const Input* in) {
+    if (in->pressed & KEY_B) {
+        if (app.view_picture.loaded) picture_free(&app.view_picture);
+        return MODE_PAGE;
+    }
+    if (in->pressed & KEY_R) app.view_zoom = fminf(app.view_zoom * 1.5f, 12.0f);
+    if (in->pressed & KEY_L) app.view_zoom = fmaxf(app.view_zoom / 1.5f, 1.0f);
+    app.view_x += (float)in->pad_x / 8.0f;
+    app.view_y -= (float)in->pad_y / 8.0f;
+    if (in->held & KEY_DLEFT) app.view_x -= 5;
+    if (in->held & KEY_DRIGHT) app.view_x += 5;
+    if (in->held & KEY_DUP) app.view_y -= 5;
+    if (in->held & KEY_DDOWN) app.view_y += 5;
+    if (in->pressed & KEY_TOUCH) {
+        touch_last = in->touch;
+    } else if (in->held & KEY_TOUCH) {
+        app.view_x -= (float)in->touch.px - (float)touch_last.px;
+        app.view_y -= (float)in->touch.py - (float)touch_last.py;
+        touch_last = in->touch;
+    }
+    if (app.view_zoom <= 1.0f) app.view_x = app.view_y = 0;
+    return MODE_VIEW;
+}
+
+// ---- start ----
 
 int main(void) {
     gfxInitDefault();
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
-    C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
+    C2D_Init(MAX_OBJECTS);
     C2D_Prepare();
-
     C3D_RenderTarget* top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     C3D_RenderTarget* bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
-    C2D_TextBuf buffer = C2D_TextBufNew(8192);
+    app.text_buffer = C2D_TextBufNew(16384);
+    app.measure_buffer = C2D_TextBufNew(1024);
+    app.entries = calloc(VAULT_MAX_ENTRIES, sizeof *app.entries);
+    app.size_index = SIZE_NORMAL;
+    app.looks = looks_load(VAULT_ROOT);
+    if (app.entries) list_load("");
+    Mode mode = MODE_LIST;
 
-    static PageEntry entries[PAGE_MAX_PAGES];
-    size_t page_count = page_list(entries, PAGE_MAX_PAGES);
-    size_t selected = 0;
-    size_t first_row = 0;
-    static Reader reader;
-    bool reading = false;
-    bool unreadable = false;
-    char line[160];
-    touchPosition last_touch = {0, 0};
-    bool touching = false;
-
-    while (aptMainLoop()) {
-        hidScanInput();
-        u32 pressed = hidKeysDown();
-        u32 held = hidKeysHeld();
-        circlePosition pad;
-        hidCircleRead(&pad);
-        touchPosition touch;
-        hidTouchRead(&touch);
-
-        if (!reading) {
-            if (pressed & KEY_START) break;
-            if (page_count > 0) {
-                if ((pressed & KEY_DOWN) && selected + 1 < page_count) selected++;
-                if ((pressed & KEY_UP) && selected > 0) selected--;
-                if (selected < first_row) first_row = selected;
-                if (selected >= first_row + LIST_ROWS) first_row = selected - LIST_ROWS + 1;
-                bool open = pressed & KEY_A;
-                // A tap on a row opens that page.
-                if (pressed & KEY_TOUCH) {
-                    float y = touch.py - LIST_TOP;
-                    if (y >= 0) {
-                        size_t row = first_row + (size_t)(y / LIST_ROW);
-                        if (row < page_count && row < first_row + LIST_ROWS) {
-                            selected = row;
-                            open = true;
-                        }
-                    }
-                }
-                if (open) {
-                    unreadable = !reader_open(&reader, entries[selected].folder);
-                    reading = !unreadable;
-                }
-            }
-        } else {
-            if (pressed & KEY_B) {
-                reader_close(&reader);
-                reading = false;
-            } else {
-                // Scrolling: the circle pad (faster the further it is pushed), the D-pad, or a
-                // finger or the stylus dragged on the bottom screen.
-                float speed = pad.dy / 12.0f;
-                if (held & KEY_DUP) speed += 6.0f;
-                if (held & KEY_DDOWN) speed -= 6.0f;
-                reader.scroll -= speed;
-                if (held & KEY_TOUCH) {
-                    if (touching) reader.scroll -= (float)touch.py - last_touch.py;
-                    last_touch = touch;
-                    touching = true;
-                } else touching = false;
-                // Zoom for slides, with L and R; the circle pad moves a zoomed slide sideways.
-                unsigned zoom = reader.zoom;
-                if ((pressed & KEY_R) && zoom + 1 < ZOOM_COUNT) zoom++;
-                if ((pressed & KEY_L) && zoom > 0) zoom--;
-                if (zoom != reader.zoom) {
-                    float middle = (reader.scroll + SCREEN_HEIGHT / 2) / reader.height;
-                    reader.zoom = zoom;
-                    lay_out(&reader);
-                    reader.scroll = middle * reader.height - SCREEN_HEIGHT / 2;
-                }
-                float wide = (TOP_WIDTH - 2 * MARGIN) * (ZOOMS[reader.zoom] - 1.0f);
-                reader.pan = clamp(reader.pan + pad.dx / 12.0f, 0.0f, wide);
-                reader.scroll = clamp(reader.scroll, 0.0f, reader.height > SCREEN_HEIGHT ? reader.height - SCREEN_HEIGHT : 0.0f);
-            }
+    while (aptMainLoop() && app.entries) {
+        Input in;
+        read_input(&in);
+        if ((in.pressed & KEY_START) && mode == MODE_LIST) break;
+        app.frame++;
+        loaded_this_frame = false;
+        switch (mode) {
+            case MODE_LIST: mode = list_input(&in); break;
+            case MODE_PAGE: mode = page_input(&in); break;
+            case MODE_VIEW: mode = view_input(&in); break;
+            case MODE_ABOUT:
+                if (in.pressed & (KEY_B | KEY_SELECT)) mode = back_from_about;
+                break;
         }
 
-        C2D_TextBufClear(buffer);
+        C2D_TextBufClear(app.text_buffer);
+        draw_budget_reset(DRAW_BUDGET);
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
-
-        // The top screen: the open page, or the app's name.
         C2D_TargetClear(top, COLOUR_BG);
         C2D_SceneBegin(top);
-        if (reading) draw_page(&reader, buffer);
-        else {
-            draw_text(buffer, S_APP_NAME, TOP_WIDTH / 2, 90.0f, 1.0f, COLOUR_ACCENT, C2D_AlignCenter);
-            draw_text(buffer, S_VERSION_LABEL " " SCALENOTE_VERSION, TOP_WIDTH / 2, 130.0f, 0.5f, COLOUR_SOFT, C2D_AlignCenter);
-            if (unreadable) draw_text(buffer, S_PAGE_UNREADABLE, TOP_WIDTH / 2, 160.0f, 0.5f, COLOUR_SOFT, C2D_AlignCenter);
-            draw_text(buffer, S_LICENCE, TOP_WIDTH / 2, 200.0f, 0.42f, COLOUR_SOFT, C2D_AlignCenter);
-            draw_text(buffer, S_ORIGIN, TOP_WIDTH / 2, 216.0f, 0.42f, COLOUR_SOFT, C2D_AlignCenter);
+        switch (mode) {
+            case MODE_LIST: draw_list_top(); break;
+            case MODE_PAGE: draw_page_part(TOP_LEFT, app.scroll, true); break;
+            case MODE_VIEW: draw_view_top(); break;
+            case MODE_ABOUT: draw_about_top(); break;
         }
-
-        // The bottom screen: the list of pages, or the open page's title and what the buttons do.
         C2D_TargetClear(bottom, COLOUR_BG);
         C2D_SceneBegin(bottom);
-        if (reading) {
-            draw_text(buffer, reader.page.title, MARGIN, MARGIN, 0.6f, COLOUR_TEXT, 0);
-            snprintf(line, sizeof line, S_ZOOM, (int)(ZOOMS[reader.zoom] * 100));
-            draw_text(buffer, line, MARGIN, 40.0f, 0.5f, COLOUR_SOFT, 0);
-            // Where in the page you are: a thin bar on the right.
-            if (reader.height > SCREEN_HEIGHT) {
-                float part = SCREEN_HEIGHT / reader.height;
-                float at = reader.scroll / reader.height;
-                C2D_DrawRectSolid(BOTTOM_WIDTH - 6, 70 + at * 130, 0.0f, 3, part * 130 > 6 ? part * 130 : 6, COLOUR_ACCENT);
-            }
-            draw_text(buffer, S_PAGE_HINT, MARGIN, 214.0f, 0.42f, COLOUR_SOFT, 0);
-        } else if (page_count == 0) {
-            draw_text(buffer, S_NO_PAGES, 16.0f, 24.0f, 0.6f, COLOUR_TEXT, 0);
-            C2D_Text hint;
-            C2D_TextParse(&hint, buffer, S_NO_PAGES_HINT);
-            C2D_TextOptimize(&hint);
-            C2D_DrawText(&hint, C2D_WithColor | C2D_WordWrap, 16.0f, 56.0f, 0.0f, 0.5f, 0.5f, COLOUR_SOFT, BOTTOM_WIDTH - 32.0f);
-            draw_text(buffer, S_LIST_HINT, 16.0f, 214.0f, 0.5f, COLOUR_SOFT, 0);
-        } else {
-            if (page_count == 1) snprintf(line, sizeof line, "%s", S_PAGE_COUNT_ONE);
-            else snprintf(line, sizeof line, S_PAGE_COUNT, (unsigned)page_count);
-            draw_text(buffer, line, MARGIN, 6.0f, 0.5f, COLOUR_SOFT, 0);
-            for (size_t row = first_row; row < page_count && row < first_row + LIST_ROWS; row++) {
-                float y = LIST_TOP + (row - first_row) * LIST_ROW;
-                if (row == selected) C2D_DrawRectSolid(0, y, 0.0f, BOTTOM_WIDTH, LIST_ROW, COLOUR_SIDE);
-                draw_text(buffer, entries[row].title, MARGIN, y + 4, 0.55f, row == selected ? COLOUR_ACCENT : COLOUR_TEXT, 0);
-                C2D_DrawRectSolid(MARGIN, y + LIST_ROW - 1, 0.0f, BOTTOM_WIDTH - 2 * MARGIN, 1, COLOUR_LINE);
-            }
-            draw_text(buffer, S_LIST_HINT, MARGIN, 214.0f, 0.5f, COLOUR_SOFT, 0);
+        switch (mode) {
+            case MODE_LIST: draw_list_bottom(); break;
+            case MODE_PAGE: draw_page_part(MARGIN, app.scroll + SCREEN_HEIGHT, false); break;
+            case MODE_VIEW: draw_view_bottom(); break;
+            case MODE_ABOUT: draw_about_bottom(); break;
         }
-
         C3D_FrameEnd(0);
     }
 
-    if (reading) reader_close(&reader);
-    C2D_TextBufDelete(buffer);
+    page_close();
+    looks_free(app.looks);
+    free(app.entries);
+    C2D_TextBufDelete(app.measure_buffer);
+    C2D_TextBufDelete(app.text_buffer);
     C2D_Fini();
     C3D_Fini();
     gfxExit();
