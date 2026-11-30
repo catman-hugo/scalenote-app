@@ -1,6 +1,6 @@
 # Security checklist, version 0.7.8
 
-Checked by the builder by reading, searches and automatic tests. Not an outside review. Everything from 0.7.7 still applies. The apps for computers and Android only changed in the About screen (the licence and a link to the source) and the colour dots.
+Checked by the builder by reading, searches and automatic tests. Not an outside review. Everything from 0.7.7 still applies. The apps for computers and Android changed in the About screen (the licence and a link to the source), the colour dots, copy and paste on the canvas, and the eraser size.
 
 | Item | Result |
 |---|---|
@@ -11,6 +11,8 @@ Checked by the builder by reading, searches and automatic tests. Not an outside 
 | A drawing or page that cannot be read in full shows what it can and a calm message; the 3DS never writes to the SD card | Reading the code; tests |
 | The 3DS app still has no network code | Reading the code |
 | The About screen opens only `https://github.com/catman-hugo/scalenote-app`, added to the app's allowed addresses | Browser test; reading `capabilities/default.json` |
+| Copied drawing items are kept only in memory, as a copy (not the system clipboard), and pasted through the same item limits as drawing (`canAddItem`, the sheet's edges) | Browser test; reading `canvasview.js` |
+| The eraser size from the device's storage is used only when it is one of the five sizes | Reading `erasersize.js`; browser test |
 | `npm audit` | found 0 vulnerabilities |
 | `cargo audit` | No Rust dependency changed since 0.7.2 |
 | No real names, device names or addresses in code, tests or notes | Search |

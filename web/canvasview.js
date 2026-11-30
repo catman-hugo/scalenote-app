@@ -24,13 +24,12 @@ import {
 import { createPainter, itemsInside, readEnv } from "./canvaspaint.js";
 import { AnimationHistory, inBox, insideBox, onSheet, onionSkin as onionOf, resizedBox } from "./animrules.js";
 import { createStepBar } from "./stepbar.js";
+import { ERASER_SIZES, eraserPixels, eraserStop, setEraserStop } from "./erasersize.js";
 import { icon } from "./icons.js";
 import { strings } from "./strings.js";
 
 const MIN_SCALE = 0.1;
 const MAX_SCALE = 8;
-// The eraser is this many screen pixels wide, whatever the zoom.
-const ERASER_PIXELS = 10;
 // A new point closer than this many screen pixels to the last one adds nothing visible.
 const MIN_STEP_PIXELS = 0.8;
 // A shape dragged less than this many screen pixels is a stray tap, not a shape.
@@ -71,6 +70,14 @@ function toggleButton(label, onClick) {
   button.addEventListener("click", onClick);
   return button;
 }
+
+// What was last copied with the loop tool (0.7.8). Shared by every drawing in this window, so a
+// copy can be pasted on another page or in another step of an animation. Kept only in memory.
+let copied = null;
+// Each paste of the same copy goes a little further down and to the right, so copies do not
+// land exactly on top of each other.
+let pastes = 0;
+const PASTE_STEP = 24;
 
 function plainButton(label, iconName, onClick) {
   const button = make("button", "canvas-tool");
@@ -272,10 +279,12 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     return button;
   }));
 
+  // With the eraser in hand, the width menu sets the eraser's size instead (0.7.8).
   const widthButton = menuButton(t.width, () => {
-    const line = make("span", "canvas-line");
-    line.dataset.size = String(nearestWidthStop(state.width));
-    return line;
+    const erasing = state.tool === "eraser";
+    const mark = make("span", erasing ? "canvas-eraser-size" : "canvas-line");
+    mark.dataset.size = String(erasing ? eraserStop() : nearestWidthStop(state.width));
+    return mark;
   });
   widthButton.addEventListener("click", () => toggleMenu("width"));
   // Five stops on a slider. The slider stays open while it is dragged, so the width can be
@@ -287,7 +296,12 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
   widthSlider.step = "1";
   widthSlider.setAttribute("aria-label", t.width);
   const widthPreview = make("span", "canvas-line");
-  widthSlider.addEventListener("input", () => setWidth(PEN_WIDTHS[Number(widthSlider.value)], true));
+  widthSlider.addEventListener("input", () => {
+    if (state.tool === "eraser") {
+      setEraserStop(Number(widthSlider.value));
+      drawToolbar();
+    } else setWidth(PEN_WIDTHS[Number(widthSlider.value)], true);
+  });
   makeMenu("width", t.width, widthButton, [widthPreview, widthSlider]);
   menus.width.panel.classList.add("canvas-menu-slider");
   toolbar.append(colourButton, widthButton, make("span", "canvas-gap"));
@@ -334,6 +348,26 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
   const redoButton = plainButton(t.redo, "redo", redo);
   const deleteButton = plainButton(t.deleteSelection, "trash", deleteSelection);
   deleteButton.dataset.action = "delete-selection";
+  const pasteButton = plainButton(t.paste, "paste", () => pasteCopied());
+  pasteButton.dataset.action = "paste";
+
+  // A small bar next to what the loop has selected, so copying and deleting are where the pen
+  // already is (asked for on a tablet, 0.7.8). It floats over the sheet and never moves it.
+  const selectionBar = make("div", "canvas-selection-bar");
+  selectionBar.hidden = true;
+  const barButton = (label, iconName, action, onClick) => {
+    const button = make("button", "canvas-selection-action");
+    button.type = "button";
+    button.dataset.action = action;
+    button.append(icon(iconName), make("span", "", label));
+    button.addEventListener("click", onClick);
+    return button;
+  };
+  selectionBar.append(
+    barButton(t.copyShort, "copy", "copy-selection", () => copySelection()),
+    barButton(t.paste, "paste", "paste-here", () => pasteCopied()),
+    barButton(t.deleteShort, "trash", "delete-here", () => deleteSelection()),
+  );
 
   const fingerButton = toggleButton(t.finger, () => {
     state.fingerDraws = !state.fingerDraws;
@@ -378,8 +412,9 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     }
     event.stopPropagation(); // typing a name must not trigger tool shortcuts
   });
-  toolbar.append(undoButton, redoButton, deleteButton, moreButton);
+  toolbar.append(undoButton, redoButton, pasteButton, deleteButton, moreButton);
   host.prepend(toolbar, notice, stage);
+  stage.append(selectionBar);
   host.append(regionName);
 
   function drawToolbar() {
@@ -390,9 +425,15 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     for (const [name, button] of Object.entries(colourButtons)) {
       button.setAttribute("aria-pressed", String(state.colour === name));
     }
-    const stop = nearestWidthStop(state.width);
+    const erasing = state.tool === "eraser";
+    const stop = erasing ? eraserStop() : nearestWidthStop(state.width);
+    widthSlider.max = String((erasing ? ERASER_SIZES : PEN_WIDTHS).length - 1);
     widthSlider.value = String(stop);
-    widthSlider.setAttribute("aria-valuetext", t.widths[stop]);
+    widthSlider.setAttribute("aria-label", erasing ? t.eraserSize : t.width);
+    widthSlider.setAttribute("aria-valuetext", erasing ? t.eraserSizes[stop] : t.widths[stop]);
+    widthButton.setAttribute("aria-label", erasing ? t.eraserSize : t.width);
+    widthButton.title = erasing ? t.eraserSize : t.width;
+    widthPreview.className = erasing ? "canvas-eraser-size" : "canvas-line";
     widthPreview.dataset.size = String(stop);
     shapeButton.setAttribute("aria-pressed", String(SHAPES.includes(state.tool)));
     for (const [name, button] of Object.entries(paperButtons)) button.setAttribute("aria-pressed", String(state.canvas.paper === name));
@@ -409,6 +450,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     undoButton.disabled = state.readOnly || !state.history.canUndo;
     redoButton.disabled = state.readOnly || !state.history.canRedo;
     deleteButton.disabled = state.readOnly || (state.selection.length === 0 && !state.frameSel);
+    pasteButton.disabled = state.readOnly || !copied;
     // The name field follows the selected region; while it is being typed in, it is left alone.
     if (document.activeElement !== regionName) {
       regionNamed = state.frameSel;
@@ -553,6 +595,62 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
       state.history.record({ remove });
       changed();
     }
+  }
+
+  // ---- copy and paste (0.7.8) ----
+  function copySelection() {
+    if (!state.selection.length) return;
+    // A copy of the items as they are now, so later changes to them do not change the copy.
+    copied = { items: JSON.parse(JSON.stringify(state.selection)), bounds: boundsOf(state.selection) };
+    pastes = 0;
+    drawToolbar();
+    placeSelectionBar();
+  }
+
+  // Pastes the copy next to where it was copied from, or in the middle of the screen when that
+  // place is not on screen. The pasted items are selected, so they can be moved at once.
+  function pasteCopied() {
+    if (state.readOnly || state.gesture || !copied) return;
+    commitNote();
+    const items = JSON.parse(JSON.stringify(copied.items));
+    const points = items.reduce((sum, item) => sum + (item.points ? item.points.length : 0), 0);
+    if (state.canvas.items.length + items.length > LIMITS.items || !canAddItem(state.canvas, points)) return onNotice(t.full);
+    const box = surface.getBoundingClientRect();
+    const middle = toWorld(box.width / 2, box.height / 2);
+    const corner = toWorld(0, 0);
+    const far = toWorld(box.width, box.height);
+    const from = copied.bounds;
+    const onScreen = from.maxX > corner.x && from.minX < far.x && from.maxY > corner.y && from.minY < far.y;
+    pastes += 1;
+    const step = (PASTE_STEP * pastes) / state.view.scale;
+    let dx = onScreen ? step : middle.x - (from.minX + from.maxX) / 2;
+    let dy = onScreen ? step : middle.y - (from.minY + from.maxY) / 2;
+    if (!canMove(items, dx, dy)) dx = dy = 0;
+    for (const item of items) moveItem(item, dx, dy);
+    state.canvas.items.push(...items);
+    state.history.record({ add: items });
+    setTool("select");
+    state.selection = items;
+    changed();
+  }
+
+  // The bar sits just above the selection, or under it when there is no room above.
+  function placeSelectionBar() {
+    const show = state.tool === "select" && state.selection.length > 0 && !state.gesture && !state.readOnly;
+    selectionBar.hidden = !show;
+    if (!show) return;
+    selectionBar.querySelector('[data-action="paste-here"]').hidden = !copied;
+    const around = boundsOf(state.selection);
+    const { x, y, scale } = state.view;
+    const left = around.minX * scale + x;
+    const top = around.minY * scale + y;
+    const bottom = around.maxY * scale + y;
+    const height = selectionBar.offsetHeight || 32;
+    const width = selectionBar.offsetWidth || 160;
+    const room = stage.clientWidth - width - 4;
+    selectionBar.style.left = `${Math.max(4, Math.min(left, room))}px`;
+    const above = top - height - 12;
+    selectionBar.style.top = `${above >= 4 ? above : Math.min(bottom + 12, stage.clientHeight - height - 4)}px`;
   }
 
   // ---- coordinates ----
@@ -996,11 +1094,12 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
       context.strokeStyle = state.colours.ink;
       context.lineWidth = 1;
       context.beginPath();
-      context.arc(g.screen.x, g.screen.y, ERASER_PIXELS, 0, Math.PI * 2);
+      context.arc(g.screen.x, g.screen.y, eraserPixels(), 0, Math.PI * 2);
       context.stroke();
     }
     paintGrips(ratio);
     placeEditor();
+    placeSelectionBar();
     if (state.anim) {
       stepBar.place();
       // Where the box is on the screen, for the step bar's tests and tools that read the page.
@@ -1209,7 +1308,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
   }
 
   function eraseAt(world) {
-    const radius = ERASER_PIXELS / state.view.scale;
+    const radius = eraserPixels() / state.view.scale;
     const hit = itemsTouched(state.canvas, world.x, world.y, radius);
     for (const index of hit.reverse()) state.canvas.items.splice(index, 1);
   }
@@ -1576,6 +1675,18 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     } else if (mod && event.key.toLowerCase() === "y") {
       event.preventDefault();
       redo();
+    } else if (mod && event.key.toLowerCase() === "c") {
+      event.preventDefault();
+      copySelection();
+    } else if (mod && event.key.toLowerCase() === "x") {
+      event.preventDefault();
+      if (state.selection.length) {
+        copySelection();
+        deleteSelection();
+      }
+    } else if (mod && event.key.toLowerCase() === "v") {
+      event.preventDefault();
+      pasteCopied();
     } else if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
       deleteSelection();

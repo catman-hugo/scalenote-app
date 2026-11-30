@@ -15,13 +15,13 @@ import { toggledTool } from "./penkeys.js";
 import { holdTouches } from "./touchhold.js";
 import { DrawingHistory, LIMITS, PEN_COLOURS, PEN_WIDTHS, canAddItem, drawnWidth, nearestWidthStop, readableInk, widthAt } from "./canvasrules.js";
 import { blockTag, findBlock, inkFromScreen, inkToScreen, insideBox, lineTouched, splitByBlock } from "./textink.js";
+import { ERASER_SIZES, eraserPixels, eraserStop, setEraserStop } from "./erasersize.js";
 import { icon } from "./icons.js";
 import { strings } from "./strings.js";
 
 // How see-through a highlighter line is (the same as on the canvas).
 const HIGHLIGHT_ALPHA = 0.35;
 // The eraser is this many screen pixels wide, plus half the line it touches.
-const ERASER_PIXELS = 10;
 // A new point closer than this many screen pixels to the last one adds nothing visible.
 const MIN_STEP_PIXELS = 0.8;
 // Limits for the pictures made for printing: pixels in one, longest side of one, text length of all.
@@ -198,10 +198,12 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     return button;
   }));
 
+  // With the eraser in hand, the width menu sets the eraser's size instead (0.7.8).
   const widthButton = menuButton(t.width, () => {
-    const line = make("span", "canvas-line");
-    line.dataset.size = String(nearestWidthStop(state.width));
-    return line;
+    const erasing = state.tool === "eraser";
+    const mark = make("span", erasing ? "canvas-eraser-size" : "canvas-line");
+    mark.dataset.size = String(erasing ? eraserStop() : nearestWidthStop(state.width));
+    return mark;
   });
   widthButton.addEventListener("click", () => toggleMenu("width"));
   const widthSlider = make("input", "canvas-slider");
@@ -211,7 +213,12 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
   widthSlider.step = "1";
   widthSlider.setAttribute("aria-label", t.width);
   const widthPreview = make("span", "canvas-line");
-  widthSlider.addEventListener("input", () => setWidth(PEN_WIDTHS[Number(widthSlider.value)], true));
+  widthSlider.addEventListener("input", () => {
+    if (state.tool === "eraser") {
+      setEraserStop(Number(widthSlider.value));
+      drawBar();
+    } else setWidth(PEN_WIDTHS[Number(widthSlider.value)], true);
+  });
   makeMenu("width", t.width, widthButton, [widthPreview, widthSlider]);
   menus.width.panel.classList.add("canvas-menu-slider");
   bar.append(colourButton, widthButton, make("span", "canvas-gap"));
@@ -232,8 +239,16 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     for (const [name, button] of Object.entries(colourButtons)) button.setAttribute("aria-pressed", String(state.colour === name));
     colourButton.show();
     widthButton.show();
-    widthSlider.value = String(nearestWidthStop(state.width));
-    widthPreview.dataset.size = String(nearestWidthStop(state.width));
+    const erasing = state.tool === "eraser";
+    const stop = erasing ? eraserStop() : nearestWidthStop(state.width);
+    widthSlider.max = String((erasing ? ERASER_SIZES : PEN_WIDTHS).length - 1);
+    widthSlider.value = String(stop);
+    widthSlider.setAttribute("aria-label", erasing ? t.eraserSize : t.width);
+    widthSlider.setAttribute("aria-valuetext", erasing ? t.eraserSizes[stop] : t.widths[stop]);
+    widthButton.setAttribute("aria-label", erasing ? t.eraserSize : t.width);
+    widthButton.title = erasing ? t.eraserSize : t.width;
+    widthPreview.className = erasing ? "canvas-eraser-size" : "canvas-line";
+    widthPreview.dataset.size = String(stop);
     fingerButton.setAttribute("aria-pressed", String(state.fingerDraws));
     const locked = isLocked();
     for (const button of [...Object.values(toolButtons), ...Object.values(colourButtons), colourButton, widthButton, widthSlider, fingerButton]) button.disabled = locked;
@@ -246,7 +261,8 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     closeMenu();
     drawBar();
   }
-  // Picking a colour or width while the eraser is in hand goes back to the pen.
+  // Picking a colour while the eraser is in hand goes back to the pen. (The width menu sets the
+  // eraser's size while the eraser is in hand, so setWidth only runs for the pen and highlighter.)
   function setColour(name) {
     state.colour = name;
     if (state.tool === "eraser") state.tool = "pen";
@@ -577,7 +593,7 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     const g = state.gesture;
     for (const { item, points } of inkOnScreen(sheetBox())) {
       if (g.hit.has(item)) continue;
-      if (lineTouched(points, point.x, point.y, ERASER_PIXELS + drawnWidth(item) / 2)) g.hit.add(item);
+      if (lineTouched(points, point.x, point.y, eraserPixels() + drawnWidth(item) / 2)) g.hit.add(item);
     }
   }
 

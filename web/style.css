@@ -897,6 +897,19 @@ body.block-dragging .float-bar { visibility: hidden; }
 .canvas-line[data-size="2"] { height: 6px; }
 .canvas-line[data-size="3"] { height: 8px; }
 .canvas-line[data-size="4"] { height: 12px; }
+/* The eraser's size (0.7.8): a ring as big as the eraser, smaller than life in the button. */
+.canvas-eraser-size { display: block; flex: none; border: 1.5px solid var(--text); border-radius: 50%; }
+.canvas-eraser-size[data-size="0"] { width: 6px; height: 6px; }
+.canvas-eraser-size[data-size="1"] { width: 9px; height: 9px; }
+.canvas-eraser-size[data-size="2"] { width: 12px; height: 12px; }
+.canvas-eraser-size[data-size="3"] { width: 15px; height: 15px; }
+.canvas-eraser-size[data-size="4"] { width: 18px; height: 18px; }
+.canvas-menu-slider .canvas-eraser-size { align-self: center; }
+/* Copy, paste and delete next to what the loop selected (0.7.8). One soft shadow, as for menus. */
+.canvas-selection-bar { position: absolute; z-index: 9; display: flex; gap: var(--space-1); padding: var(--space-1); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); }
+.canvas-selection-bar[hidden] { display: none; }
+.canvas-selection-action { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 2rem; padding: var(--space-1) var(--space-2); font-size: var(--text-s); }
+.canvas-selection-action[hidden] { display: none; }
 /* The width menu: a slider with five stops and a line that shows the width chosen. */
 .canvas-menu-slider { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--space-2); width: 11rem; }
 .canvas-menu-slider .canvas-line { width: 100%; }
