@@ -1,6 +1,7 @@
 [package]
 name = "scalenote-core"
 version = "0.7.7"
+license = "PolyForm-Noncommercial-1.0.0"
 description = "Vault logic with no window or web view in it, so it can be tested anywhere."
 edition = "2021"
 rust-version = "1.77"

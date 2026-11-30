@@ -6,6 +6,7 @@ Last updated: 2026-11-29; 0.7.2, 0.7.3, 0.7.4, 0.7.5, 0.7.6, 0.7.7 (one version 
 
 ## Next version (after 0.7.7): built, not released
 
+- Licence chosen by the owner: PolyForm Noncommercial 1.0.0 (`LICENSE`, `DECISIONS.md`). The README is cut down to a short status, a plan, installing (now with the 3DS), building and the licence.
 - Fixed: the pen colour dots in the canvas and text-ink colour menus were upright ovals on a phone (10 by 14 pixels): a narrow button squeezed their width but not their height. They now keep their size. Browser tests measure every dot at phone width in both menus; checked on screenshots in light and dark. Not tried on a real phone yet. Branch `fix/round-colour-dots`.
 
 ## 0.7.7: built, not tried on a 3DS (the first 3DS app)
