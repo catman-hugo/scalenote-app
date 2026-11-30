@@ -6,7 +6,7 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 
 ## Current progress
 
-*Last updated: 2026-11-30. Latest version: 0.7.9 (built, waiting to be released; 0.7.8 is released).*
+*Last updated: 2026-11-30. Latest version: 0.7.9 (merged; released automatically by GitHub with the next merge). Releases now happen by themselves when a new version is merged.*
 
 - **Done:**
   - a block editor with math, code, tables and footnotes;
