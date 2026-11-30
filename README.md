@@ -6,7 +6,7 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 
 ## Current progress
 
-*Last updated: 2026-11-30. Latest version: 0.7.7.*
+*Last updated: 2026-11-30. Latest version: 0.7.7. Since then: round colour dots on phones, and releases no longer include the 3DS packing tool.*
 
 - **Done:**
   - a block editor with math, code, tables and footnotes;

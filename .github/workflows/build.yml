@@ -397,9 +397,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Only the app's own files: the build tools (makerom, for the .cia) are an artifact too, and
+      # without this pattern they ended up in the 0.7.7 release.
       - uses: actions/download-artifact@v4
         with:
           path: built
+          pattern: scalenote-*
           merge-multiple: true
 
       - name: Create the release
