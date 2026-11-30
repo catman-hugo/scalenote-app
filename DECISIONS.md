@@ -1005,3 +1005,9 @@ Context. Some releases were made by hand on the website and some by the build, s
 Decision. A release is made only by pushing a tag `v<version>` (owner, 2026-11-30). The build job then builds every file from that tag, creates the release, titled "ScaleNote v<version>" like every earlier one, with the text of `docs/release-notes/<version>.md` word for word (so the app's update window also gets the short list hidden in it), and uploads the files and `latest.json`. If the notes file is missing, nothing is published. A release made by hand still gets the files, and gets the notes only when it has no text of its own.
 Alternatives. Writing the notes on the website: easy to forget, and the app's update window would not get the short list.
 Cost. The notes must be merged before the tag is pushed.
+
+## 2026-11-30: Releases happen when a new version is merged
+Context. Releases were made by pushing a tag. GitHub's website can only make a tag together with a release made by hand, which shows the owner as its author, and he wanted releases fully automatic.
+Decision. Every push to main runs the whole build. When the version in package.json has no tag yet, the release job makes the tag `v<version>` on that commit, as part of creating the release (`gh release create --target`), and publishes the files and notes as before. A tag that already exists means the version was released, so nothing happens. Pushing a tag by hand still works.
+Alternatives. A button under Actions to type the version: still a manual step. A tag made by the build and a second run started from it: GitHub does not start runs from tags made with the build's own token.
+Cost. Every merge into main runs the full build (about 20 minutes), also when nothing is released. The tag only exists once the build has passed, so a failed build leaves the version untagged until a fix is merged.
