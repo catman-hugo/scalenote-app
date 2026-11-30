@@ -398,6 +398,22 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The repository, for the release notes and the script that writes latest.json.
+      - uses: actions/checkout@v7
+        with:
+          path: source
+      # The notes for this version must exist before anything is published (CLAUDE.md: every
+      # version has release notes). They become the text of the release, word for word, so the
+      # hidden short list at the end reaches the app's update window too.
+      - name: Find the release notes
+        run: |
+          notes="source/docs/release-notes/${GITHUB_REF_NAME#v}.md"
+          if [ ! -s "$notes" ]; then
+            echo "::error::$notes is missing or empty, so nothing is published."
+            exit 1
+          fi
+          echo "NOTES=$notes" >> "$GITHUB_ENV"
+
       # Only the app's own files: the build tools (makerom, for the .cia) are an artifact too, and
       # without this pattern they ended up in the 0.7.7 release.
       - uses: actions/download-artifact@v4
@@ -406,6 +422,8 @@ jobs:
           pattern: scalenote-*
           merge-multiple: true
 
+      # Releases are made here, from a pushed tag, so every file in them is built by GitHub from the
+      # tagged code (owner, 2026-11-30). Pushing the tag is all a release needs.
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -415,24 +433,23 @@ jobs:
           # Signature files are not uploaded on their own: they go into latest.json below.
           mapfile -d '' files < <(find built -type f ! -name '*.sig' -print0)
           printf '%s\n' "${files[@]}"
-          # A release made by hand on the website already exists by the time this runs,
-          # so attach the files to it. Otherwise create the release first.
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A release made by hand on the website already exists: attach the files, and give it
+            # the notes only when it has no text of its own.
             gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"
+            body=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+            if [ -z "$body" ]; then gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file "$NOTES"; fi
           else
             gh release create "$GITHUB_REF_NAME" \
               --repo "$GITHUB_REPOSITORY" \
               --prerelease \
-              --title "ScaleNote ${GITHUB_REF_NAME#v} (test build)" \
-              --notes "Test build for trying out on real devices. It is not a finished app. Install the file for your system: .msi or .exe for Windows, .deb for Linux Mint, .rpm for Fedora, .AppImage for any Linux, .apk for Android, .3dsx or .cia for a 3DS. Most of the code is written by AI and has not been human-reviewed, so keep backups." \
+              --title "ScaleNote ${GITHUB_REF_NAME#v}" \
+              --notes-file "$NOTES" \
               "${files[@]}"
           fi
 
       # latest.json tells the computer app where each kind of installer is and its signature
       # (scripts/latest-json.mjs). Only made when the installers were signed.
-      - uses: actions/checkout@v7
-        with:
-          path: source
       - name: Add latest.json for updates from inside the app
         env:
           GH_TOKEN: ${{ github.token }}
