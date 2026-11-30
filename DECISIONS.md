@@ -1002,6 +1002,6 @@ Cost. The 3DS now reads untrusted markdown, JSON and pictures itself, so each re
 
 ## 2026-11-30: Releases are made by GitHub from a tag
 Context. Some releases were made by hand on the website and some by the build, so their text varied: some had the release notes, some only a general line. A reader could not tell whether the files were built by GitHub.
-Decision. A release is made only by pushing a tag `v<version>` (owner, 2026-11-30). The build job then builds every file from that tag, creates the release with the text of `docs/release-notes/<version>.md` word for word (so the app's update window also gets the short list hidden in it), and uploads the files and `latest.json`. If the notes file is missing, nothing is published. A release made by hand still gets the files, and gets the notes only when it has no text of its own.
+Decision. A release is made only by pushing a tag `v<version>` (owner, 2026-11-30). The build job then builds every file from that tag, creates the release, titled "ScaleNote v<version>" like every earlier one, with the text of `docs/release-notes/<version>.md` word for word (so the app's update window also gets the short list hidden in it), and uploads the files and `latest.json`. If the notes file is missing, nothing is published. A release made by hand still gets the files, and gets the notes only when it has no text of its own.
 Alternatives. Writing the notes on the website: easy to forget, and the app's update window would not get the short list.
 Cost. The notes must be merged before the tag is pushed.

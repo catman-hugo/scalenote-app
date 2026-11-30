@@ -443,7 +443,7 @@ jobs:
             gh release create "$GITHUB_REF_NAME" \
               --repo "$GITHUB_REPOSITORY" \
               --prerelease \
-              --title "ScaleNote ${GITHUB_REF_NAME#v}" \
+              --title "ScaleNote ${GITHUB_REF_NAME}" \
               --notes-file "$NOTES" \
               "${files[@]}"
           fi
