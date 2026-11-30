@@ -1,12 +1,23 @@
 #!/bin/sh
-# Builds and runs the 3DS page-reader tests on a computer (Linux, with gcc), with the address and
-# undefined-behaviour checkers on, so a read past the end of a line shows up here.
+# Builds and runs the 3DS app's tests on a computer (Linux, with gcc), with the address and
+# undefined-behaviour checkers on, so a read past the end of a line shows up here. Everything
+# tested here is plain C; only drawing on the screens needs a 3DS.
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/pages"
-gcc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -g \
-  -I"$here/include" "-DPAGES_ROOT=\"$work/pages\"" \
-  "$here/tests/page_test.c" "$here/source/page.c" -o "$work/page_test"
-"$work/page_test"
+flags="-std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -g -I$here/include -I$here/tests"
+build() {
+  name=$1
+  shift
+  # shellcheck disable=SC2086
+  gcc $flags "$@" -o "$work/$name" -lm
+  "$work/$name"
+}
+build markdown "$here/tests/markdown_test.c" "$here/source/markdown.c" "$here/source/text.c"
+build layout "$here/tests/layout_test.c" "$here/source/layout.c" "$here/source/markdown.c" "$here/source/text.c"
+build canvas "$here/tests/canvas_test.c" "$here/source/canvas.c" "$here/source/json.c" "$here/source/vault.c" "$here/source/text.c"
+build picture "$here/tests/picture_test.c" "$here/source/picture.c" "$here/source/stb.c"
+mkdir -p "$work/vault"
+build vault_test "-DVAULT_ROOT=\"$work/vault\"" "$here/tests/vault_test.c" "$here/source/vault.c" "$here/source/json.c" "$here/source/text.c"
+build sample "-DVAULT_ROOT=\"$here/sample/vault\"" "$here/tests/sample_test.c" "$here/source/vault.c" "$here/source/json.c" "$here/source/text.c" "$here/source/markdown.c" "$here/source/canvas.c" "$here/source/layout.c" "$here/source/picture.c" "$here/source/stb.c"

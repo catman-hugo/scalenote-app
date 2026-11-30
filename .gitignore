@@ -39,3 +39,6 @@ android/.gradle/
 .DS_Store
 Thumbs.db
 *.swp
+
+# The 3DS sample notes folder carries its folder colours on purpose.
+!clients/3ds/sample/vault/.scalenote/
