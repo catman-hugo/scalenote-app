@@ -143,6 +143,10 @@ static void test_text(void) {
     CHECK(text_compare_names("apple", "Banana") < 0 && text_compare_names("B", "a") > 0);
     CHECK(text_ends_with("Page.MD", ".md"));
     char path[64];
+    // No "/" next to an empty part: the 3DS cannot open "vault//x" (0.7.9's empty list).
+    CHECK(text_join(path, sizeof path, "sdmc:/vault", "") && strcmp(path, "sdmc:/vault") == 0);
+    CHECK(text_join(path, sizeof path, "", "Year 1") && strcmp(path, "Year 1") == 0);
+    CHECK(text_join(path, sizeof path, "sdmc:/vault", "Year 1") && strcmp(path, "sdmc:/vault/Year 1") == 0);
     CHECK(text_resolve(path, sizeof path, "School/Maths", "../attachments/a.png") && strcmp(path, "School/attachments/a.png") == 0);
     CHECK(text_resolve(path, sizeof path, "", "attachments/./a.png") && strcmp(path, "attachments/a.png") == 0);
     CHECK(!text_resolve(path, sizeof path, "School", "../../a.png"));
