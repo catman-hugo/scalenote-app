@@ -21,7 +21,7 @@ int text_compare_names(const char* a, const char* b);
 bool text_safe_name(const char* name);
 // Whether `path` is a safe path inside the notes folder: parts split by `/`, each a safe name.
 bool text_safe_path(const char* path);
-// Joins `a` and `b` with a `/` into `out`. False when it does not fit.
+// Joins `a` and `b` with a `/` into `out`; an empty part adds no `/`. False when it does not fit.
 bool text_join(char* out, size_t size, const char* a, const char* b);
 // Joins folder `base` and the relative `path` (which may hold "." and "..") into `out`, as a path
 // inside the notes folder. False when it would leave the notes folder or is not safe.

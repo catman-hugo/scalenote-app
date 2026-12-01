@@ -80,7 +80,9 @@ bool text_safe_path(const char* path) {
 }
 
 bool text_join(char* out, size_t size, const char* a, const char* b) {
-    int written = *a ? snprintf(out, size, "%s/%s", a, b) : snprintf(out, size, "%s", b);
+    // Never a "/" next to an empty part: the 3DS's SD card cannot open "vault//Year 1" or
+    // "vault/", although a computer can (0.7.9 showed an empty list because of this).
+    int written = !*a ? snprintf(out, size, "%s", b) : !*b ? snprintf(out, size, "%s", a) : snprintf(out, size, "%s/%s", a, b);
     return written >= 0 && (size_t)written < size;
 }
 
