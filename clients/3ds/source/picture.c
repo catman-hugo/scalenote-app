@@ -115,6 +115,21 @@ bool picture_upload(const Pixels* pixels, Picture* picture) {
     return true;
 }
 
+bool picture_update(const Pixels* pixels, Picture* picture) {
+    if (!picture->loaded || picture->width != pixels->width || picture->height != pixels->height) {
+        picture_free(picture);
+        return picture_upload(pixels, picture);
+    }
+    u16* data = (u16*)picture->texture.data;
+    for (int y = 0; y < pixels->height; y++) {
+        for (int x = 0; x < pixels->width; x++) {
+            data[tiled_offset((unsigned)x, (unsigned)y, (unsigned)picture->texture.width)] = pixels->pixels[(size_t)y * pixels->width + x];
+        }
+    }
+    C3D_TexFlush(&picture->texture);
+    return true;
+}
+
 void picture_free(Picture* picture) {
     if (picture->loaded) C3D_TexDelete(&picture->texture);
     picture->loaded = false;

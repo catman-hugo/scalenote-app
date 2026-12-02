@@ -9,11 +9,11 @@
 
 // The list of folders and pages.
 #define S_EMPTY "No notes on this 3DS yet."
-#define S_EMPTY_HINT "Until sync arrives, copy notes from your laptop's notes folder to 3ds/ScaleNote/vault on the SD card, in the same folders."
+#define S_EMPTY_HINT "Press SELECT to pair with your computer and sync. Or copy notes from your computer's notes folder to 3ds/ScaleNote/vault on the SD card, in the same folders."
 #define S_EMPTY_FOLDER "This folder is empty."
 #define S_COUNT_ONE "1 item"
 #define S_COUNT "%u items"
-#define S_LIST_HINT "A: open   B: back   SELECT: about   START: quit"
+#define S_LIST_HINT "A: open   B: back   SELECT: sync   START: quit"
 #define S_FOLDER_KIND "Folder"
 #define S_PAGE_KIND "Page"
 
@@ -46,7 +46,36 @@
     "D-pad left/right: previous / next step of an animation\n" \
     "A or a tap on a picture or drawing: look at it closer\n" \
     "Y or the button in the corner: switch between the text and the drawing\n" \
-    "B: back to the folder"
+    "B: back to the folder\n" \
+    "SELECT on the folder list: sync with your computer"
 #define S_ABOUT_HINT "B: back"
+
+// Sync (0.8.0). The computer side is in Settings, Sync.
+#define S_SYNC_TITLE "Sync"
+#define S_SYNC_PAIRED "Paired with %s"
+#define S_SYNC_NOT_PAIRED "Not paired with a computer yet."
+#define S_SYNC_HOW "On the computer, open Settings, Sync, and choose Pair a 3DS. Then press X here and hold the code in front of the outer camera."
+#define S_SYNC_CHOOSE "The pages this 3DS gets are chosen on the computer, in Settings, Sync."
+#define S_SYNC_KEYS "A: sync now   X: pair again   Y: about   B: back"
+#define S_SYNC_KEYS_UNPAIRED "X: pair with a computer   Y: about   B: back"
+#define S_SYNCING "Syncing: %d of %d"
+#define S_SYNC_CONNECTING "Connecting to %s..."
+#define S_SYNC_DONE "Done: %d new or changed, %d removed."
+#define S_SYNC_SAME "Done: everything was already here."
+#define S_SYNC_NOT_PAIRED_ERROR "Not paired with a computer yet. Press X to pair."
+#define S_SYNC_BAD_CODE "That is not a ScaleNote pairing code."
+#define S_SYNC_NO_CONNECTION "The computer could not be reached. Check that both are on the same Wi-Fi and ScaleNote is open on the computer."
+#define S_SYNC_REFUSED "The computer did not accept this 3DS. Pair again with a new code."
+#define S_SYNC_WRONG_DEVICE "Another device answered at that address. Pair again."
+#define S_SYNC_BUSY "The computer is busy, or sync is paused there. Try again in a moment."
+#define S_SYNC_DAMAGED "Something arrived damaged and was not kept. Try again."
+#define S_SYNC_NO_SPACE "A file could not be written. Is the SD card full?"
+#define S_SYNC_NO_RANDOM "The 3DS could not make a key. Restart ScaleNote and try again."
+#define S_SCAN_TITLE "Pair with a computer"
+#define S_SCAN_HINT "Hold the code on the computer in front of the outer camera, about 20 cm away, and keep still."
+#define S_SCAN_KEYS "B: cancel"
+#define S_SCAN_NO_CAMERA "The camera could not be started."
+#define S_PAIRING "Pairing..."
+#define S_PAIRED "Paired with %s. Choose its pages on the computer, then press A to sync."
 
 #endif

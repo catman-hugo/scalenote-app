@@ -39,6 +39,9 @@ typedef struct {
 // Puts `pixels` into a texture with power-of-two sides, in the GPU's tiled order.
 bool picture_upload(const Pixels* pixels, Picture* picture);
 void picture_free(Picture* picture);
+// Puts new pixels of the same size into a texture made by picture_upload (the camera picture,
+// every frame), or makes it the first time.
+bool picture_update(const Pixels* pixels, Picture* picture);
 #endif
 
 #endif
