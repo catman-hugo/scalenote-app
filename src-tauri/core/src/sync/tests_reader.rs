@@ -192,3 +192,80 @@ fn a_reader_lists_and_fetches_only_what_was_chosen_and_changes_nothing() {
     // A device that is not a reader cannot be given reader choices.
     assert!(service.choose_for_reader(&hex::encode(&[7u8; KEY_LEN]), "Year 2", true).is_err());
 }
+
+/// The real 3DS sync code (clients/3ds), built for this computer, against a real service: it
+/// pairs with the QR code's text, fetches what was chosen, follows changes, and removes what is
+/// no longer chosen, but never a file it did not get from the computer. Needs a C compiler
+/// (`cc`); the CI's Linux and macOS runners have one.
+#[cfg(unix)]
+#[test]
+fn the_3ds_sync_code_pairs_and_syncs_with_a_real_service() {
+    use std::process::Command;
+    let dir = Dir::new("client");
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../clients/3ds");
+    let state = dir.0.join("3ds-sync");
+    let client = dir.0.join("client_host");
+    let sources = ["tests/client_host.c", "source/sync.c", "source/link.c", "source/platform.c", "source/noise.c", "source/sha256.c", "source/monocypher.c", "source/text.c"];
+    let built = Command::new("cc")
+        .args(["-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror"])
+        .arg(format!("-I{}", here.join("include").display()))
+        .arg(format!("-DSYNC_ROOT=\"{}\"", state.display()))
+        .args(sources.iter().map(|s| here.join(s)))
+        .arg("-o")
+        .arg(&client)
+        .status()
+        .expect("a C compiler (cc) is needed for this test");
+    assert!(built.success(), "the 3DS sync code builds");
+    let run = |args: &[&str]| -> Vec<String> {
+        let out = Command::new(&client).args(args).output().expect("run client");
+        String::from_utf8_lossy(&out.stdout).trim().split(' ').map(str::to_string).collect()
+    };
+
+    let root = dir.0.join("vault");
+    write(&root, "Year 1/Biology.md", "# Cells\n\n![](attachments/cell.png)\n");
+    write(&root, "Year 1/Biology.canvas.json", "{\"format\":1}");
+    write(&root, "Year 2/Physics.md", "# Forces");
+    write(&root, "attachments/cell.png", "picture bytes");
+    write(&root, ".scalenote/folder-icons.json", "{\"format\":1}");
+    let service = laptop(&dir);
+    let three_ds = dir.0.join("3ds-vault");
+    write(&three_ds, "Own.md", "copied by hand");
+
+    // Not paired yet.
+    assert_eq!(run(&["sync", three_ds.to_str().unwrap()])[0], "1", "SYNC_NOT_PAIRED");
+    let qr = service.start_reader_pairing().expect("qr code");
+    let paired = run(&["pair", &qr]);
+    assert_eq!(paired, vec!["0", "Laptop"]);
+    // The code works once.
+    assert_eq!(run(&["pair", &qr])[0], "4", "SYNC_REFUSED");
+
+    let id = service.status().peers.iter().find(|p| p.reader).expect("reader").id.clone();
+    service.choose_for_reader(&id, "Year 1/Biology.md", true).expect("choose");
+    assert_eq!(run(&["sync", three_ds.to_str().unwrap()]), vec!["0", "4", "4", "0"]);
+    assert_eq!(fs::read_to_string(three_ds.join("Year 1/Biology.md")).unwrap(), "# Cells\n\n![](attachments/cell.png)\n");
+    assert_eq!(fs::read_to_string(three_ds.join("attachments/cell.png")).unwrap(), "picture bytes");
+    assert!(!three_ds.join("Year 2/Physics.md").exists());
+
+    // Nothing changed: nothing fetched. One page changed: only that one.
+    assert_eq!(run(&["sync", three_ds.to_str().unwrap()]), vec!["0", "4", "0", "0"]);
+    write(&root, "Year 1/Biology.md", "# Cells, changed\n\n![](attachments/cell.png)\n");
+    assert_eq!(run(&["sync", three_ds.to_str().unwrap()]), vec!["0", "4", "1", "0"]);
+    assert_eq!(fs::read_to_string(three_ds.join("Year 1/Biology.md")).unwrap(), "# Cells, changed\n\n![](attachments/cell.png)\n");
+
+    // Choices changed: the old page and its files go, the new folder comes; the 3DS's own file stays.
+    service.choose_for_reader(&id, "Year 1/Biology.md", false).expect("unchoose");
+    service.choose_for_reader(&id, "Year 2", true).expect("choose folder");
+    assert_eq!(run(&["sync", three_ds.to_str().unwrap()]), vec!["0", "2", "1", "3"]);
+    assert!(!three_ds.join("Year 1/Biology.md").exists() && !three_ds.join("attachments/cell.png").exists());
+    assert_eq!(fs::read_to_string(three_ds.join("Year 2/Physics.md")).unwrap(), "# Forces");
+    assert_eq!(fs::read_to_string(three_ds.join("Own.md")).unwrap(), "copied by hand");
+    // Nothing on the laptop was changed by any of it.
+    assert_eq!(fs::read_to_string(root.join("Year 1/Biology.md")).unwrap(), "# Cells, changed\n\n![](attachments/cell.png)\n");
+
+    // Unpaired on the laptop: the 3DS is refused, and keeps what it has. (Another device stays
+    // paired, so the test service keeps its port; a real one always uses the same port.)
+    pair_reader(&service, &Identity::generate().expect("another reader"));
+    service.remove_peer(&id).expect("remove");
+    assert_eq!(run(&["sync", three_ds.to_str().unwrap()])[0], "4", "SYNC_REFUSED");
+    assert!(three_ds.join("Year 2/Physics.md").exists());
+}
