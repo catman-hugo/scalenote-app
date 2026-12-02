@@ -121,6 +121,8 @@ mod tests;
 mod tests_discovery;
 #[cfg(test)]
 mod tests_pairing;
+#[cfg(test)]
+mod tests_noise3ds;
 
 #[cfg(test)]
 mod tests_service;
