@@ -2175,6 +2175,19 @@ body.is-locked .toast { display: none; }
 .pair-fingerprint { margin: 0; font-variant-numeric: tabular-nums; }
 .pair-last { margin: var(--space-1) 0; }
 /* The main Sync buttons side by side, each as wide as its share of the row. */
+/* Pairing a 3DS: the QR code stays black on white in every theme, because the 3DS camera needs
+   the contrast; it is shown at its own pixel size so its squares stay sharp. */
+.reader-pair-box { margin: var(--space-3) 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); }
+.reader-qr { display: block; width: min(360px, 100%); height: auto; image-rendering: pixelated; margin: 0 auto var(--space-3); background: #fff; }
+.reader-steps { margin: 0 0 var(--space-3); padding-left: 1.4em; }
+.reader-steps li { margin: var(--space-1) 0; }
+.reader-choices { margin-top: var(--space-2); }
+.reader-tree { margin-top: var(--space-2); max-height: 22rem; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-1) var(--space-2); }
+.reader-list { list-style: none; margin: 0; padding: 0; }
+.pair-list li.reader-row, .reader-row { display: flex; align-items: center; gap: var(--space-2); padding: 2px 0 2px calc(var(--depth, 0) * 1.5rem); min-height: 2rem; border: 0; }
+.reader-label { display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0; }
+.reader-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reader-expand { flex: none; min-width: 3.5rem; }
 .pair-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0; }
 .pair-actions > button { flex: 1 1 10rem; }
 .pair-actions > button[hidden] { display: none; }

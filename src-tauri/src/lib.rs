@@ -786,6 +786,8 @@ struct SyncPeerReply {
     other_folder: bool,
     /// Its Tailscale address as it last said, or "" (sync/tailscale.rs in the core).
     tailscale: String,
+    /// A 3DS (sync/reader.rs): it only reads the pages chosen for it, and syncs by itself.
+    reader: bool,
 }
 
 #[derive(Serialize)]
@@ -824,6 +826,8 @@ struct SyncStatusReply {
     syncing: Option<SyncingReply>,
     peers: Vec<SyncPeerReply>,
     pairing_seconds_left: Option<u64>,
+    /// Whether the QR code for pairing a 3DS is open.
+    reader_pairing: bool,
     events: Vec<SyncEventReply>,
 }
 
@@ -853,6 +857,7 @@ fn peer_reply(peer: PeerView) -> SyncPeerReply {
         folder: peer.folder.clone(),
         other_folder: peer.other_folder,
         tailscale: peer.tailscale,
+        reader: peer.reader,
     }
 }
 
@@ -870,6 +875,7 @@ fn status_reply(status: Status, problem: Option<&'static str>) -> SyncStatusRepl
         syncing: status.syncing.map(|s: SyncingView| SyncingReply { name: s.name, done: s.done, total: s.total }),
         peers: status.peers.into_iter().map(peer_reply).collect(),
         pairing_seconds_left: status.pairing_seconds_left,
+        reader_pairing: status.reader_pairing,
         events: status.events.into_iter().rev().map(event_reply).collect(),
     }
 }
@@ -1113,6 +1119,40 @@ async fn sync_stop_pairing(state: State<'_, AppState>) -> Result<(), String> {
     let sync = state.sync.clone();
     let result = blocking(move || running(&sync).and_then(|service| service.stop_pairing())).await?;
     result.map_err(|error| sync_failed(&state.logger, "stop pairing", error))
+}
+
+/// Opens the QR code for pairing a 3DS (sync/reader.rs): returns the text to draw as the code.
+#[tauri::command]
+async fn sync_start_reader_pairing(state: State<'_, AppState>) -> Result<String, String> {
+    lock::refuse_if_locked(&state)?;
+    let sync = state.sync.clone();
+    let result = blocking(move || running(&sync).and_then(|service| service.start_reader_pairing())).await?;
+    result.map_err(|error| sync_failed(&state.logger, "start 3ds pairing", error))
+}
+
+#[tauri::command]
+async fn sync_stop_reader_pairing(state: State<'_, AppState>) -> Result<(), String> {
+    let sync = state.sync.clone();
+    let result = blocking(move || running(&sync).and_then(|service| service.stop_reader_pairing())).await?;
+    result.map_err(|error| sync_failed(&state.logger, "stop 3ds pairing", error))
+}
+
+/// The folders and pages chosen for a 3DS.
+#[tauri::command]
+async fn sync_reader_choices(id: String, state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    lock::refuse_if_locked(&state)?;
+    let sync = state.sync.clone();
+    let result = blocking(move || running(&sync).and_then(|service| service.reader_choices(&id))).await?;
+    result.map_err(|error| sync_failed(&state.logger, "3ds choices", error))
+}
+
+/// Chooses a folder or page for a 3DS, or leaves it out; returns the choices after the change.
+#[tauri::command]
+async fn sync_choose_for_reader(id: String, path: String, chosen: bool, state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    lock::refuse_if_locked(&state)?;
+    let sync = state.sync.clone();
+    let result = blocking(move || running(&sync).and_then(|service| service.choose_for_reader(&id, &path, chosen))).await?;
+    result.map_err(|error| sync_failed(&state.logger, "3ds choose", error))
 }
 
 /// Types the code shown on another device: connects to its address and pairs. Returns the
@@ -1644,6 +1684,10 @@ pub fn run() {
             sync_status,
             sync_start_pairing,
             sync_stop_pairing,
+            sync_start_reader_pairing,
+            sync_stop_reader_pairing,
+            sync_reader_choices,
+            sync_choose_for_reader,
             sync_join,
             sync_find,
             sync_remove_peer,

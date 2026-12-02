@@ -9,6 +9,7 @@ import { BackendError, backend } from "./backend.js";
 import { openConflictReview } from "./conflictreview.js";
 import { groupCode, timeLeftText } from "./syncpairrules.js";
 import { peerControls } from "./syncrun.js";
+import { readerChoices, readerPairing } from "./readerpairing.js";
 import { strings } from "./strings.js";
 
 // The sync service keeps its times in UTC ("2026-11-25T09:15:47Z"); they are shown in this
@@ -98,6 +99,10 @@ export function pairingRows(logProblem, { onVaultChanged = async () => {}, wifi 
   leftText.id = "pairLeft";
   codeBox.append(element("p", s.pairShow, "setting-hint"), codeText, addressText, codeTailscale, leftText);
 
+  // Pairing a 3DS by QR code (readerpairing.js); and each 3DS's list of pages, kept between
+  // redraws of the list so an open list stays open.
+  const readerPair = readerPairing({ logProblem, errorSentence, onPaired: () => refresh() });
+  const readerBoxes = new Map();
   let pairing = false;
   let knownPeers = null;
   let timer = null;
@@ -186,6 +191,13 @@ export function pairingRows(logProblem, { onVaultChanged = async () => {}, wifi 
       const stamp = localStamp(peer.lastSync);
       const when = peer.lastSync ? (peer.lastChanged > 0 ? fill(s.pairLastSync, { when: stamp, n: peer.lastChanged }) : fill(s.pairLastSyncPlain, { when: stamp })) : peer.hasHistory ? "" : s.pairNeverSynced;
       item.append(head, element("p", peer.fingerprint, "setting-hint pair-fingerprint"));
+      if (peer.reader) {
+        // A 3DS syncs by itself and only reads: no sync buttons here, only what it gets.
+        if (!readerBoxes.has(peer.id)) readerBoxes.set(peer.id, readerChoices(peer, { logProblem, errorSentence }));
+        item.append(readerBoxes.get(peer.id));
+        list.append(item);
+        continue;
+      }
       if (when) item.append(element("p", when, "setting-hint pair-last"));
       // The version the device reported at the last sync. An older one is said plainly, since it may lack newer fixes.
       if (peer.version) item.append(element("p", fill(peer.olderVersion ? s.pairVersionOlder : s.pairVersion, { v: peer.version }), "setting-hint pair-version"));
@@ -393,7 +405,7 @@ export function pairingRows(logProblem, { onVaultChanged = async () => {}, wifi 
   });
   joinOpen.id = "pairJoinOpen";
   const pairActions = element("div", "", "pair-actions");
-  pairActions.append(startButton, stopButton, joinOpen);
+  pairActions.append(startButton, stopButton, joinOpen, readerPair.button);
   const moreActions = element("div", "", "pair-actions");
   moreActions.append(pauseButton, conflictsButton);
 
@@ -403,6 +415,7 @@ export function pairingRows(logProblem, { onVaultChanged = async () => {}, wifi 
     pairActions,
     codeBox,
     joinBox,
+    ...readerPair.rows,
     message,
     moreActions,
     pausedHint,

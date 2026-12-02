@@ -16,7 +16,15 @@
   const syncDevice = { name: "this-device", enabled: true };
   // Stand-in for the pairing service. The real rules (codes, attempts, keys) are tested in Rust
   // with real connections; here the screen is driven with a fixed code.
-  const syncPairing = { peers: [], events: [], secondsLeft: null, paused: false, syncing: null };
+  const syncPairing = { peers: [], events: [], secondsLeft: null, paused: false, syncing: null, readerPairing: false, readerChoices: {} };
+  // A 3DS that scanned the QR code (the test calls this as the 3DS would pair).
+  window.__pairReader = (name = "alice-3ds") => {
+    if (!syncPairing.readerPairing) return false;
+    syncPairing.peers.push({ id: "r" + syncPairing.peers.length, name, fingerprint: "9999 8888 7777 6666 5555", added: syncStamp(), reader: true });
+    syncPairing.readerChoices["r" + (syncPairing.peers.length - 1)] = [];
+    syncPairing.readerPairing = false;
+    return true;
+  };
   const syncStamp = () => "2026-01-01T12:00:00Z";
   const hash = (s) => { let h = 5381; for (const c of new TextEncoder().encode(s)) h = ((h * 33) ^ c) >>> 0; return `${s.length.toString(16)}-${h.toString(16)}`; };
   const fail = (code) => { throw code; };
@@ -332,8 +340,9 @@
         fingerprint: "ab12 cd34 ef56 7890 1234",
         paused: syncPairing.paused,
         syncing: syncPairing.syncing,
-        peers: syncPairing.peers.map((p) => ({ lastSync: "", lastChanged: 0, version: "", olderVersion: false, hasHistory: false, wifiOnly: false, folder: "", otherFolder: false, ...p })),
+        peers: syncPairing.peers.map((p) => ({ lastSync: "", lastChanged: 0, version: "", olderVersion: false, hasHistory: false, wifiOnly: false, folder: "", otherFolder: false, reader: false, ...p })),
         pairingSecondsLeft: syncPairing.secondsLeft,
+        readerPairing: syncPairing.readerPairing,
         events: [...syncPairing.events].reverse(),
       };
     },
@@ -415,6 +424,29 @@
       if (item && keep === "copy") files.set(item.original, files.get(copy));
       files.delete(copy);
       return true;
+    },
+    sync_start_reader_pairing: () => {
+      if (!syncDevice.enabled) fail("sync_off");
+      syncPairing.readerPairing = true;
+      window.__readerStarts = (window.__readerStarts || 0) + 1;
+      // Fake keys, the shape the real code has (reader.rs).
+      return `SN3DS1 192.168.1.20:41000 ${"ab".repeat(32)} ${"cd".repeat(32)}`;
+    },
+    sync_stop_reader_pairing: () => {
+      syncPairing.readerPairing = false;
+      window.__readerStops = (window.__readerStops || 0) + 1;
+    },
+    sync_reader_choices: ({ id }) => {
+      if (!(id in syncPairing.readerChoices)) fail("refused");
+      return [...syncPairing.readerChoices[id]];
+    },
+    sync_choose_for_reader: ({ id, path, chosen }) => {
+      if (!(id in syncPairing.readerChoices)) fail("refused");
+      const set = new Set(syncPairing.readerChoices[id]);
+      if (chosen) set.add(path);
+      else set.delete(path);
+      syncPairing.readerChoices[id] = [...set].sort();
+      return [...syncPairing.readerChoices[id]];
     },
     sync_remove_peer: ({ id }) => {
       const before = syncPairing.peers.length;
@@ -629,5 +661,5 @@
     incoming,
     share: (item) => pushIncoming(item),
     account,
-    shares, emit: (event, payload) => { for (const l of listeners) if (l.event === event && callbacks.has(l.handler)) callbacks.get(l.handler)({ event, id: l.handler, payload }); }, installed: [], syncPeers: () => syncPairing.peers, peerPairs: (id) => { syncPairing.peers.push({ id: id || "p" + syncPairing.peers.length, name: "alice-phone", fingerprint: "9999 8888 7777 6666 5555", added: syncStamp(), lastSync: "", lastChanged: 0, hasHistory: false }); syncPairing.events.push({ when: syncStamp(), kind: "paired", name: "alice-phone" }); }, canvases, folderIcons, opened: [], setSettings: (t) => { settings = t; }, files, folders, attachments, trashed, history, logs, hash, getSettings: () => settings };
+    shares, emit: (event, payload) => { for (const l of listeners) if (l.event === event && callbacks.has(l.handler)) callbacks.get(l.handler)({ event, id: l.handler, payload }); }, installed: [], syncPeers: () => syncPairing.peers, readerChoices: () => syncPairing.readerChoices, peerPairs: (id) => { syncPairing.peers.push({ id: id || "p" + syncPairing.peers.length, name: "alice-phone", fingerprint: "9999 8888 7777 6666 5555", added: syncStamp(), lastSync: "", lastChanged: 0, hasHistory: false }); syncPairing.events.push({ when: syncStamp(), kind: "paired", name: "alice-phone" }); }, canvases, folderIcons, opened: [], setSettings: (t) => { settings = t; }, files, folders, attachments, trashed, history, logs, hash, getSettings: () => settings };
 })();
