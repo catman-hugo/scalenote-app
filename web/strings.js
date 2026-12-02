@@ -448,7 +448,7 @@ export const strings = {
     pairDone: "Paired with {name}.",
     // A 3DS (0.8.0): it pairs by scanning a QR code and only reads the pages chosen for it.
     readerPairStart: "Pair a 3DS",
-    readerPairStop: "Close the code",
+    readerPairStop: "Hide the code",
     readerQrLabel: "QR code for pairing a 3DS",
     readerSteps: [
       "On the 3DS, open ScaleNote and press SELECT.",
