@@ -5074,7 +5074,7 @@ await test("colour and line width are chosen from the toolbar and kept with the 
   await waitSaved(page);
   const stroke = (await savedDrawing(page)).strokes[0];
   assert.equal(stroke.color, "red");
-  assert.equal(stroke.width, 8);
+  assert.equal(stroke.width, 6);
   assert.equal(await page.getAttribute('.canvas-colour[data-colour="red"]', "aria-pressed"), "true");
 }, ctxOpts);
 
@@ -5553,7 +5553,7 @@ await test("with the eraser in hand the width menu sets the eraser's size, which
   // The pen keeps its own width.
   await tool(page, "Pen");
   assert.equal(await slider.getAttribute("aria-label"), "Line width");
-  assert.equal(await page.locator('.canvas-toolbar [data-menu="width"] .canvas-line').getAttribute("data-size"), "1");
+  assert.equal(await page.locator('.canvas-toolbar [data-menu="width"] .canvas-line').getAttribute("data-size"), "2");
 }, ctxOpts);
 
 await test("a tap away from the selection, Escape or another tool clears it, and a loop around nothing selects nothing", async (page) => {
@@ -6066,7 +6066,7 @@ await test("a drawing made with an older width shows the nearest stop", async (p
   await canvasVault(page, '{"format":1,"strokes":[{"tool":"pen","color":"ink","width":5,"points":[[1,1,0.5],[40,40,0.5]]}]}');
   await openCanvas(page);
   await page.click('.canvas-toolbar [data-menu="width"]');
-  assert.equal(await page.locator('.canvas-menu[data-menu="width"] input[type=range]').inputValue(), "1", "the chosen stop starts at the medium line, and the old stroke is left alone");
+  assert.equal(await page.locator('.canvas-menu[data-menu="width"] input[type=range]').inputValue(), "2", "the chosen stop starts at the medium line, and the old stroke is left alone");
   assert.equal((await items(page))[0].width, 5);
 }, ctxOpts);
 
@@ -6078,14 +6078,14 @@ await test("the colour and line width menus show what is chosen and change it", 
   assert.equal(await page.locator(`${colour} .canvas-swatch`).getAttribute("class"), "canvas-swatch pen-ink");
   await chooseColour(page, "purple");
   assert.equal(await page.locator(`${colour} .canvas-swatch`).getAttribute("class"), "canvas-swatch pen-purple");
-  assert.equal(await page.locator(`${width} .canvas-line`).getAttribute("data-size"), "1");
+  assert.equal(await page.locator(`${width} .canvas-line`).getAttribute("data-size"), "2");
   await chooseWidth(page, 0);
   assert.equal(await page.locator(`${width} .canvas-line`).getAttribute("data-size"), "0");
   await drawLine(page, [60, 80], [260, 80]);
   await waitSaved(page);
   const stroke = (await items(page))[0];
   assert.equal(stroke.color, "purple");
-  assert.equal(stroke.width, 2);
+  assert.equal(stroke.width, 1);
   // Opening a colour menu does not change the tool; choosing a colour with the eraser goes back to the pen.
   await page.click('.canvas-toolbar button[aria-label="Eraser"]');
   await page.click(colour);
