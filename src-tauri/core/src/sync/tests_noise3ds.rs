@@ -68,6 +68,7 @@ fn noise_vectors_for_the_3ds_match_snow() {
     if std::env::var_os("SCALENOTE_WRITE_NOISE_VECTORS").is_some() {
         std::fs::write(&path, &out).unwrap();
     }
-    let kept = std::fs::read_to_string(&path).unwrap_or_default();
+    // Git on Windows may check the file out with "\r\n" line endings; the bytes are the same.
+    let kept = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
     assert_eq!(kept, out, "clients/3ds/tests/noise-vectors.txt is out of date");
 }
