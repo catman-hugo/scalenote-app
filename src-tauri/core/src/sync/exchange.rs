@@ -270,6 +270,8 @@ pub enum Scope<'a> {
     /// the caller sends at the end (`KIND_BASE`) is handed to the function before the answer, so
     /// it is kept before the caller goes on.
     Share(&'a ShareMap, &'a dyn Fn(&Manifest) -> Result<()>),
+    /// A reader (reader.rs): it may list and fetch only these files, and change nothing.
+    Reader(&'a BTreeSet<String>),
 }
 
 impl Scope<'_> {
@@ -281,6 +283,7 @@ impl Scope<'_> {
             Scope::Whole { .. } => Some(path.to_string()),
             Scope::Share(map, _) if listed_only && !map.listed(path) => None,
             Scope::Share(map, _) => map.to_vault(path),
+            Scope::Reader(allowed) => allowed.contains(path).then(|| path.to_string()),
         }
     }
 }
@@ -306,9 +309,12 @@ pub fn serve<S: Read + Write>(channel: &mut Channel<S>, head: Vec<u8>, root: &Pa
                 let listing = match &scope {
                     Scope::Whole { shares, .. } => super::engine::listing_for(root, *shares)?,
                     Scope::Share(map, _) => super::engine::share_listing(root, map)?,
+                    Scope::Reader(allowed) => reader_listing(root, allowed)?,
                 };
                 send_blob(channel, KIND_LISTING, &[], &encode_listing_full(&listing))?;
             }
+            // A reader only reads: every request that would change something here is refused.
+            KIND_BASE | KIND_PUT | KIND_DEL | KIND_FOLDER if matches!(scope, Scope::Reader(_)) => answer(channel, KIND_NO)?,
             KIND_BASE => match &scope {
                 Scope::Share(_, keep) => {
                     let text = std::str::from_utf8(&request.body).map_err(|_| SyncError::Damaged("base"))?;
@@ -319,6 +325,7 @@ pub fn serve<S: Read + Write>(channel: &mut Channel<S>, head: Vec<u8>, root: &Pa
                     keep(&decode_listing_full(&request.body)?)?;
                     answer(channel, KIND_OK)?;
                 }
+                Scope::Reader(_) => answer(channel, KIND_NO)?,
             },
             KIND_GET => {
                 let asked = std::str::from_utf8(&request.meta).map_err(|_| SyncError::Refused("path not allowed"))?;
@@ -403,6 +410,21 @@ pub fn serve<S: Read + Write>(channel: &mut Channel<S>, head: Vec<u8>, root: &Pa
         }
     }
     Err(SyncError::Refused("too many requests"))
+}
+
+/// What a reader is told it may fetch: the chosen files as they are here, nothing else.
+/// Only those files are hashed, so a reader's list does not read every PDF of the notes.
+fn reader_listing(root: &Path, allowed: &BTreeSet<String>) -> Result<Listing> {
+    let mut manifest = Manifest::unhashed(root)?;
+    manifest.files.retain(|path, _| allowed.contains(path));
+    let mut hashed = Manifest::default();
+    for (path, mut state) in manifest.files {
+        if let Some(hash) = files::current_hash(root, &path)? {
+            state.hash = hash;
+            hashed.files.insert(path, state);
+        }
+    }
+    Ok(Listing { manifest: hashed, ..Listing::default() })
 }
 
 fn read_with_hash(root: &Path, path: &str) -> Result<Option<(String, Vec<u8>)>> {

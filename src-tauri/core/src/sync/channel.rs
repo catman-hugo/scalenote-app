@@ -19,6 +19,10 @@ use std::io::{Read, Write};
 pub const MAX_MESSAGE: usize = 60_000;
 /// The three handshake messages are about 32, 96 and 64 bytes; anything much bigger is not ours.
 const MAX_HANDSHAKE: usize = 512;
+/// The recipe for a pairing by QR code: the same, with the code's secret mixed in (reader.rs).
+pub const PSK_PARAMS: &str = "Noise_XXpsk3_25519_ChaChaPoly_SHA256";
+/// The length of the first handshake message with a pre-shared key: a key and an empty tag.
+const PSK_FIRST_LEN: usize = 48;
 
 pub struct Channel<S: Read + Write> {
     stream: S,
@@ -54,21 +58,54 @@ fn read_frame<S: Read>(stream: &mut S, limit: usize) -> Result<Vec<u8>> {
 impl<S: Read + Write> Channel<S> {
     /// Starts the connection from this side (the one that called the other device).
     pub fn connect(stream: S, identity: &Identity) -> Result<Channel<S>> {
-        Channel::handshake(stream, identity, true)
+        Channel::handshake(stream, identity, true, None, None)
+    }
+
+    /// Starts a pairing by QR code from this side, as a reader does. Only used by tests here: the
+    /// real reader is the 3DS app (clients/3ds/source/noise.c).
+    #[cfg(test)]
+    pub fn connect_with_secret(stream: S, identity: &Identity, secret: &[u8; KEY_LEN]) -> Result<Channel<S>> {
+        Channel::handshake(stream, identity, true, Some(secret), None)
     }
 
     /// Answers a connection that another device started.
     pub fn accept(stream: S, identity: &Identity) -> Result<Channel<S>> {
-        Channel::handshake(stream, identity, false)
+        Ok(Channel::accept_with(stream, identity, || None)?.0)
     }
 
-    fn handshake(mut stream: S, identity: &Identity, initiator: bool) -> Result<Channel<S>> {
-        let params = NOISE_PARAMS.parse().map_err(|_| SyncError::Channel("noise recipe"))?;
-        let builder = Builder::new(params).local_private_key(identity.private()).map_err(|_| SyncError::Channel("own key"))?;
+    /// Answers a connection that may be a reader pairing by QR code (reader.rs). The first
+    /// message of a normal handshake is 32 bytes; with a pre-shared key it is 48 (the key is
+    /// mixed in at once, so the empty payload gets a tag). For a 48-byte start, `secret` is asked
+    /// for the QR code's secret; without one, the connection ends. The answer says whether the
+    /// secret was used, which is the only way a pairing by QR code may start.
+    pub fn accept_with(mut stream: S, identity: &Identity, secret: impl FnOnce() -> Option<[u8; KEY_LEN]>) -> Result<(Channel<S>, bool)> {
+        let first = read_frame(&mut stream, MAX_HANDSHAKE)?;
+        let psk = match first.len() {
+            PSK_FIRST_LEN => Some(secret().ok_or(SyncError::Channel("no pairing open"))?),
+            _ => None,
+        };
+        let channel = Channel::handshake(stream, identity, false, psk.as_ref(), Some(first))?;
+        Ok((channel, psk.is_some()))
+    }
+
+    fn handshake(mut stream: S, identity: &Identity, initiator: bool, psk: Option<&[u8; KEY_LEN]>, first: Option<Vec<u8>>) -> Result<Channel<S>> {
+        let params = if psk.is_some() { PSK_PARAMS } else { NOISE_PARAMS }.parse().map_err(|_| SyncError::Channel("noise recipe"))?;
+        let mut builder = Builder::new(params).local_private_key(identity.private()).map_err(|_| SyncError::Channel("own key"))?;
+        if let Some(psk) = psk {
+            builder = builder.psk(3, psk).map_err(|_| SyncError::Channel("pairing secret"))?;
+        }
         let mut state = if initiator { builder.build_initiator() } else { builder.build_responder() }.map_err(|_| SyncError::Channel("handshake start"))?;
         let mut buffer = [0u8; MAX_HANDSHAKE];
+        let mut first = first;
         while !state.is_handshake_finished() {
-            if state.is_my_turn() {
+            if let Some(message) = first.take() {
+                // The first message was read already, to see which kind of handshake it starts.
+                let mut payload = [0u8; MAX_HANDSHAKE];
+                let length = state.read_message(&message, &mut payload).map_err(|_| SyncError::Channel("handshake failed"))?;
+                if length != 0 {
+                    return Err(SyncError::Channel("handshake payload"));
+                }
+            } else if state.is_my_turn() {
                 let length = state.write_message(&[], &mut buffer).map_err(|_| SyncError::Channel("handshake write"))?;
                 write_frame(&mut stream, &buffer[..length])?;
             } else {

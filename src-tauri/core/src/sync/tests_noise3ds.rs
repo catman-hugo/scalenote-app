@@ -9,7 +9,7 @@ use super::identity::NOISE_PARAMS;
 use snow::{Builder, HandshakeState};
 use std::fmt::Write as _;
 
-const PSK_PARAMS: &str = "Noise_XXpsk3_25519_ChaChaPoly_SHA256";
+use super::channel::PSK_PARAMS;
 
 fn key(byte: u8) -> [u8; 32] {
     // Fixed test keys only: never used outside this test.
