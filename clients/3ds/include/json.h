@@ -8,6 +8,12 @@
 #include <stddef.h>
 
 // Only the types and declarations here; the parser itself is built once, in json.c.
+// Each token keeps a link to the one it is inside (jsmn's own option). Without it, jsmn looks back
+// through every earlier point of a line each time a point ends, so a long line costs the square of
+// its length: a 1.3 MB drawing took seconds to open on the 3DS. Set the same way in json.c.
+#ifndef JSMN_PARENT_LINKS
+#define JSMN_PARENT_LINKS
+#endif
 #define JSMN_HEADER
 #include "../vendor/jsmn.h"
 

@@ -1,5 +1,6 @@
 // The jsmn parser itself, strict (no keys without quotes, no bare words), built here once.
 #define JSMN_STRICT
+#define JSMN_PARENT_LINKS  // see json.h
 #include "../vendor/jsmn.h"
 #include "json.h"
 

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DrawingHistory, LIMITS, NOTE, arrowHead, boundsOf, canAddItem, canMove, emptyCanvas, itemTouched, itemsInLoop, itemsTouched,
-  MARGIN_X, PAGE_COLOURS, PAPERS, isLightBackground, moveAnchor, moveItem, noteTextHeight, pageFill, paperInks, paperLayout, parseCanvas, pointInLoop, serializeCanvas, snappedShift, strokeTouched, widthAt, wrapText, SHAPE_GRID, snapToGrid, figureOf, tidyStroke, HIGHLIGHT_SLACK, makeFrameId, nextFrameRect, frameHit, draggedFrame, FRAME_LIMITS } from "../web/canvasrules.js";
+  MARGIN_X, PAGE_COLOURS, PAPERS, isLightBackground, moveAnchor, moveItem, noteTextHeight, pageFill, paperInks, paperLayout, parseCanvas, pointInLoop, serializeCanvas, snappedShift, strokeTouched, widthAt, wrapText, SHAPE_GRID, snapToGrid, figureOf, tidyStroke, strokeRuns, PEN_WIDTHS, DEFAULT_PEN_WIDTH, nearestWidthStop, HIGHLIGHT_SLACK, makeFrameId, nextFrameRect, frameHit, draggedFrame, FRAME_LIMITS } from "../web/canvasrules.js";
 
 const stroke = (points, color = "ink", width = 4, tool = "pen") => ({ tool, color, width, points });
 const shape = (kind, a, b, color = "ink", width = 4) => ({ tool: "shape", kind, color, width, a, b });
@@ -619,4 +619,34 @@ test("moving, resizing and deleting a frame can be undone and redone", () => {
   assert.equal(canvas.frames[0], frame);
   assert.ok(history.redo(canvas));
   assert.equal(canvas.frames.length, 0);
+});
+
+test("pen lines are painted in a few runs of one width, not one paint call per point", () => {
+  // A long line with steady pressure is one run, whatever the zoom.
+  const steady = Array.from({ length: 500 }, (_, i) => [i, 0, 0.5]);
+  const close = strokeRuns(steady, 2, 1);
+  assert.equal(close.length, 1);
+  assert.equal(close[0].width, 2, "pressure 0.5 gives exactly the plain width");
+  assert.deepEqual(close[0].points.at(-1), [499, 0, 0.5], "the line still ends at its last point");
+  // Zoomed far out, points under a pixel apart are left out, but the ends are kept.
+  const far = strokeRuns(steady, 2, 0.05);
+  assert.ok(far[0].points.length <= 35, "25 screen pixels long: about one point every pixel or so");
+  assert.deepEqual(far[0].points[0], [0, 0, 0.5]);
+  assert.deepEqual(far.at(-1).points.at(-1), [499, 0, 0.5]);
+  // When the pressure changes, a new run starts where the last ended, so there is no gap.
+  const rising = Array.from({ length: 50 }, (_, i) => [i * 4, 0, i / 49]);
+  const runs = strokeRuns(rising, 4, 2);
+  assert.ok(runs.length > 1 && runs.length < 49);
+  for (let i = 1; i < runs.length; i++) assert.deepEqual(runs[i].points[0], runs[i - 1].points.at(-1));
+  for (const run of runs) assert.ok(Math.abs(run.width * 2 - Math.round(run.width * 2 * 2) / 2) < 1e-9, "widths are whole half pixels on screen");
+  // A strange scale does not break it.
+  assert.equal(strokeRuns(steady, 2, 0).length, 1);
+  assert.equal(strokeRuns(steady, 2, Number.NaN).length, 1);
+});
+
+test("five line widths, the finest new in 0.7.11; the medium line is the default", () => {
+  assert.deepEqual(PEN_WIDTHS, [1, 2, 4, 6, 8]);
+  assert.equal(DEFAULT_PEN_WIDTH, 4);
+  assert.equal(nearestWidthStop(12), 4, "a line drawn at the old thickest width shows as the thickest stop");
+  assert.equal(nearestWidthStop(1), 0);
 });

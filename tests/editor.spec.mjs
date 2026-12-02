@@ -6019,7 +6019,7 @@ await test("the line width is a slider with five stops that stays open while it 
   await openCanvas(page);
   const slider = page.locator('.canvas-menu[data-menu="width"] input[type=range]');
   await page.click('.canvas-toolbar [data-menu="width"]');
-  assert.deepEqual(await slider.evaluate((el) => [el.min, el.max, el.step, el.value]), ["0", "4", "1", "1"], "five stops, the medium line to start with");
+  assert.deepEqual(await slider.evaluate((el) => [el.min, el.max, el.step, el.value]), ["0", "4", "1", "2"], "five stops, the medium line to start with");
   assert.equal(await slider.getAttribute("aria-label"), "Line width");
   const widths = [];
   for (let stop = 0; stop < 5; stop++) {
@@ -6032,7 +6032,7 @@ await test("the line width is a slider with five stops that stays open while it 
     await waitSaved(page);
     widths.push((await items(page)).at(-1).width);
   }
-  assert.deepEqual(widths, [2, 4, 6, 8, 12]);
+  assert.deepEqual(widths, [1, 2, 4, 6, 8]);
   // The keyboard works too: an arrow key moves one stop.
   await page.click('.canvas-toolbar [data-menu="width"]');
   await slider.focus();

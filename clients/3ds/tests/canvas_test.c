@@ -28,6 +28,15 @@ static void test_drawing(void) {
     if (d.items.count == 4) {
         CHECK(d.items.items[0].kind == ITEM_PEN && d.items.items[0].colour == 3 && d.items.items[0].count == 2);
         CHECK(d.items.items[0].points[1].y == 20 && d.items.items[0].points[1].pressure == 1);
+        // The box around each item, which drawing uses to skip what is off screen.
+        const Item* pen = &d.items.items[0];
+        CHECK(pen->left == 0 && pen->top == 0 && pen->right == 10 && pen->bottom == 20);
+        const Item* dot = &d.items.items[1];
+        CHECK(dot->left == 1 && dot->right == 1 && dot->top == 1 && dot->bottom == 1);
+        const Item* ellipse = &d.items.items[2];
+        CHECK(ellipse->left < 5 && ellipse->right > 50 && ellipse->top < 5 && ellipse->bottom > 40);
+        const Item* note = &d.items.items[3];
+        CHECK(note->left == 100 && note->top == 100 && note->right == 220 && note->bottom == 180);
         CHECK(d.items.items[1].kind == ITEM_HIGHLIGHTER && d.items.items[1].colour == 0);
         CHECK(d.items.items[2].kind == ITEM_SHAPE && d.items.items[2].shape == SHAPE_ELLIPSE && d.items.items[2].bx == 50);
         CHECK(d.items.items[3].kind == ITEM_NOTE && strcmp(d.items.items[3].text, "Line one\nline two \xC3\xA9") == 0);

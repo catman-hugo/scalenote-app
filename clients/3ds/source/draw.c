@@ -47,16 +47,37 @@ static bool cut(const View* v, float* x0, float* y0, float* x1, float* y1) {
     return true;
 }
 
+// Draws a line. A thick one runs half its width past both ends, so the pieces of a stroke
+// overlap where it turns and leave no gaps. Round dots at the bends looked the same, but each one
+// made the 3DS switch its drawing mode; thousands of switches in one frame overflowed the GPU's
+// command list and crashed the app (0.7.10, zoomed in on a drawing).
 static void line(const View* v, float x0, float y0, float x1, float y1, float width, u32 colour) {
-    if (budget <= 0 || !cut(v, &x0, &y0, &x1, &y1)) return;
+    if (budget <= 0) return;
     if (width < 1.0f) width = 1.0f;
+    if (width >= 3.0f) {
+        float dx = x1 - x0, dy = y1 - y0, length = sqrtf(dx * dx + dy * dy);
+        if (length > 0.01f) {
+            float ex = dx / length * width / 2, ey = dy / length * width / 2;
+            x0 -= ex; y0 -= ey; x1 += ex; y1 += ey;
+        }
+    }
+    if (!cut(v, &x0, &y0, &x1, &y1)) return;
     C2D_DrawLine(x0, y0, colour, x1, y1, colour, width, 0.0f);
     budget--;
-    // A round dot at the joint, so thick lines have no gaps where they turn.
-    if (width >= 3.0f && budget > 0 && x1 > v->clip_x0 && x1 < v->clip_x1 && y1 > v->clip_y0 && y1 < v->clip_y1) {
-        C2D_DrawCircleSolid(x1, y1, 0.0f, width / 2, colour);
-        budget--;
+}
+
+// A dot made of triangles: the same drawing mode as lines, so no switch (see line above).
+static void dot(const View* v, float x, float y, float radius, u32 colour) {
+    if (budget < 5 || x < v->clip_x0 || x > v->clip_x1 || y < v->clip_y0 || y > v->clip_y1) return;
+    float px = x + radius, py = y;
+    for (int i = 1; i <= 8; i++) {
+        float a = (float)i * (float)M_PI / 4.0f;
+        float qx = x + radius * cosf(a), qy = y + radius * sinf(a);
+        C2D_DrawTriangle(x, y, colour, px, py, colour, qx, qy, colour, 0.0f);
+        px = qx;
+        py = qy;
     }
+    budget -= 5;  // 8 triangles use about as much room as 5 lines
 }
 
 static void stroke(const Item* item, const View* v) {
@@ -64,11 +85,7 @@ static void stroke(const Item* item, const View* v) {
     u32 colour = colour_of(item->colour, v, highlighter ? HIGHLIGHT_ALPHA : 0xff);
     float base = item->width * (highlighter ? HIGHLIGHT_FACTOR : 1.0f) * v->scale;
     if (item->count == 1) {
-        float x = sx(v, item->points[0].x), y = sy(v, item->points[0].y);
-        if (budget > 0 && x >= v->clip_x0 && x <= v->clip_x1 && y >= v->clip_y0 && y <= v->clip_y1) {
-            C2D_DrawCircleSolid(x, y, 0.0f, base / 2 + 0.5f, colour);
-            budget--;
-        }
+        dot(v, sx(v, item->points[0].x), sy(v, item->points[0].y), base / 2 + 0.5f, colour);
         return;
     }
     float px = sx(v, item->points[0].x), py = sy(v, item->points[0].y);
@@ -152,13 +169,21 @@ static void note(const Item* item, const View* v) {
     }
 }
 
+// True when an item's box, widened by its line width, is outside the view: then none of it is
+// drawn and its points are not even looked at, so panning around a zoomed-in drawing stays light.
+static bool off_screen(const Item* item, const View* v) {
+    float margin = item->width * (item->kind == ITEM_HIGHLIGHTER ? HIGHLIGHT_FACTOR : 1.0f) * 1.6f * v->scale + 2.0f;
+    return sx(v, item->right) + margin < v->clip_x0 || sx(v, item->left) - margin > v->clip_x1 ||
+           sy(v, item->bottom) + margin < v->clip_y0 || sy(v, item->top) - margin > v->clip_y1;
+}
+
 void draw_items(const ItemList* items, const View* view) {
     // Highlighter first, so it sits behind the ink, as on the laptop.
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < items->count && budget > 0; i++) {
             const Item* item = &items->items[i];
             bool behind = item->kind == ITEM_HIGHLIGHTER || item->kind == ITEM_NOTE;
-            if ((pass == 0) != behind) continue;
+            if ((pass == 0) != behind || off_screen(item, view)) continue;
             switch (item->kind) {
                 case ITEM_PEN:
                 case ITEM_HIGHLIGHTER: stroke(item, view); break;
