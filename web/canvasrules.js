@@ -45,10 +45,12 @@ export const PEN_COLOURS = [
   "raspberry", "navy", "blue", "sky", "green", "lime",
   "ink", "charcoal", "grey", "silver",
 ];
-// Five line widths, picked with a slider. The first three are the thin, medium and thick of
-// 0.4.0 to 0.4.2, so older drawings land on the same stop. Any width up to 100 is still a valid
-// file; a width that is not a stop is shown at the nearest one.
-export const PEN_WIDTHS = [2, 4, 6, 8, 12];
+// Five line widths, picked with a slider. 0.7.11 added a finer line (1) for small labels and
+// dropped the thickest (12), which was rarely used. Any width up to 100 is still a valid file, so
+// lines drawn at 12 keep their width; a width that is not a stop is shown at the nearest one.
+export const PEN_WIDTHS = [1, 2, 4, 6, 8];
+// The width a new drawing starts with: the medium line, 4, as before.
+export const DEFAULT_PEN_WIDTH = 4;
 export function nearestWidthStop(width) {
   let best = 0;
   PEN_WIDTHS.forEach((value, index) => {
@@ -782,6 +784,37 @@ export function canMove(items, dx, dy) {
  */
 export function widthAt(base, pressure) {
   return base * (0.4 + 1.2 * pressure);
+}
+
+/**
+ * Splits a pen line into runs to paint, each one path of one width. Painting every piece of a
+ * line on its own (the width changes with the pressure) took one paint call per point: 65,000 on
+ * a full page, which made panning lag. Pieces whose widths round to the same half pixel on the
+ * screen are joined, and points closer than a pixel to the last one are left out, so a line that
+ * is small on the screen becomes a few paths. `pixels` is how many screen pixels one drawing unit
+ * is. Each run is { width, points }, and the next run starts where the last one ended.
+ */
+export function strokeRuns(points, base, pixels) {
+  const scale = pixels > 0 && Number.isFinite(pixels) ? pixels : 1;
+  const step = 0.75 / scale;
+  const quantum = 0.5 / scale;
+  const runs = [];
+  let run = null;
+  let last = points[0];
+  for (let i = 1; i < points.length; i++) {
+    const point = points[i];
+    const final = i === points.length - 1;
+    if (!final && Math.abs(point[0] - last[0]) < step && Math.abs(point[1] - last[1]) < step) continue;
+    const exact = widthAt(base, (last[2] + point[2]) / 2);
+    const width = Math.max(quantum, Math.round(exact / quantum) * quantum);
+    if (!run || run.width !== width) {
+      run = { width, points: [last] };
+      runs.push(run);
+    }
+    run.points.push(point);
+    last = point;
+  }
+  return runs;
 }
 
 /**

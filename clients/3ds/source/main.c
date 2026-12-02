@@ -48,6 +48,11 @@
 #define MAX_TEXTURES 6         // pictures kept in memory at once
 #define PAGE_FILE_LIMIT (2 * 1024 * 1024)
 #define PAD_DEAD 24            // the circle pad sends small values at rest; below this is no push
+// The switch button, in the bottom right corner of the bottom screen.
+#define SWITCH_W 84.0f
+#define SWITCH_H 22.0f
+#define SWITCH_X (BOTTOM_WIDTH - SWITCH_W - 6.0f)
+#define SWITCH_Y (SCREEN_HEIGHT - SWITCH_H - 6.0f)
 #define TAP_SLACK 6            // a touch that moves less than this is a tap, not a drag
 
 static const float SIZES[] = {0.42f, 0.5f, 0.6f, 0.72f, 0.86f};
@@ -245,15 +250,24 @@ static bool find_picture(const char* written, char* out, size_t size) {
     return false;
 }
 
-// The size of a picture from the start of its file, without reading all of it.
+// The size of a picture from the start of its file, without reading all of it. The size is
+// near the start in almost every file, so this reads 4 KB first and more only when needed. Reading
+// 256 KB of each of a page's 29 slides made opening it take many seconds on the 3DS (0.7.10).
 static bool picture_file_size(const char* path, float* width, float* height) {
     FILE* file = fopen(path, "rb");
     if (!file) return false;
     static unsigned char head[256 * 1024];
-    size_t got = fread(head, 1, sizeof head, file);
+    static const size_t steps[3] = {4 * 1024, 64 * 1024, sizeof head};
+    size_t got = 0;
+    int w = 0, h = 0;
+    bool found = false;
+    for (int i = 0; i < 3 && !found; i++) {
+        got += fread(head + got, 1, steps[i] - got, file);
+        found = picture_size(head, got, &w, &h);
+        if (got < steps[i]) break;  // the whole file is read
+    }
     fclose(file);
-    int w, h;
-    if (!picture_size(head, got, &w, &h)) return false;
+    if (!found) return false;
     *width = (float)w;
     *height = (float)h;
     return true;
@@ -548,6 +562,18 @@ static void neighbour_page(int direction) {
     page_open(app.folder, app.entries[at].name);
 }
 
+// The button that switches between a page's text and its drawing. It says which button does the
+// same, so it also teaches the Y button. Solid, with a thin edge, so the text under it is hidden.
+static void draw_switch(const char* label) {
+    C2D_DrawRectSolid(SWITCH_X - 1, SWITCH_Y - 1, 0, SWITCH_W + 2, SWITCH_H + 2, COLOUR_LINE);
+    C2D_DrawRectSolid(SWITCH_X, SWITCH_Y, 0, SWITCH_W, SWITCH_H, COLOUR_BG);
+    draw_text(label, SWITCH_X + SWITCH_W / 2, SWITCH_Y + 4, 0.48f, COLOUR_TEXT, C2D_AlignCenter);
+}
+
+static bool on_switch(touchPosition t) {
+    return t.px >= SWITCH_X && t.px <= SWITCH_X + SWITCH_W && t.py >= SWITCH_Y && t.py <= SWITCH_Y + SWITCH_H;
+}
+
 // ---- looking at one thing ----
 
 static void view_open(int block) {
@@ -643,6 +669,7 @@ static void draw_view_bottom(void) {
     }
     if (block < 0 && app.has_drawing && app.drawing.partial) draw_wrapped(S_DRAWING_PARTIAL, MARGIN, 150, 0.45f, COLOUR_SOFT, BOTTOM_WIDTH - 2 * MARGIN);
     draw_text(S_VIEW_HINT, MARGIN, 218.0f, 0.42f, COLOUR_SOFT, 0);
+    if (block < 0) draw_switch(S_TO_TEXT);
 }
 
 // ---- about ----
@@ -762,6 +789,10 @@ static Mode page_input(const Input* in) {
     } else if ((in->released & KEY_TOUCH) && touching) {
         touching = false;
         // A tap on a picture, drawing or animation opens it on its own.
+        if (!dragged && app.has_drawing && on_switch(touch_last)) {
+            view_open(-1);
+            return MODE_VIEW;
+        }
         if (!dragged) {
             int block = media_at(app.scroll + SCREEN_HEIGHT + touch_last.py);
             if (block >= 0) {
@@ -797,7 +828,9 @@ static Mode page_input(const Input* in) {
 }
 
 static Mode view_input(const Input* in) {
-    if (in->pressed & KEY_B) {
+    // Y and the switch button go back to the text from the whole drawing, as B does.
+    bool switch_back = app.view_block < 0 && ((in->pressed & KEY_Y) || ((in->pressed & KEY_TOUCH) && on_switch(in->touch)));
+    if ((in->pressed & KEY_B) || switch_back) {
         if (app.view_picture.loaded) picture_free(&app.view_picture);
         return MODE_PAGE;
     }
@@ -867,7 +900,10 @@ int main(void) {
         C2D_SceneBegin(bottom);
         switch (mode) {
             case MODE_LIST: draw_list_bottom(); break;
-            case MODE_PAGE: draw_page_part(MARGIN, app.scroll + SCREEN_HEIGHT, false); break;
+            case MODE_PAGE:
+                draw_page_part(MARGIN, app.scroll + SCREEN_HEIGHT, false);
+                if (app.has_drawing && !app.failed) draw_switch(S_TO_DRAWING);
+                break;
             case MODE_VIEW: draw_view_bottom(); break;
             case MODE_ABOUT: draw_about_bottom(); break;
         }

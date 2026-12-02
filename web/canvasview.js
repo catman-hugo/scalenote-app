@@ -14,7 +14,7 @@
 import { toggledTool } from "./penkeys.js";
 import { holdTouches } from "./touchhold.js";
 import {
-  DrawingHistory, LIMITS, MARGIN_X, NOTE, PAGE_COLOURS, PAPERS, PEN_COLOURS, PEN_WIDTHS, SHAPES, nearestWidthStop, snapToGrid,
+  DEFAULT_PEN_WIDTH, DrawingHistory, LIMITS, MARGIN_X, NOTE, PAGE_COLOURS, PAPERS, PEN_COLOURS, PEN_WIDTHS, SHAPES, nearestWidthStop, snapToGrid,
   arrowHead, boundsOf, boxOf, canAddItem, canMove, drawnWidth, ellipseOutline, emptyCanvas, tidyStroke,
   itemsInLoop, itemsTouched, moveAnchor, moveItem, noteTextHeight, pageFill, paperInks, paperLayout, snappedShift, widthAt, wrapText,
   frameHit,
@@ -138,7 +138,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     toolBefore: null,
     shape: "rect",
     colour: "ink",
-    width: PEN_WIDTHS[1],
+    width: DEFAULT_PEN_WIDTH,
     fingerDraws: false,
     view: { x: 0, y: 0, scale: 1 },
     gesture: null,

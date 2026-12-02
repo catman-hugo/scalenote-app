@@ -7,7 +7,7 @@
 //   pageFill  the colour of the page
 //   font      the font family for sticky notes
 //   wrapped   a WeakMap used to remember how a note's text was cut into lines
-import { NOTE, MARGIN_X, PEN_COLOURS, readableInk, arrowHead, boxOf, drawnWidth, ellipseOutline, itemBounds, paperInks, paperLayout, tidyStroke, widthAt, wrapText } from "./canvasrules.js";
+import { NOTE, MARGIN_X, PEN_COLOURS, readableInk, arrowHead, boxOf, drawnWidth, ellipseOutline, itemBounds, paperInks, paperLayout, strokeRuns, tidyStroke, widthAt, wrapText } from "./canvasrules.js";
 
 export const HIGHLIGHT_ALPHA = 0.35;
 export const NOTE_FILL_ALPHA = 0.22;
@@ -76,12 +76,15 @@ export function createPainter(ctx, env) {
       ctx.fill();
       return;
     }
-    // One short line per piece, because the width changes with the pressure along the way.
-    for (let i = 1; i < points.length; i++) {
-      ctx.lineWidth = widthAt(stroke.width, (points[i - 1][2] + points[i][2]) / 2);
+    // The width changes with the pressure along the way, so the line is painted in runs of one
+    // width each (strokeRuns). The size on the screen decides how finely it is split.
+    const matrix = ctx.getTransform();
+    const pixels = Math.hypot(matrix.a, matrix.b);
+    for (const run of strokeRuns(points, stroke.width, pixels)) {
+      ctx.lineWidth = run.width;
       ctx.beginPath();
-      ctx.moveTo(points[i - 1][0], points[i - 1][1]);
-      ctx.lineTo(points[i][0], points[i][1]);
+      ctx.moveTo(run.points[0][0], run.points[0][1]);
+      for (let i = 1; i < run.points.length; i++) ctx.lineTo(run.points[i][0], run.points[i][1]);
       ctx.stroke();
     }
   }

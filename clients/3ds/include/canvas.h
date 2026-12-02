@@ -35,6 +35,7 @@ typedef struct {
     float ax, ay, bx, by;  // a shape's two corners
     float x, y, w, h;      // a note's box
     char* text;            // a note's words
+    float left, top, right, bottom;  // the box around all of it, on the sheet
 } Item;
 
 typedef struct {

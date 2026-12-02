@@ -26,9 +26,12 @@
 #define S_DRAWING_PARTIAL "Part of this page's drawing could not be read."
 #define S_STEP "Step %d of %d"
 #define S_ZOOM "Text at %d%%"
+// The button in the bottom right corner that switches between a page's text and its drawing.
+#define S_TO_DRAWING "Y  Drawing"
+#define S_TO_TEXT "Y  Text"
 
 // Looking at a picture or drawing on its own.
-#define S_VIEW_HINT "Circle pad: move   L/R: zoom   B: back"
+#define S_VIEW_HINT "Circle pad: move   L/R: zoom"
 #define S_NO_DRAWING "This page has no drawing."
 
 // About.
@@ -42,7 +45,7 @@
     "ZL / ZR: previous / next page in the folder (New 3DS)\n" \
     "D-pad left/right: previous / next step of an animation\n" \
     "A or a tap on a picture or drawing: look at it closer\n" \
-    "Y: the whole drawing of the page\n" \
+    "Y or the button in the corner: switch between the text and the drawing\n" \
     "B: back to the folder"
 #define S_ABOUT_HINT "B: back"
 

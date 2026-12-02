@@ -105,6 +105,30 @@ static bool read_item(Reader* r, int object, Item* item) {
     return read_points(r, json_get(json, object, "points"), item);
 }
 
+// The box around an item, so drawing can skip items that are off screen.
+static void set_bounds(Item* item) {
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (item->kind == ITEM_NOTE) {
+        x0 = item->x; y0 = item->y; x1 = item->x + item->w; y1 = item->y + item->h;
+    } else if (item->kind == ITEM_SHAPE) {
+        x0 = item->ax < item->bx ? item->ax : item->bx; x1 = item->ax < item->bx ? item->bx : item->ax;
+        y0 = item->ay < item->by ? item->ay : item->by; y1 = item->ay < item->by ? item->by : item->ay;
+        float head = 10.0f + item->width * 2;  // an arrow's head reaches past its end
+        x0 -= head; y0 -= head; x1 += head; y1 += head;
+    } else if (item->count > 0) {
+        x0 = x1 = item->points[0].x;
+        y0 = y1 = item->points[0].y;
+        for (int i = 1; i < item->count; i++) {
+            const Point* p = &item->points[i];
+            if (p->x < x0) x0 = p->x;
+            if (p->x > x1) x1 = p->x;
+            if (p->y < y0) y0 = p->y;
+            if (p->y > y1) y1 = p->y;
+        }
+    }
+    item->left = x0; item->top = y0; item->right = x1; item->bottom = y1;
+}
+
 static void free_items(ItemList* list) {
     for (int i = 0; i < list->count; i++) {
         free(list->items[i].points);
@@ -124,7 +148,7 @@ static void read_items(Reader* r, int array, ItemList* list) {
     if (!list->items) { r->partial = true; return; }
     int i = array + 1;
     for (int n = 0; n < count && i < json->count; n++) {
-        if (read_item(r, i, &list->items[list->count])) list->count++;
+        if (read_item(r, i, &list->items[list->count])) set_bounds(&list->items[list->count++]);
         else {
             free(list->items[list->count].points);
             free(list->items[list->count].text);

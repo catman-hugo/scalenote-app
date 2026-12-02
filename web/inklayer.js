@@ -13,7 +13,7 @@
 //   the first lines, and it looks and works like the toolbar of the canvas.
 import { toggledTool } from "./penkeys.js";
 import { holdTouches } from "./touchhold.js";
-import { DrawingHistory, LIMITS, PEN_COLOURS, PEN_WIDTHS, canAddItem, drawnWidth, nearestWidthStop, readableInk, widthAt } from "./canvasrules.js";
+import { DEFAULT_PEN_WIDTH, DrawingHistory, LIMITS, PEN_COLOURS, PEN_WIDTHS, canAddItem, drawnWidth, nearestWidthStop, readableInk, strokeRuns, widthAt } from "./canvasrules.js";
 import { blockTag, findBlock, inkFromScreen, inkToScreen, insideBox, lineTouched, splitByBlock } from "./textink.js";
 import { ERASER_SIZES, eraserPixels, eraserStop, setEraserStop } from "./erasersize.js";
 import { icon } from "./icons.js";
@@ -83,7 +83,7 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     tool: "pen",
     toolBefore: null,
     colour: "ink",
-    width: PEN_WIDTHS[1],
+    width: DEFAULT_PEN_WIDTH,
     fingerDraws: false,
     history: new DrawingHistory(),
     gesture: null,
@@ -353,12 +353,13 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
       context.fill();
       return;
     }
-    // One short line per piece, because the width changes with the pressure along the way.
-    for (let i = 1; i < points.length; i++) {
-      context.lineWidth = widthAt(stroke.width, (points[i - 1][2] + points[i][2]) / 2);
+    // In runs of one width, as on the canvas (strokeRuns in canvasrules.js).
+    const matrix = context.getTransform();
+    for (const run of strokeRuns(points, stroke.width, Math.hypot(matrix.a, matrix.b))) {
+      context.lineWidth = run.width;
       context.beginPath();
-      context.moveTo(points[i - 1][0], points[i - 1][1]);
-      context.lineTo(points[i][0], points[i][1]);
+      context.moveTo(run.points[0][0], run.points[0][1]);
+      for (let i = 1; i < run.points.length; i++) context.lineTo(run.points[i][0], run.points[i][1]);
       context.stroke();
     }
   }
