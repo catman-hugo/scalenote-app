@@ -298,6 +298,9 @@ body:not(.sidebar-open) .sidebar {
 .side-more { flex-wrap: wrap; }
 .side-more button { flex: 1 1 auto; padding-left: var(--space-2); padding-right: var(--space-2); gap: var(--space-1); }
 .side-more button[hidden] { display: none; }
+/* The calendar has its own line above Settings, Tags and Trash. */
+#openCalendar { flex-basis: 100%; }
+#openCalendar[hidden] { display: none; }
 
 @container side (max-width: 17rem) {
   .side-actions .btn-label,
@@ -2544,9 +2547,27 @@ button.storage-row:hover { background: var(--bg-hover); }
   font: inherit;
 }
 
-.calendar-dialog { max-width: 56rem; max-height: calc(100dvh - 2 * var(--space-4)); overflow-y: auto; }
+/* The calendar fills the window: a page, not a box over the app. */
+.calendar-page {
+  width: 100%;
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: var(--space-4) var(--space-5);
+  background: var(--bg);
+  color: var(--text);
+}
+.calendar-page[open] { display: flex; flex-direction: column; }
+.cal-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: var(--space-5); }
+.cal-body > * { min-height: 0; overflow-y: auto; }
+.cal-month { grid-template-rows: auto; grid-auto-rows: minmax(5.5rem, 1fr); }
+.cal-week { grid-template-rows: minmax(14rem, 1fr); }
+.cal-back { display: inline-flex; align-items: center; gap: var(--space-1); }
 .cal-head, .cal-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.cal-head { justify-content: space-between; flex-wrap: nowrap; }
+.cal-head { gap: var(--space-4); flex-wrap: nowrap; }
 .cal-head h2 { margin: 0; }
 .cal-bar { margin: var(--space-3) 0; }
 .cal-bar .mode-switch { margin-left: auto; }
@@ -2577,12 +2598,12 @@ button.storage-row:hover { background: var(--bg-hover); }
 .cal-week .cal-chip { white-space: normal; overflow-wrap: anywhere; }
 .cal-more { color: var(--text-soft); }
 
-.cal-panel h3 { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-m); }
-.dialog .cal-events, .dialog .cal-linked { list-style: none; margin: 0; padding: 0; }
-.dialog .cal-events li, .dialog .cal-linked li { margin: 0; }
+.cal-panel h3 { margin: 0 0 var(--space-2); font-size: var(--text-m); }
+.cal-events, .dialog .cal-linked { list-style: none; margin: 0; padding: 0; }
+.cal-events li, .dialog .cal-linked li { margin: 0; }
 .cal-event { border-top: 1px solid var(--line); padding: var(--space-1) 0; }
 .cal-event-main { display: flex; gap: var(--space-3); width: 100%; border-color: transparent; text-align: left; }
-.cal-time { flex: none; min-width: 6rem; color: var(--text-soft); }
+.cal-time { flex: none; min-width: 5.5rem; color: var(--text-soft); }
 .cal-title { min-width: 0; overflow-wrap: anywhere; }
 .cal-links { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-1) var(--space-3); }
 .cal-link { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-s); }
@@ -2595,14 +2616,22 @@ button.storage-row:hover { background: var(--bg-hover); }
 .cal-linked li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .cal-linked span { overflow-wrap: anywhere; min-width: 0; }
 
-/* On a phone the calendar takes the whole screen. A month day shows marks instead of titles
-   (they would not be readable), and a week is a list of days. */
+/* In a narrow window the chosen day goes under the grid, and the page scrolls as a whole. */
+@media (max-width: 900px) {
+  .cal-body { display: block; overflow-y: auto; }
+  .cal-body > * { overflow: visible; }
+  .cal-panel { margin-top: var(--space-4); }
+}
+
+/* On a phone a month day shows marks instead of titles (they would not be readable), and a week
+   is a list of days. */
 @media (max-width: 700px) {
-  .calendar-dialog { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; padding: var(--space-3); }
+  .calendar-page { padding: var(--space-3); }
+  .cal-month { grid-auto-rows: auto; }
   .cal-month .cal-day { min-height: 3.25rem; align-items: center; padding: var(--space-1) 0; }
   .cal-month .cal-chip { width: 1.5rem; height: 0.25rem; padding: 0; border-left: 0; background: var(--accent); font-size: 0; }
   .cal-month .cal-weekday { padding: var(--space-1) 0; text-align: center; }
   .cal-month .cal-more { font-size: var(--text-s); }
-  .cal-week { grid-template-columns: minmax(0, 1fr); }
+  .cal-week { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
   .cal-week .cal-day { min-height: 3rem; }
 }

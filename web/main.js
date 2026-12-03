@@ -3855,7 +3855,7 @@ function wireEvents() {
   // The first-run screens cannot: they need an answer.
   // The phone's back gesture closes these the way Escape does. The first-run screens are left out.
   for (const id of ["settings", "whatsnew", "trash", "tags", "historyBox", "palette", "pdfBox", "templateBox", "calendarBox", "eventBox"]) closeOnBack(el(id));
-  for (const id of ["settings", "whatsnew", "trash", "tags", "palette", "templateBox", "calendarBox"]) {
+  for (const id of ["settings", "whatsnew", "trash", "tags", "palette", "templateBox"]) {
     const dialog = el(id);
     dialog.addEventListener("click", (event) => {
       // Pressing Enter on a button also sends a click, with its position at 0,0, which would

@@ -1203,7 +1203,7 @@ export const strings = {
     nextMonth: "Next month",
     previousWeek: "Previous week",
     nextWeek: "Next week",
-    close: "Close",
+    back: "Back",
     noEvents: "Nothing on this day.",
     addEvent: "Add event",
     dailyNote: "Daily note",

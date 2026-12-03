@@ -1,4 +1,4 @@
-// The calendar box and the event editor (0.8.3). Loaded only when the calendar is opened.
+// The calendar page and the event editor (0.8.3). Loaded only when the calendar is opened.
 
 import { addDays, addMonths, cleanTime, monthWeeks, parseDate, weekOf } from "./calendarrules.js";
 import { isoDate } from "./daynotes.js";
@@ -42,7 +42,8 @@ function resolveLink(pages, from, link) {
 }
 
 /**
- * Opens the calendar in `dialog`; `editor` is the dialog for one event. `api`:
+ * Opens the calendar page in `dialog` (it fills the window; a dialog so Escape and the phone's back
+ * gesture leave it); `editor` is the dialog for one event. `api`:
  * load() -> { events, truncated }, pages() and folders() -> paths, save(event, title, fields),
  * remove(event), openPage(path), openFolder(path), openDaily(date), failed(error) -> sentence.
  * `state` remembers the view and the chosen day while the app runs.
@@ -166,12 +167,16 @@ export async function openCalendar(dialog, editor, api, state) {
       button(t.today, () => pick(today)),
       switcher,
     );
+    const back = button("", () => dialog.close(), "cal-back");
+    back.append(icon("arrowLeft"), make("span", "", t.back));
     const head = make("div", "cal-head");
-    head.append(make("h2", "", heading), iconButton("close", t.close, () => dialog.close()));
+    head.append(back, make("h2", "", heading));
     const parts = [head, bar];
     if (problem) parts.push(Object.assign(make("p", "tags-error", problem), { role: "alert" }));
     if (truncated) parts.push(make("p", "hint", t.truncated));
-    parts.push(grid(byDate), dayPanel(byDate.get(state.day) || []));
+    const body = make("div", "cal-body");
+    body.append(grid(byDate), dayPanel(byDate.get(state.day) || []));
+    parts.push(body);
     // Redrawing must not throw the keyboard back to the top of the box.
     const focused = dialog.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") || document.activeElement.textContent : null;
     dialog.replaceChildren(...parts);
