@@ -203,7 +203,9 @@ jobs:
         run: |
           version=$(cat /tmp/version)
           # The title's own version, so the 3DS sees an update as newer. The last part holds 0 to 15.
-          IFS=. read -r major minor micro <<< "$version"
+          major=$(echo "$version" | cut -d. -f1)
+          minor=$(echo "$version" | cut -d. -f2)
+          micro=$(echo "$version" | cut -d. -f3)
           if [ "$micro" -gt 15 ]; then echo "::error::A 3DS title's last version number cannot be above 15."; exit 1; fi
           makerom -f cia -o "ScaleNote_${version}_3ds.cia" -rsf meta/app.rsf -target t -desc app:4 \
             -major "$major" -minor "$minor" -micro "$micro" \
