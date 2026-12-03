@@ -87,8 +87,7 @@ function themePicker(state, change) {
     return section;
   };
   cards.append(group(s.lightThemes, LIGHT_THEMES), group(s.darkThemes, DARK_THEMES));
-  const hint = make("p", "setting-hint", s.modeHint);
-  box.append(modeLabel, modes, hint, cards);
+  box.append(modeLabel, modes, cards);
   paint();
   return box;
 }
@@ -228,7 +227,7 @@ export function openSettings(dialog, current, onChange, groups = {}) {
   nothing.hidden = true;
   const filter = () => {
     const wanted = search.value.trim().toLowerCase();
-    nav.classList.toggle("is-searching", wanted !== "");
+    layout.classList.toggle("is-searching", wanted !== "");
     if (wanted) setView("page");
     if (!wanted) {
       for (const rows of tabs.map(([, r]) => r)) rows.forEach((row) => row.classList.remove("search-miss"));
@@ -274,8 +273,15 @@ export function openSettings(dialog, current, onChange, groups = {}) {
   // inside a group) sits just left of it, where the thumb is.
   const footer = make("div", "settings-footer");
   footer.append(back, close);
-  main.append(search, heading, nothing, ...panels.values());
-  layout.append(nav, main, footer);
+  main.append(heading, nothing, ...panels.values());
+  // The search box sits above the list of groups. It stays outside the tab list itself, which
+  // may only hold tabs.
+  const side = make("div", "settings-side");
+  side.append(search, nav);
+  layout.append(side, main, footer);
+  // Opening focuses the first thing that can take it. That must not be the search box, which
+  // would raise the keyboard on a phone.
+  buttons.get(lastTab).autofocus = true;
   dialog.append(layout);
   show(lastTab);
   if (!dialog.open) dialog.showModal();

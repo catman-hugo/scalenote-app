@@ -4,7 +4,7 @@
 // and animations are shown in the text; A or a tap opens one on its own to look closer.
 //
 // Drawing is done with citro2d, devkitPro's 2D library for the 3DS, with the system's own font.
-// The app only reads: nothing on the SD card is changed. Sync comes in 0.8.0.
+// The notes are only read here; sync (0.8.0) writes them. The app can update itself (0.8.1).
 
 #include <3ds.h>
 #include <citro2d.h>
@@ -24,6 +24,7 @@
 #include "sync.h"
 #include "text.h"
 #include "texts.h"
+#include "updater.h"
 #include "vault.h"
 #include "version.h"
 
@@ -63,7 +64,7 @@ static const float SIZES[] = {0.42f, 0.5f, 0.6f, 0.72f, 0.86f};
 #define SIZE_COUNT (int)(sizeof SIZES / sizeof SIZES[0])
 #define SIZE_NORMAL 1
 
-typedef enum { MODE_LIST, MODE_PAGE, MODE_VIEW, MODE_ABOUT, MODE_SYNC, MODE_SCAN } Mode;
+typedef enum { MODE_LIST, MODE_PAGE, MODE_VIEW, MODE_ABOUT, MODE_SYNC, MODE_SCAN, MODE_UPDATE } Mode;
 
 // What is known about a picture, drawing region or animation block of the open page.
 typedef struct {
@@ -109,6 +110,8 @@ typedef struct {
 } App;
 
 static App app;
+// curl and Mbed TLS run on the main thread while an update downloads (the usual 32 KB is too little).
+u32 __stacksize__ = 128 * 1024;
 
 // ---- text ----
 
@@ -205,6 +208,10 @@ static void draw_list_top(void) {
     char line[64];
     snprintf(line, sizeof line, S_VERSION, SCALENOTE_VERSION);
     draw_text(line, TOP_WIDTH / 2, 80.0f, 0.5f, COLOUR_SOFT, C2D_AlignCenter);
+    if (updater_state() == CHECK_NEWER) {
+        snprintf(line, sizeof line, S_UPDATE_NOTICE, updater_release()->version);
+        draw_text(line, TOP_WIDTH / 2, 100.0f, 0.45f, COLOUR_ACCENT, C2D_AlignCenter);
+    }
     // Where we are, and what is chosen.
     draw_wrapped(app.folder[0] ? app.folder : S_TOP_FOLDER, MARGIN * 2, 126.0f, 0.55f, COLOUR_TEXT, TOP_WIDTH - 4 * MARGIN);
     if (app.count) {
@@ -695,6 +702,7 @@ static void draw_about_top(void) {
 static void draw_about_bottom(void) {
     draw_wrapped(S_CONTROLS, MARGIN, MARGIN, 0.42f, COLOUR_TEXT, BOTTOM_WIDTH - 2 * MARGIN);
     draw_text(S_ABOUT_HINT, MARGIN, 218.0f, 0.42f, COLOUR_SOFT, 0);
+    draw_switch(S_ABOUT_UPDATE);
 }
 
 // ---- input ----
@@ -906,12 +914,12 @@ static const char* sync_problem(SyncResult result) {
 
 // One frame with a line of what is happening, drawn while the sync waits for the network (it
 // runs between frames, so the screens would otherwise stay still).
-static void show_busy(const char* line) {
+static void show_busy(const char* title, const char* line) {
     C2D_TextBufClear(app.text_buffer);
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
     C2D_TargetClear(app.top, COLOUR_BG);
     C2D_SceneBegin(app.top);
-    draw_text(S_SYNC_TITLE, TOP_WIDTH / 2, 40.0f, 0.8f, COLOUR_ACCENT, C2D_AlignCenter);
+    draw_text(title, TOP_WIDTH / 2, 40.0f, 0.8f, COLOUR_ACCENT, C2D_AlignCenter);
     draw_wrapped(line, MARGIN * 2, 100.0f, 0.55f, COLOUR_TEXT, TOP_WIDTH - 4 * MARGIN);
     C2D_TargetClear(app.bottom, COLOUR_BG);
     C2D_SceneBegin(app.bottom);
@@ -925,13 +933,13 @@ static void show_progress(void* user, const SyncProgress* progress, const char* 
     if (progress->done % 8 != 0 && progress->done != progress->total) return;
     char line[64];
     snprintf(line, sizeof line, S_SYNCING, progress->done, progress->total);
-    show_busy(line);
+    show_busy(S_SYNC_TITLE, line);
 }
 
 static void sync_now(void) {
     char line[120];
     snprintf(line, sizeof line, S_SYNC_CONNECTING, app.pairing.name[0] ? app.pairing.name : app.pairing.address);
-    show_busy(line);
+    show_busy(S_SYNC_TITLE, line);
     SyncProgress progress;
     SyncResult result = network_start() ? sync_run(&app.pairing, VAULT_ROOT, show_progress, NULL, &progress) : SYNC_NO_CONNECTION;
     if (result != SYNC_OK) {
@@ -1049,7 +1057,7 @@ static Mode scan_input(const Input* in) {
     qrscan_from_rgb565(camera.scanner, camera.frame);
     if (!qrscan_find(camera.scanner, text, sizeof text, &length)) return MODE_SCAN;
     camera_stop();
-    show_busy(S_PAIRING);
+    show_busy(S_SYNC_TITLE, S_PAIRING);
     Pairing found;
     SyncResult result = network_start() ? sync_pair(text, length, &found) : SYNC_NO_CONNECTION;
     crypto_wipe(text, sizeof text);  // the code held the one-time secret
@@ -1084,9 +1092,108 @@ static Mode sync_input(const Input* in) {
     return MODE_SYNC;
 }
 
+// ---- update (0.8.1) ----
+
+static const char* update_message;  // what happened, after pressing Update
+static bool update_done;
+static int update_line;             // the first line of "what changed" shown
+
+static Mode update_open(void) {
+    update_message = NULL;
+    update_line = 0;
+    if (update_done) return MODE_UPDATE;
+    if (network_start()) updater_check();
+    else update_message = S_UPDATE_NO_CONNECTION;
+    return MODE_UPDATE;
+}
+
+static void draw_update_top(void) {
+    draw_text(S_UPDATE_TITLE, TOP_WIDTH / 2, 12.0f, 0.7f, COLOUR_ACCENT, C2D_AlignCenter);
+    char line[80];
+    snprintf(line, sizeof line, S_UPDATE_YOURS, SCALENOTE_VERSION);
+    draw_text(line, MARGIN * 2, 42.0f, 0.5f, COLOUR_TEXT, 0);
+    CheckState state = updater_state();
+    if (state == CHECK_NEWER) {
+        snprintf(line, sizeof line, S_UPDATE_NEWEST, updater_release()->version);
+        draw_text(line, MARGIN * 2, 58.0f, 0.5f, COLOUR_TEXT, 0);
+    }
+    const char* message = update_message;
+    if (!message && state == CHECK_RUNNING) message = S_UPDATE_CHECKING;
+    if (!message && state == CHECK_CURRENT) message = S_UPDATE_CURRENT;
+    if (!message && state == CHECK_FAILED) message = S_UPDATE_NO_CONNECTION;
+    if (message) {
+        draw_wrapped(message, MARGIN * 2, 90.0f, 0.55f, COLOUR_TEXT, TOP_WIDTH - 4 * MARGIN);
+        return;
+    }
+    if (state != CHECK_NEWER) return;
+    // What changed, from the chosen line on; up and down move through it.
+    const char* notes = updater_release()->notes;
+    for (int i = 0; i < update_line; i++) {
+        const char* next = strchr(notes, '\n');
+        if (!next) break;
+        notes = next + 1;
+    }
+    draw_wrapped(notes, MARGIN * 2, 84.0f, 0.45f, COLOUR_SOFT, TOP_WIDTH - 4 * MARGIN);
+}
+
+static void draw_update_bottom(void) {
+    const char* keys = update_done ? S_UPDATE_KEYS_DONE : updater_state() == CHECK_NEWER && updater_possible() ? S_UPDATE_KEYS_NEWER : S_UPDATE_KEYS;
+    draw_wrapped(keys, MARGIN, MARGIN, 0.5f, COLOUR_TEXT, BOTTOM_WIDTH - 2 * MARGIN);
+    if (updater_state() == CHECK_NEWER && !updater_possible()) {
+        draw_wrapped(S_UPDATE_NOT_FROM_HERE, MARGIN, 110.0f, 0.5f, COLOUR_SOFT, BOTTOM_WIDTH - 2 * MARGIN);
+    }
+    draw_text(updater_auto() ? S_UPDATE_AUTO_ON : S_UPDATE_AUTO_OFF, MARGIN, 218.0f, 0.42f, COLOUR_SOFT, 0);
+}
+
+// Redraws the progress every 32 KB or so, and lets B stop the download.
+static bool update_progress(void* user, size_t done) {
+    size_t* shown = user;
+    hidScanInput();
+    if (hidKeysDown() & KEY_B) return true;
+    if (done / (32 * 1024) != *shown) {
+        *shown = done / (32 * 1024);
+        char line[64];
+        snprintf(line, sizeof line, S_UPDATE_DOWNLOADING, (unsigned)(done / 1024));
+        show_busy(S_UPDATE_TITLE, line);
+    }
+    return false;
+}
+
+static void update_now(void) {
+    // Neither the HOME menu nor sleep may cut an installation in half.
+    aptSetHomeAllowed(false);
+    aptSetSleepAllowed(false);
+    size_t shown = (size_t)-1;
+    show_busy(S_UPDATE_TITLE, S_UPDATE_CHECKING);
+    InstallResult result = updater_install(update_progress, &shown);
+    aptSetHomeAllowed(true);
+    aptSetSleepAllowed(true);
+    update_done = result == INSTALL_OK;
+    update_message = result == INSTALL_OK          ? S_UPDATE_DONE
+                     : result == INSTALL_SIGNATURE ? S_UPDATE_BAD_SIGNATURE
+                     : result == INSTALL_WRITE     ? S_UPDATE_NOT_WRITTEN
+                                                   : S_UPDATE_STOPPED;
+}
+
+static Mode update_input(const Input* in) {
+    if (in->pressed & KEY_B) return MODE_ABOUT;
+    if (in->pressed & KEY_X) updater_set_auto(!updater_auto());
+    if (in->pressed & KEY_DDOWN) {
+        const char* notes = updater_release()->notes;
+        int lines = 0;
+        if (updater_state() == CHECK_NEWER) {
+            for (const char* p = notes; *p; p++) lines += *p == '\n';
+        }
+        if (update_line + 1 < lines) update_line++;
+    }
+    if ((in->pressed & KEY_DUP) && update_line > 0) update_line--;
+    if ((in->pressed & KEY_A) && !update_done && updater_state() == CHECK_NEWER && updater_possible()) update_now();
+    return MODE_UPDATE;
+}
+
 // ---- start ----
 
-int main(void) {
+int main(int argc, char** argv) {
     gfxInitDefault();
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
     C2D_Init(MAX_OBJECTS);
@@ -1105,6 +1212,13 @@ int main(void) {
     app.looks = looks_load(VAULT_ROOT);
     if (app.entries) list_load("");
     Mode mode = MODE_LIST;
+    updater_start(argc > 0 ? argv[0] : NULL);
+    // Check for a newer version, only when Wi-Fi is already connected. Installing is always asked.
+    if (updater_auto() && R_SUCCEEDED(acInit())) {
+        u32 wifi = 0;
+        if (R_SUCCEEDED(ACU_GetWifiStatus(&wifi)) && wifi != 0 && network_start()) updater_check();
+        acExit();
+    }
 
     while (aptMainLoop() && app.entries) {
         Input in;
@@ -1118,7 +1232,9 @@ int main(void) {
             case MODE_VIEW: mode = view_input(&in); break;
             case MODE_ABOUT:
                 if (in.pressed & (KEY_B | KEY_SELECT)) mode = back_from_about;
+                else if ((in.pressed & KEY_A) || ((in.pressed & KEY_TOUCH) && on_switch(in.touch))) mode = update_open();
                 break;
+            case MODE_UPDATE: mode = update_input(&in); break;
             case MODE_SYNC: mode = sync_input(&in); break;
             case MODE_SCAN: mode = scan_input(&in); break;
         }
@@ -1135,6 +1251,7 @@ int main(void) {
             case MODE_ABOUT: draw_about_top(); break;
             case MODE_SYNC: draw_sync_top(); break;
             case MODE_SCAN: draw_scan_top(); break;
+            case MODE_UPDATE: draw_update_top(); break;
         }
         C2D_TargetClear(bottom, COLOUR_BG);
         C2D_SceneBegin(bottom);
@@ -1148,11 +1265,13 @@ int main(void) {
             case MODE_ABOUT: draw_about_bottom(); break;
             case MODE_SYNC: draw_sync_bottom(); break;
             case MODE_SCAN: draw_scan_bottom(); break;
+            case MODE_UPDATE: draw_update_bottom(); break;
         }
         C3D_FrameEnd(0);
     }
 
     camera_stop();
+    updater_stop();
     network_stop();
     psExit();
     page_close();

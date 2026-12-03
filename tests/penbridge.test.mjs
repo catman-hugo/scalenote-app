@@ -1,0 +1,62 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { nativePen, tipOnly } from "../web/penbridge.js";
+
+// The event a Linux web view gives for any pointer: always a "mouse".
+const mouse = (buttons) => ({ pointerType: "mouse", buttons });
+const as = (kind, run) => {
+  globalThis.scalenoteNativePen = kind;
+  try {
+    return run();
+  } finally {
+    delete globalThis.scalenoteNativePen;
+  }
+};
+
+test("a mouse stays a mouse, and so does anything without the Linux report", () => {
+  assert.equal(nativePen(mouse(1)), null);
+  assert.equal(as("mouse", () => nativePen(mouse(1))), null);
+  assert.equal(as("eraser", () => nativePen({ pointerType: "touch", buttons: 1 })), null);
+  assert.equal(as("<script>", () => nativePen(mouse(1))), null);
+});
+
+test("a Linux pen gets the button numbers of a real pen", () => {
+  as("pen", () => {
+    assert.equal(nativePen(mouse(1)).buttons, 1);
+    assert.equal(nativePen(mouse(5)).buttons, 3); // side button as a middle press
+    assert.equal(nativePen(mouse(3)).buttons, 3); // side button as a right press
+    assert.equal(nativePen(mouse(4)).tip, false);
+  });
+  as("eraser", () => {
+    assert.equal(nativePen(mouse(1)).buttons, 33);
+    assert.equal(nativePen(mouse(0)).buttons, 0);
+  });
+});
+
+test("only the tip of a Linux pen starts and ends a line", () => {
+  const calls = [];
+  const note = (name) => () => calls.push(name);
+  const pen = tipOnly({ down: note("down"), move: note("move"), up: note("up"), cancel: note("cancel") });
+  as("pen", () => {
+    pen.down(mouse(4)); // side button pressed in the air
+    assert.deepEqual(calls, []);
+    pen.move(mouse(5)); // the tip touches while it is held
+    pen.up(mouse(1)); // the side button is let go, the tip stays
+    pen.move(mouse(1));
+    pen.move(mouse(0)); // the tip lifts
+    pen.up(mouse(0));
+    pen.down(mouse(1));
+    pen.cancel(mouse(0));
+  });
+  assert.deepEqual(calls, ["down", "move", "up", "down", "cancel"]);
+});
+
+test("without a Linux pen every event goes straight through", () => {
+  const calls = [];
+  const note = (name) => () => calls.push(name);
+  const pen = tipOnly({ down: note("down"), move: note("move"), up: note("up") });
+  pen.down(mouse(4));
+  pen.move(mouse(4));
+  pen.up(mouse(0));
+  assert.deepEqual(calls, ["down", "move", "up"]);
+});

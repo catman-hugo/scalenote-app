@@ -1414,7 +1414,6 @@ await test("Check now shows Download and the release page inside Settings, where
   await page.click('#settings button:has-text("Check now")');
   await page.waitForSelector('#settings .setting-actions button:has-text("Download")');
   assert.match(await page.textContent("#settings"), /Version 9\.9\.9 is available/);
-  assert.match(await page.textContent("#settings"), /Your browser downloads the file/);
   await page.click('#settings .setting-actions button:has-text("Download")');
   await page.click('#settings .setting-actions button:has-text("Open the release page")');
   assert.deepEqual(await page.evaluate(() => window.__mock.opened), [`${FILES9}/ScaleNote_9.9.9_arm64-debug.apk`, RELEASE_URL]);
@@ -5136,6 +5135,29 @@ await test("a pen's barrel button erases while it is held", async (page) => {
     fire("pointermove", 160, 3);
     fire("pointerup", 160, 0);
   });
+  await waitSaved(page);
+  assert.equal((await savedDrawing(page)).strokes.length, 0);
+}, ctxOpts);
+
+await test("a Linux pen, which the web view calls a mouse, erases with its side button and with its eraser", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await drawLine(page, [60, 80], [260, 80]);
+  await drawLine(page, [60, 160], [260, 160]);
+  await waitSaved(page);
+  assert.equal((await savedDrawing(page)).strokes.length, 2);
+  // What the Linux web view sends, with what the Rust side says the device is.
+  const stroke = (kind, y, steps) => page.evaluate(([device, at, list]) => {
+    window.scalenoteNativePen = device;
+    const surface = document.querySelector(".canvas-surface");
+    const box = surface.getBoundingClientRect();
+    for (const [type, x, button, buttons] of list) surface.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: "mouse", isPrimary: true, clientX: box.x + x, clientY: box.y + at, button, buttons, bubbles: true, cancelable: true }));
+  }, [kind, y, steps]);
+  // The side button goes down in the air (a middle press), then the tip touches.
+  await stroke("pen", 80, [["pointerdown", 140, 1, 4], ["pointermove", 150, -1, 5], ["pointermove", 160, -1, 5], ["pointermove", 160, -1, 4], ["pointerup", 160, 1, 0]]);
+  await waitSaved(page);
+  assert.equal((await savedDrawing(page)).strokes.length, 1);
+  await stroke("eraser", 160, [["pointerdown", 150, 0, 1], ["pointermove", 160, -1, 1], ["pointerup", 160, 0, 0]]);
   await waitSaved(page);
   assert.equal((await savedDrawing(page)).strokes.length, 0);
 }, ctxOpts);
@@ -11358,6 +11380,27 @@ await test("Settings search finds a setting by its words across the tabs and say
   // Odd input never raises an error.
   for (const text of ["<b>", "\\", "  ", "%", "x".repeat(200)]) await page.fill("#settingsSearch", text);
 }, { settings: existingUser({ updates: false }) });
+
+await test("Settings has its search box above the list of groups, and no explanations under the plain choices", async (page) => {
+  await page.waitForSelector("#newNote");
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  const box = await page.locator("#settingsSearch").boundingBox();
+  const first = await page.locator("#settingsTab-look").boundingBox();
+  assert.ok(box.y + box.height <= first.y, "the box is above the groups");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "settingsTab-look");
+  assert.equal(await page.locator("#settingsPanel-look > p.setting-hint").textContent(), "Ctrl + makes it bigger, Ctrl − makes it smaller, Ctrl 0 goes back to 100%.");
+  assert.equal(await page.locator("#settings .theme-picker .setting-hint").count(), 0);
+  assert.equal(await page.locator("#settingsPanel-updates > p.setting-hint:not(:empty)").count(), 0);
+  if (shots) await page.screenshot({ path: `${shots}/v081-settings-look.png` });
+  for (const tab of ["drawing", "updates"]) {
+    await page.click(`#settingsTab-${tab}`);
+    if (shots) await page.screenshot({ path: `${shots}/v081-settings-${tab}.png` });
+  }
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.click("#settingsTab-look");
+  if (shots) await page.screenshot({ path: `${shots}/v081-settings-look-dark.png` });
+}, { viewport: { width: 1300, height: 800 }, settings: existingUser({ updates: false }) });
 
 await test("This device: Reset to defaults needs a second press, restores the look and keeps the folder and paired devices", async (page) => {
   await page.waitForSelector("#newNote");

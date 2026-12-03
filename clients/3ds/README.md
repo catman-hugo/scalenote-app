@@ -8,6 +8,10 @@ GitHub builds it with the rest of the app (the "3DS" job in `.github/workflows/b
 
 Every sentence the app shows is in `include/texts.h`. Code from other projects (jsmn for JSON, stb_image for pictures) is in `vendor/`, with its licences and versions.
 
+## Updating
+
+On the About screen, press A (or tap Update). The app asks GitHub for the newest release, shows what changed, and installs it when you press A again: a `.cia` installs over itself, a `.3dsx` replaces its own file. Only files signed with the release key are installed (`source/update.c`). It also checks at start when Wi-Fi is connected; X on the Update screen turns that off.
+
 ## The notes on the SD card
 
 The 3DS reads a notes folder at `sdmc:/3ds/ScaleNote/vault/`. It has the same folders and files as the notes folder on the laptop, or the part of it kept on the 3DS. Sync fills this folder (0.8.0): press SELECT on the folder list, X to pair with the computer's QR code, then A to sync. The pages it gets are chosen on the computer, in Settings, Sync. Notes can also be copied there by hand; sync never removes those. The 3DS keeps its key and the computer's address in `sdmc:/3ds/ScaleNote/sync/`, outside the notes.
@@ -22,7 +26,7 @@ What the 3DS reads, all as the laptop writes it:
 - **Pictures.** PNG, JPEG and BMP, including the pages of a PDF added as pictures. A PDF on its own is not shown; the page says so. A picture path is looked up from the page's folder, from the top of the notes folder, and in `attachments/`. It may not lead outside the notes folder.
 - **Drawings.** The page's `Name.canvas.json`, formats 1 to 7: pen and highlighter lines, shapes and sticky notes. Drawing regions (`scalenote-canvas`) and animations (`scalenote-animation`) are shown in the text. Writing over the text is not shown yet.
 
-The 3DS never changes these files.
+Reading never changes these files.
 
 Limits, because a file can come from anywhere:
 

@@ -11,6 +11,7 @@
 // - A pen's eraser end erases for as long as it is held. The barrel button does what the
 //   "Pen button" setting says: erase (the default), select with a loop, or nothing.
 // - Everything is stored in canvas units, so zooming only changes how it is drawn.
+import { nativePen, tipOnly } from "./penbridge.js";
 import { toggledTool } from "./penkeys.js";
 import { holdTouches } from "./touchhold.js";
 import {
@@ -1447,15 +1448,17 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
   function wantsToDraw(event) {
     if (state.readOnly || state.tool === "hand") return false;
     if (event.pointerType === "touch") return state.fingerDraws;
-    if (event.pointerType === "mouse") return event.button === 0 && !state.spaceDown;
+    if (event.pointerType === "mouse" && !nativePen(event)) return event.button === 0 && !state.spaceDown;
     return true; // a pen
   }
 
   function toolFor(event) {
-    if (event.pointerType === "pen") {
+    const linuxPen = nativePen(event);
+    if (linuxPen || event.pointerType === "pen") {
+      const buttons = linuxPen ? linuxPen.buttons : event.buttons;
       // The eraser end (32) always erases. The barrel button (2) does what the setting says.
-      if (event.buttons & 32) return "eraser";
-      if (event.buttons & 2) {
+      if (buttons & 32) return "eraser";
+      if (buttons & 2) {
         const choice = penButton();
         if (choice === "erase") return "eraser";
         if (choice === "select") return "select";
@@ -1635,10 +1638,11 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     scheduleDraw();
   }
 
-  surface.addEventListener("pointerdown", onDown);
+  const pen = tipOnly({ down: onDown, move: onMove, up: onUp });
+  surface.addEventListener("pointerdown", pen.down);
   // Every finger on the sheet is the sheet's (pan, zoom, or draw with Finger draws on).
   holdTouches(surface);
-  surface.addEventListener("pointermove", onMove);
+  surface.addEventListener("pointermove", pen.move);
   // Over the grip of a frame or an animation the pointer is a hand, whatever the tool: the grip
   // picks the box up, it does not draw. While the box is carried the hand is closed.
   surface.addEventListener("pointermove", (event) => {
@@ -1647,8 +1651,8 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     const over = !g && gripAt(localPoint(event));
     surface.style.cursor = carrying ? "grabbing" : over ? "grab" : "";
   });
-  surface.addEventListener("pointerup", onUp);
-  surface.addEventListener("pointercancel", onUp);
+  surface.addEventListener("pointerup", pen.up);
+  surface.addEventListener("pointercancel", pen.cancel);
   // Nothing in the sheet may show the system menu: a pen's long press would open it mid-stroke.
   surface.addEventListener("contextmenu", (event) => event.preventDefault());
   surface.addEventListener(
