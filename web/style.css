@@ -416,6 +416,21 @@ body.tree-dragging .tree-button { cursor: grabbing; }
 
 /* ---------- top bar and messages ---------- */
 
+/* The font would draw "->" as an arrow by itself. What is on screen is what was typed; smart typing
+   (smarttyping.js) is what puts a real arrow in. */
+body, input, textarea { font-variant-ligatures: no-contextual; }
+
+/* The tabs above a page (tabs.js). They shrink to fit, then the row scrolls. */
+.tabbar { display: flex; overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--line); padding: var(--space-1) var(--space-2) 0; gap: var(--space-1); }
+.tabbar[hidden] { display: none; }
+.tab { display: flex; align-items: center; flex: 0 1 12rem; min-width: 7rem; border: 1px solid transparent; border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; color: var(--text-soft); }
+.tab:hover { background: var(--bg-hover); }
+.tab.current { border-color: var(--line); color: var(--text); }
+.tab .tab-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; background: none; border: 0; color: inherit; font-size: var(--text-s); padding: var(--space-1) var(--space-2); }
+.tab .tab-close { flex: none; align-self: center; display: inline-flex; align-items: center; justify-content: center; min-height: 0; background: none; border: 0; color: inherit; padding: var(--space-1); }
+.tab .tab-close svg { width: 12px; height: 12px; }
+@media (max-width: 700px) { .tabbar { display: none; } }
+
 .topbar {
   display: flex;
   align-items: center;
@@ -897,6 +912,7 @@ body.block-dragging .float-bar { visibility: hidden; }
 .canvas-line[data-size="2"] { height: 4px; }
 .canvas-line[data-size="3"] { height: 6px; }
 .canvas-line[data-size="4"] { height: 8px; }
+.canvas-line[data-size="5"] { height: 12px; }
 /* The eraser's size (0.7.8): a ring as big as the eraser, smaller than life in the button. */
 .canvas-eraser-size { display: block; flex: none; border: 1.5px solid var(--text); border-radius: 50%; }
 .canvas-eraser-size[data-size="0"] { width: 6px; height: 6px; }
@@ -1968,7 +1984,7 @@ body.is-locked .toast { display: none; }
   body.print-sheet #printSheet { display: block; padding: 0; }
   #printSheet .shortcut-table td, #printSheet kbd { border-color: #999; background: none; color: #000; }
   :root, body { background: #fff; color: #000; height: auto; overflow: visible; }
-  .sidebar, .banner, .toast, .job-card, dialog, .backlinks, .topbar > :not(#title), #empty, .source, .canvas-host, .ink-layer, .ink-bar, .ink-menus, .find-bar { display: none !important; }
+  .sidebar, .tabbar, .banner, .toast, .job-card, dialog, .backlinks, .topbar > :not(#title), #empty, .source, .canvas-host, .ink-layer, .ink-bar, .ink-menus, .find-bar { display: none !important; }
   .app, .main, .panes, .editor { display: block; height: auto; overflow: visible; background: #fff; }
   .title { border: 0; padding-left: 0; }
   .note-body { max-width: none; padding: 0; }
@@ -2155,7 +2171,11 @@ body.is-locked .toast { display: none; }
 /* Pairing in the Sync tab. */
 .dialog ul.pair-list, .pair-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; font-size: var(--text-s); }
 .pair-list li { padding: var(--space-1) 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-.pair-remove, .pair-use { flex: none; white-space: nowrap; }
+.pair-remove { flex: none; white-space: nowrap; }
+.pair-address { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); overflow-wrap: anywhere; }
+.pair-address[hidden] { display: none; }
+.setting-hint.pair-address { margin: var(--space-2) 0; }
+.pair-address > span { flex: 1 1 14rem; min-width: 0; }
 .pair-move { margin-top: var(--space-1); }
 .pair-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .pair-code-box { margin: var(--space-3) 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -2197,6 +2217,8 @@ body.is-locked .toast { display: none; }
 .pair-actions > button[hidden] { display: none; }
 .pair-join-box { margin: var(--space-2) 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); }
 .pair-join-box[hidden] { display: none; }
+/* A row's own layout would otherwise win over `hidden`. */
+.settings-body .pair-field[hidden], .pair-actions > button[hidden] { display: none; }
 .sync-peer-buttons, .sync-panel-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0; }
 .sync-panel { margin: var(--space-2) 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); }
 .sync-panel-title { margin: 0 0 var(--space-2); font-size: var(--text-m); }

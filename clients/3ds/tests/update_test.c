@@ -22,7 +22,7 @@ static bool pick(const char* json, const char* current, const char* kind, Releas
     return update_pick(json, strlen(json), current, kind, out);
 }
 
-#define ASSETS(v) "\"assets\":[{\"name\":\"ScaleNote_" v "_3ds.cia\"},{\"name\":\"ScaleNote_" v "_3ds.cia.minisig\"}]"
+#define ASSETS(v) "\"assets\":[{\"name\":\"ScaleNote_" v "_3ds.cia\"},{\"name\":\"latest.json\"}]"
 
 static void releases(void) {
     Release r;
@@ -35,7 +35,7 @@ static void releases(void) {
     CHECK(strcmp(r.version, "0.8.10") == 0);  // by number, not by order or letters; no draft
     CHECK(strcmp(r.notes, "New\n- Ten.\n") == 0);
     CHECK(pick(list, "0.8.10", "cia", &r) && r.version[0] == '\0');
-    CHECK(pick(list, "0.8.1", "3dsx", &r) && r.version[0] == '\0');  // no signed .3dsx there
+    CHECK(pick(list, "0.8.1", "3dsx", &r) && r.version[0] == '\0');  // no .3dsx there
     CHECK(pick(list, "dev", "cia", &r) && r.version[0] == '\0');
     const char* one = "[{\"tag_name\":\"v0.8.2\",\"body\":\"# Long\\n<!-- In the app: short.\\r\\n- **Faster** sync.\\r\\n- Android: not here.\\r\\n- Linux and Windows: nor here.\\r\\n-->\"," ASSETS("0.8.2") "}]";
     CHECK(pick(one, "0.8.1", "cia", &r) && strcmp(r.notes, "- Faster sync.\n") == 0);
@@ -70,6 +70,18 @@ static void signatures(void) {
         update_verify(bytes, size, signature, signature_size, key, name);  // no read out of bounds
         signature[i] = was;
     }
+    // The signature as latest.json holds it checks the same file.
+    char manifest[4096], copied[UPDATE_SIGNATURE_LIMIT];
+    int n = snprintf(manifest, sizeof manifest, "{\"version\":\"0.8.1\",\"platforms\":{\"3ds-cia\":{\"signature\":\"%.*s\",\"url\":\"https://example.local/x.cia\"}}}",
+                     (int)strcspn(signature, "\r\n"), signature);
+    CHECK(update_signature(manifest, (size_t)n, "cia", copied, sizeof copied));
+    CHECK(update_verify(bytes, size, copied, strlen(copied), key, name));
+    CHECK(!update_signature(manifest, (size_t)n, "3dsx", copied, sizeof copied));  // none for this kind
+    CHECK(!update_signature(manifest, (size_t)n - 10, "cia", copied, sizeof copied));
+    const char* wrong = "{\"platforms\":{\"3ds-cia\":{\"signature\":5}}}";
+    CHECK(!update_signature(wrong, strlen(wrong), "cia", copied, sizeof copied));
+    CHECK(!update_signature("[]", 2, "cia", copied, sizeof copied));
+    CHECK(!update_signature("", 0, "cia", copied, sizeof copied));
     // The key built into the app is the computer app's own.
     char* config = read_file(CONFIG, &config_size);
     char* at = strstr(config, "\"pubkey\": \"");

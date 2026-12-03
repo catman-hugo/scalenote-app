@@ -66,6 +66,8 @@ import { startSyncLine } from "./syncline.js";
 import { openConflictReview } from "./conflictreview.js";
 import { inkAction, pageAction, sameEntries } from "./syncrules.js";
 import { watchVault } from "./vaultwatch.js";
+import { cleanTabs, closeTab, dropTabs, newTab, noTabs, remapTabs, showTab, tabAlong } from "./tabrules.js";
+import { drawTabs } from "./tabs.js";
 import { strings } from "./strings.js";
 
 const SAVE_DELAY_MS = 600;
@@ -91,7 +93,10 @@ const app = {
   // The pages seen in this run, for Back and Forward; `navigating` is true while one of them is being opened.
   nav: createNavHistory(),
   navigating: false,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false },
+  // The pages with a tab in this folder (tabrules.js), and the page that was last put on show.
+  tabs: noTabs(),
+  tabShown: null,
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false },
   entries: [],
   // What this device keeps offline: { choices, notHere } (offlinerules.js). Empty where the
   // backend has no such list (the browser) or before the first answer.
@@ -227,6 +232,10 @@ async function loadSettings() {
       penKeyUp: cleanPenKey(parsed.penKeyUp),
       // The view a page opens in: its text, its drawing, or both side by side.
       openIn: OPEN_IN.includes(parsed.openIn) ? parsed.openIn : "text",
+      // Arrows as they are typed (smarttyping.js). On unless turned off.
+      smartTyping: parsed.smartTyping !== false,
+      // The tabs of each folder.
+      tabs: Object.fromEntries(Object.entries(parsed.tabs && typeof parsed.tabs === "object" ? parsed.tabs : {}).slice(0, 20).map(([vault, tabs]) => [vault, cleanTabs(tabs)])),
       // Shapes snap to a grid unless turned off.
       snapShapes: parsed.snapShapes !== false,
       // Ink on a picture keeps the colours of a light page in a dark theme. Off unless turned on.
@@ -520,6 +529,23 @@ function canvasSettingsRows() {
   return [openRow, row, ...keyRows, textElement("p", s.penKeyHint, "setting-hint"), snapRow, textElement("p", s.snapShapesHint, "setting-hint"), pictureInkRow, textElement("p", s.pictureInkHint, "setting-hint"), edgeRow];
 }
 
+
+// How typing works, shown with the look settings.
+function writingRows() {
+  const s = strings.settings;
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.id = "smartTyping";
+  box.checked = app.settings.smartTyping;
+  box.addEventListener("change", () => {
+    app.settings.smartTyping = box.checked;
+    saveSettings();
+  });
+  const row = document.createElement("label");
+  row.className = "setting-row";
+  row.append(textElement("span", s.smartTyping, "setting-label"), box);
+  return [row];
+}
 
 function updateSettingsRows() {
   const s = strings.settings;
@@ -1541,6 +1567,9 @@ async function openVaultFrom(choice) {
   app.folds = new Map();
   app.places = new Map();
   app.nav = createNavHistory();
+  // The folder's tabs come back, unless the app is set to start without the last page.
+  app.tabs = app.settings.reopenLast ? cleanTabs(app.settings.tabs[opened.path]) : noTabs();
+  app.tabShown = null;
   await showNoNote();
   await refreshTree();
   // A new folder starts a new baseline for noticing outside changes.
@@ -1622,6 +1651,9 @@ async function refreshTree() {
     const tree = await backend.tree();
     app.entries = tree.entries;
     if (tree.truncated) showBanner(strings.sidebar.truncated);
+    // A tab goes with its page (deleted, or moved by another device). A cut-off list says
+    // nothing about what is gone.
+    else pruneTabs();
   } catch (error) {
     logProblem("list failed", error);
     showBanner(errorText(error));
@@ -2231,6 +2263,7 @@ function drawTree() {
     },
     {
       openNote: (path) => openNote(path),
+      openInNewTab: (path) => (roomForTabs() ? openInNewTab(path) : openNote(path)),
       openMissing: (path, button) => openMissing(path, button),
       toggleFolder(path) {
         app.selectedFolder = path;
@@ -2274,7 +2307,10 @@ function openEntryMenu(node, x, y, button) {
     openContextMenu(x, y, items, { returnFocus: button });
     return;
   }
-  const items = [{ label: c.rename, run: () => renameEntryInline(node, button) }];
+  const items = [];
+  const page = node.kind !== "folder" && /\.md$/i.test(node.path);
+  if (page && roomForTabs()) items.push({ label: c.newTab, run: () => openInNewTab(node.path) });
+  items.push({ label: c.rename, run: () => renameEntryInline(node, button) });
   if (node.kind !== "folder" && /\.md$/i.test(node.path)) items.push(...pageItems(node.path));
   items.push({ label: c.icon, run: () => openFolderIconMenu(node, x, y, button) });
   const targets = moveTargets(node.path);
@@ -2382,6 +2418,8 @@ function remapPaths(oldPath, newPath) {
   app.folds = new Map([...app.folds].map(([path, flags]) => [fix(path), flags]));
   app.places = new Map([...app.places].map(([path, place]) => [fix(path), place]));
   if (app.pageInEditor) app.pageInEditor = fix(app.pageInEditor);
+  if (app.tabShown) app.tabShown = fix(app.tabShown);
+  setTabs(remapTabs(app.tabs, fix));
   // What the moved pages remember goes along (pageprefs.js).
   app.settings.pageViews = movePages(app.settings.pageViews, oldPath, newPath);
   saveSettings();
@@ -2477,10 +2515,12 @@ async function trashEntry(node, button) {
       app.current = null;
     }
     app.recent = app.recent.filter((p) => !isInside(p, node.path));
+    setTabs(dropTabs(app.tabs, (p) => isInside(p, node.path)));
     app.expanded = new Set([...app.expanded].filter((p) => !isInside(p, node.path)));
     if (isInside(app.selectedFolder, node.path)) app.selectedFolder = parentOf(node.path);
     showToast(fill(strings.trash.movedToTrash, { name: node.name.replace(/\.md$/i, "") }));
-    if (closing) await showNoNote();
+    // With other tabs open, the next one takes the deleted page's place.
+    if (closing) await (app.tabs.list.length ? openNote(app.tabs.list[app.tabs.active]) : showNoNote());
   } catch (error) {
     logProblem("trash failed", error);
     showBanner(errorText(error));
@@ -2633,6 +2673,67 @@ async function goThroughHistory(event) {
   }
 }
 
+// ---------- tabs ----------
+
+let tabsTimer = null;
+
+function setTabs(tabs) {
+  app.tabs = tabs;
+  paintTabs();
+  const vault = app.settings.vaultPath;
+  if (!vault || JSON.stringify(app.settings.tabs[vault]) === JSON.stringify(tabs)) return;
+  app.settings.tabs[vault] = tabs;
+  clearTimeout(tabsTimer);
+  tabsTimer = setTimeout(saveSettings, 1500);
+}
+
+function paintTabs() {
+  drawTabs(el("tabbar"), {
+    list: app.tabs.list,
+    current: app.current?.path ?? null,
+    title: noteTitle,
+    open: openNote,
+    close: closeTabOf,
+  });
+}
+
+function pruneTabs() {
+  const there = new Set(notePaths());
+  setTabs(dropTabs(app.tabs, (path) => path !== app.current?.path && !there.has(path)));
+}
+
+// A narrow screen has no room for a row of tabs, so none is offered there (style.css hides it).
+const roomForTabs = () => !window.matchMedia("(max-width: 700px)").matches;
+
+async function openInNewTab(path) {
+  // The page on show gets its tab first, if it somehow has none.
+  setTabs(newTab(app.tabs, path));
+  await openNote(path);
+}
+
+async function closeTabOf(path) {
+  const open = app.current?.path === path;
+  setTabs(closeTab(app.tabs, path));
+  if (!open) return;
+  app.tabShown = null;
+  const next = app.tabs.list[app.tabs.active];
+  await (next ? openNote(next) : showNoNote());
+}
+
+// Ctrl+W closes the open tab; Ctrl+Tab and Ctrl+Shift+Tab move along them. A browser keeps
+// these keys for its own tabs, so they only do something in the app.
+function tabShortcut(event) {
+  if (!event.ctrlKey || event.altKey || event.metaKey || app.tabs.list.length < 2) return;
+  if (document.querySelector("dialog[open]") || !roomForTabs()) return;
+  const closing = !event.shiftKey && event.key.toLowerCase() === "w";
+  if (!closing && event.key !== "Tab") return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.repeat || !app.current) return;
+  if (closing) closeTabOf(app.current.path);
+  else openNote(tabAlong(app.tabs, event.shiftKey ? -1 : 1));
+}
+
 // ---------- the open note ----------
 
 async function showNoNote() {
@@ -2741,6 +2842,7 @@ async function closeCurrentNote() {
   if (app.autosave) app.autosave.cancel();
   app.current = null;
   app.lastSavedText = null;
+  paintTabs();
 }
 
 // Tells the sync which page is open, so a shared page is synced every few seconds while it is
@@ -2762,6 +2864,7 @@ async function openNote(path) {
   } catch (error) {
     logProblem("open note failed", error);
     showBanner(errorText(error));
+    setTabs(closeTab(app.tabs, path));
     await showNoNote();
   }
   closeSidebarOnPhone();
@@ -2801,6 +2904,8 @@ function showNote(path, note) {
     serialize: (json) => app.editor.markdown.serialize(json),
   });
   app.current = { path, version: note.version, parts };
+  setTabs(showTab(app.tabs, path, app.tabShown));
+  app.tabShown = path;
   tellOpenPage(path);
   recordVisit(path);
   rememberLastPage(path);
@@ -3455,6 +3560,7 @@ function fillStaticText() {
         saveSettings();
       },
       {
+        look: writingRows(),
         drawing: canvasSettingsRows(),
         updates: updateSettingsRows(),
         sync: syncSettingsRows(),
@@ -3582,6 +3688,7 @@ function wireEvents() {
   document.addEventListener("keydown", printShortcut, true);
   document.addEventListener("keydown", findShortcut, true);
   document.addEventListener("keydown", penKeyShortcut, true);
+  document.addEventListener("keydown", tabShortcut, true);
   el("newNote").addEventListener("click", createNote);
   el("newFolder").addEventListener("click", createFolder);
   el("vaultButton").addEventListener("click", showFolderMenu);
@@ -3625,6 +3732,7 @@ async function start() {
 
   app.autosave = new Autosave({ delayMs: SAVE_DELAY_MS, save: saveCurrent, onStatus: setStatus });
   app.editor = createEditor(el("editor"), () => app.autosave.touch(), {
+    smartTyping: () => app.settings.smartTyping,
     loadImage: (path) => backend.readAttachment(pathForVault(path)),
     loadWords: (path) => backend.readPageText(pathForVault(path)),
     canvasDrawing: inkDrawing,

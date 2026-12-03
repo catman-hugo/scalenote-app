@@ -1029,3 +1029,48 @@ Context. The owner's pen erases on Windows and not on Linux. WebKitGTK sets the 
 Decision. `src-tauri/src/penbridge.rs` watches the web view's button and motion events, reads the GDK source device and writes one of three fixed words into the page. `web/penbridge.js` treats a "mouse" event from a pen or eraser as that pen: the eraser erases, a middle or right button is the side button, and only the tip starts a line.
 Alternatives. An own native interface for Linux: a second app to keep in step. Bundling Chromium: offered by Tauri only in the 3.0 alpha, much bigger, and its pen handling on Linux not checked.
 Cost. A Linux-only dependency (gtk 0.18.2, which Tauri already uses). It relies on the system naming the eraser as an eraser device, which is not yet confirmed on the owner's pen.
+
+## 2026-12-03: Pairing needs only the code; the address is the fallback
+Context. The owner did not want to type an IP address, or show one by accident in a screenshot.
+Decision. With no address typed, the app listens for devices that are showing a code and tries the code on at most four, unpaired ones first. Addresses are drawn only after Show; Copy works without showing. The core and protocol are unchanged.
+Alternatives. A QR code: computers cannot scan it. Choosing a device from a list first: one more step, kept out.
+Cost. On a network that blocks the announcements the address is still needed. A device that only pretends to show a code can use up the search's tries, and learns at most one guess about the code.
+
+## 2026-12-03: Tabs only where there is room, and a plain click reuses the tab
+Context. Tabs were planned for computers.
+Decision. A page opened with a plain click takes the place of the one on show; Ctrl+click, the middle button or the menu add a tab. The row shows from two tabs on, not on screens 700 px wide or less. Tabs are kept per folder in the settings file. At most 20.
+Alternatives. A tab for every page opened: the row fills up without anyone asking.
+Cost. Phones have no tabs. In a browser, Ctrl+W and Ctrl+Tab stay the browser's own.
+
+## 2026-12-03: Smart typing writes the arrow itself, and the font stops drawing look-alikes
+Context. Inter draws "->" as an arrow by itself, so typed signs already looked changed.
+Decision. A Tiptap input rule puts the Unicode arrow in the note (Backspace undoes it). Contextual ligatures are off in the whole app, so the screen shows what is in the file. On by default.
+Alternatives. Keeping "->" in the file and only drawing an arrow: other apps and the 3DS would show something else.
+Cost. Other font niceties that depend on context are off too.
+
+## 2026-12-03: Linux, the web view's own pinch zoom is switched off
+
+Context. On a Linux touch screen, pinching beside the canvas magnified the whole window, sidebar included, with parts of the screen going blank. Cancelling touch events (the drawing surfaces already do) only protects those surfaces.
+
+Decision. WebKitGTK keeps its zoom gesture under the name `wk-view-zoom-gesture` (WebKitWebViewBase.cpp, GTK 3 build). `penbridge.rs` takes it and sets it to receive no events. It is the one `unsafe` block there. The app's own zoom (canvas pinch, Ctrl + and Ctrl -) is unchanged.
+
+Alternatives. Claiming the fingers with a gesture of our own (rejected: the web view would then never see them lifted). Cancelling touches on the whole page (rejected: lists could no longer be scrolled with a finger).
+
+Cost. The name is internal to WebKitGTK. If it changes, the window magnifies again and a line is written to the log.
+
+Touchpads. GTK 3.24.41 already asks the X server for touchpad pinches, so no separate reader is needed; whether they now reach the canvas is not confirmed on a device.
+
+## 2026-12-03: 3DS, one camera picture on its way at a time
+
+Context. Pairing froze the console. A wait that runs out of time returns a success code on the 3DS, so a picture that had not arrived was treated as received and a second one was asked for.
+
+Decision. Follow devkitPro's camera/video example: keep one request pending, check for a timeout by name, and restart capture on the buffer error event.
+
+## 2026-12-03: the 3DS reads its update signature from latest.json
+
+Context. A release had a `.minisig` file next to each 3DS file, on top of `latest.json`, which already holds the signatures for computers.
+
+Decision (owner). `latest.json` also lists `3ds-3dsx` and `3ds-cia`, and the 3DS app reads only that. 0.8.2 still publishes `.minisig` files so that 0.8.1 can update to it; later versions do not. The signature and its check are the same as before.
+
+Cost. A 3DS still on 0.8.1 after that has to be updated by hand. If reading `latest.json` fails on a console, 0.8.2 cannot update itself either. The new way is first tried for real when 0.8.3 comes out.
+

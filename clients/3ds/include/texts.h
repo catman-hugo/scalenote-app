@@ -96,6 +96,7 @@
 #define S_SCAN_HINT "Hold the code on the computer in front of the outer camera, about 20 cm away, and keep still."
 #define S_SCAN_KEYS "B: cancel"
 #define S_SCAN_NO_CAMERA "The camera could not be started."
+#define S_SCAN_NO_PICTURE "The camera gives no picture. Press B and try again."
 #define S_PAIRING "Pairing..."
 #define S_PAIRED "Paired with %s. Choose its pages on the computer, then press A to sync."
 

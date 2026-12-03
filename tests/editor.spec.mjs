@@ -2056,7 +2056,7 @@ await test("right-clicking a page renames it, and an open page follows its new n
   await page.locator(".note-body p").click();
   await page.keyboard.type(" more");
   await page.click('.tree-button[data-path="Plan.md"]', { button: "right" });
-  await page.click(".context-menu .menu-item");
+  await page.click('.context-menu .menu-item:has-text("Rename")');
   const input = page.locator(".inline-rename");
   assert.equal(await input.inputValue(), "Plan", "the .md ending is not shown");
   await input.fill("Schedule");
@@ -5004,7 +5004,7 @@ async function chooseColour(page, name) {
   if (!(await panel.isVisible())) await page.click('.canvas-toolbar [data-menu="colour"]');
   await panel.locator(`.canvas-colour[data-colour="${name}"]`).click();
 }
-// The width menu is a slider with five stops (0 = thinnest, 4 = thickest).
+// The width menu is a slider with six stops (0 = thinnest, 5 = thickest).
 async function chooseWidth(page, stop) {
   const panel = page.locator('.canvas-menu[data-menu="width"]');
   if (!(await panel.isVisible())) await page.click('.canvas-toolbar [data-menu="width"]');
@@ -5160,6 +5160,28 @@ await test("a Linux pen, which the web view calls a mouse, erases with its side 
   await stroke("eraser", 160, [["pointerdown", 150, 0, 1], ["pointermove", 160, -1, 1], ["pointerup", 160, 0, 0]]);
   await waitSaved(page);
   assert.equal((await savedDrawing(page)).strokes.length, 0);
+}, ctxOpts);
+
+await test("Linux: pen pressure is stored with the line, and a pinch reported by the system zooms the canvas", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await page.evaluate(() => {
+    window.scalenoteNativePen = "pen";
+    window.scalenoteNativePressure = 0.9;
+  });
+  await drawLine(page, [60, 80], [260, 80]);
+  await waitSaved(page);
+  assert.equal((await savedDrawing(page)).strokes[0].points[0][2], 0.9);
+  const box = await sheetBox(page);
+  const send = (step, scale) => page.evaluate(([s, f, b]) => window.dispatchEvent(new CustomEvent("scalenote-pinch", { detail: { step: s, scale: f, x: b.x + 200, y: b.y + 200, width: window.innerWidth } })), [step, scale, box]);
+  await page.evaluate(() => (window.scalenoteNativePen = "mouse"));
+  await send("start", 1.1);
+  await send("change", 2.2);
+  // Twice as big now, so the same drag on the screen is half as long in the drawing.
+  await drawLine(page, [60, 200], [260, 200]);
+  await waitSaved(page);
+  const points = (await savedDrawing(page)).strokes[1].points;
+  assert.ok(Math.abs(points.at(-1)[0] - points[0][0] - 100) < 3, JSON.stringify([points[0], points.at(-1)]));
 }, ctxOpts);
 
 await test("a drawing that cannot be read is shown but never changed or saved over", async (page) => {
@@ -5647,6 +5669,47 @@ await test("the pen button erases by default, can select with a loop, or can be 
   assert.equal(await page.locator('select[aria-label="Pen button"]').inputValue(), "select", "the choice is kept");
 }, ctxOpts);
 
+await test("a loop drawn with the pen button can be recoloured and moved, then the pen comes back", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await drawLine(page, [60, 80], [260, 80]);
+  await openSettingsTab(page, "drawing");
+  await page.selectOption('select[aria-label="Pen button"]', "select");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#settings", { state: "hidden" });
+  const pressed = (label) => page.getAttribute(`.canvas-toolbar button[aria-label="${label}"]`, "aria-pressed");
+  const loop = () => barrelEvents(page, [[30, 50], [290, 50], [290, 120], [30, 120], [30, 52]], 2);
+
+  await loop();
+  assert.equal(await pressed("Select with a loop"), "true");
+  await page.waitForSelector(".canvas-selection-bar:not([hidden])");
+  await chooseColour(page, "red");
+  await waitSaved(page);
+  assert.equal((await items(page))[0].color, "red", "the colour goes to what is selected");
+
+  // A drag on the selection with the tip moves it and keeps it selected.
+  await barrelEvents(page, [[150, 80], [150, 200]], 1);
+  await waitSaved(page);
+  assert.ok((await items(page))[0].points[0][1] > 150, "moved");
+  assert.equal(await pressed("Select with a loop"), "true");
+
+  // The tip somewhere else draws again at once, in the pen's own colour.
+  await barrelEvents(page, [[60, 300], [160, 300]], 1);
+  await waitSaved(page);
+  const saved = await items(page);
+  assert.equal(saved.length, 2);
+  assert.equal(saved[1].color, "ink");
+  assert.equal(await pressed("Pen"), "true");
+
+  // Deleting what the button selected gives the pen back too.
+  await barrelEvents(page, [[30, 270], [290, 270], [290, 330], [30, 330], [30, 272]], 2);
+  await page.click('[data-action="delete-selection"]');
+  assert.equal(await pressed("Pen"), "true");
+  // A loop around nothing leaves the pen.
+  await barrelEvents(page, [[300, 300], [380, 300], [380, 360], [300, 360], [300, 302]], 2);
+  assert.equal(await pressed("Pen"), "true");
+}, ctxOpts);
+
 await test("the drawing tools can be used in any order, quickly, with huge notes, without errors", async (page) => {
   await canvasVault(page);
   await openCanvas(page);
@@ -6036,15 +6099,15 @@ await test("the shape menu opens under its button, shows the shape used last, an
   assert.equal(await panel.isHidden(), true, "the button again");
 }, ctxOpts);
 
-await test("the line width is a slider with five stops that stays open while it is moved", async (page) => {
+await test("the line width is a slider with six stops that stays open while it is moved", async (page) => {
   await canvasVault(page);
   await openCanvas(page);
   const slider = page.locator('.canvas-menu[data-menu="width"] input[type=range]');
   await page.click('.canvas-toolbar [data-menu="width"]');
-  assert.deepEqual(await slider.evaluate((el) => [el.min, el.max, el.step, el.value]), ["0", "4", "1", "2"], "five stops, the medium line to start with");
+  assert.deepEqual(await slider.evaluate((el) => [el.min, el.max, el.step, el.value]), ["0", "5", "1", "2"], "six stops, the medium line to start with");
   assert.equal(await slider.getAttribute("aria-label"), "Line width");
   const widths = [];
-  for (let stop = 0; stop < 5; stop++) {
+  for (let stop = 0; stop < 6; stop++) {
     if (!(await slider.isVisible())) await page.click('.canvas-toolbar [data-menu="width"]'); // drawing closes the menu
     await slider.fill(String(stop));
     assert.equal(await page.locator('.canvas-menu[data-menu="width"]').isVisible(), true, "the menu stays open while the slider moves");
@@ -6054,12 +6117,12 @@ await test("the line width is a slider with five stops that stays open while it 
     await waitSaved(page);
     widths.push((await items(page)).at(-1).width);
   }
-  assert.deepEqual(widths, [1, 2, 4, 6, 8]);
+  assert.deepEqual(widths, [1, 2, 4, 6, 8, 12]);
   // The keyboard works too: an arrow key moves one stop.
   await page.click('.canvas-toolbar [data-menu="width"]');
   await slider.focus();
   await page.keyboard.press("ArrowLeft");
-  assert.equal(await slider.inputValue(), "3");
+  assert.equal(await slider.inputValue(), "4");
   // With the eraser chosen the slider sets the eraser's size instead (0.7.8), and the eraser stays.
   await page.click('.canvas-toolbar button[aria-label="Eraser"]');
   await page.click('.canvas-toolbar [data-menu="width"]');
@@ -6433,7 +6496,7 @@ await test("a folder starts with the plain folder icon, and a page offers Colour
   await withFolderAndPage(page);
   assert.equal(await iconFile(page), null, "nothing is written until a choice is made");
   await rightClick(page, "Plan.md");
-  assert.deepEqual(await page.locator(".context-menu .menu-item").allTextContents(), ["Rename", "Add cover", "Show “Linked from”", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
+  assert.deepEqual(await page.locator(".context-menu .menu-item").allTextContents(), ["Open in new tab", "Rename", "Add cover", "Show “Linked from”", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
 }, ctxOpts);
 
 await test("the Icon menu offers three styles and sixteen colours plus none, and a choice is saved to the hidden file", async (page) => {
@@ -9873,9 +9936,17 @@ await test("with Tailscale on, the Sync tab and the pairing code show this devic
   await page.waitForSelector("#newNote");
   await openSettingsTab(page, "sync");
   await page.waitForSelector("#pairStart");
-  await page.waitForFunction(() => /100\.101\.102\.103/.test(document.getElementById("pairTailscale").textContent));
+  // Addresses are hidden until asked for, so a screenshot does not give them away.
+  await page.waitForFunction(() => /Tailscale address: hidden/.test(document.getElementById("pairTailscale").textContent));
+  assert.doesNotMatch(await page.textContent("#settings"), /100\.101\.102\.103|192\.168\./);
+  await page.click("#pairTailscale .pair-address-show");
+  assert.match(await page.textContent("#pairTailscale"), /100\.101\.102\.103/);
+  await page.click("#pairTailscale .pair-address-show");
+  assert.doesNotMatch(await page.textContent("#pairTailscale"), /100\.101\.102\.103/);
   await page.click("#pairStart");
   await page.waitForSelector("#pairCodeBox:not([hidden])");
+  assert.match(await page.textContent("#pairCodeTailscale"), /From another network: hidden \(Tailscale\)/);
+  await page.click("#pairCodeTailscale .pair-address-show");
   assert.match(await page.textContent("#pairCodeTailscale"), /From another network: 100\.101\.102\.103 \(Tailscale\)/);
   if (shots) {
     await page.screenshot({ path: `${shots}/v057-sync-tailscale-light.png` });
@@ -9886,15 +9957,25 @@ await test("with Tailscale on, the Sync tab and the pairing code show this devic
   await page.evaluate(() => { window.__mock.peerPairs("p-ts"); window.__mock.syncPeers()[0].tailscale = "100.90.3.4"; });
   await page.click("#settingsTab-look");
   await page.click("#settingsTab-sync");
-  await page.waitForFunction(() => /On Tailscale at 100\.90\.3\.4/.test(document.getElementById("pairList").textContent));
+  await page.waitForSelector("#pairList .pair-tailscale");
+  assert.doesNotMatch(await page.textContent("#pairList"), /100\.90\.3\.4/);
+  await page.click("#pairList .pair-tailscale .pair-address-show");
+  assert.match(await page.textContent("#pairList"), /On Tailscale at 100\.90\.3\.4/);
 }, { settings: existingUser({ updates: false }), before: (page) => page.addInitScript(() => { window.__tailscale = "100.101.102.103"; }) });
 
 await test("with Tailscale off, the Sync tab says what it is for and the pairing code has no Tailscale line", async (page) => {
   await page.waitForSelector("#newNote");
   await openSettingsTab(page, "sync");
-  await page.waitForFunction(() => /turn on Tailscale on both devices/.test(document.getElementById("pairTailscale").textContent));
+  await page.waitForFunction(() => /turn on Tailscale on both devices/.test(document.getElementById("pairTailscaleOff").textContent));
+  assert.equal(await page.isHidden("#pairTailscale"), true);
   // The address on this network is shown above it, and nothing names a particular network.
-  assert.equal((await page.textContent("#pairLocalAddress")).trim(), "Address on this network: 192.168.1.20:47821");
+  assert.equal((await page.textContent("#pairLocalAddress > span")).trim(), "Address on this network: hidden");
+  // Copy gives the address without ever showing it.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.click("#pairLocalAddress .pair-address-copy");
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "192.168.1.20:47821");
+  await page.click("#pairLocalAddress .pair-address-show");
+  assert.equal((await page.textContent("#pairLocalAddress > span")).trim(), "Address on this network: 192.168.1.20:47821");
   assert.ok(await page.evaluate(() => document.getElementById("pairLocalAddress").compareDocumentPosition(document.getElementById("pairTailscale")) & Node.DOCUMENT_POSITION_FOLLOWING));
   assert.doesNotMatch(await page.textContent("#settingsBox, body"), /eduroam/i);
   await page.click("#pairStart");
@@ -9916,6 +9997,9 @@ await test("pairing: the Sync tab shows this device, shows a code with its addre
   await page.click("#pairStart");
   await page.waitForSelector("#pairCodeBox:not([hidden])");
   assert.equal((await page.textContent("#pairCode")).trim(), "1234 5678");
+  await page.click("#pairAddressText .pair-address-show");
+  // It stays shown while the screen is drawn again each second.
+  await page.waitForTimeout(1300);
   assert.match(await page.textContent("#pairAddressText"), /192\.168\.1\.20:47821/);
   await page.waitForFunction(() => /Good for 2:00|Good for 1:5\d/.test(document.querySelector("#pairLeft").textContent));
   await page.evaluate(() => window.__mock.peerPairs());
@@ -10004,12 +10088,14 @@ await test("pairing: a device making a hotspot shows its address there too, and 
   await openSettingsTab(page, "sync");
   await page.click("#pairStart");
   await page.waitForSelector("#pairCodeBox:not([hidden])");
+  await page.click("#pairAddressText .pair-address-show");
   assert.match(await page.textContent("#pairAddressText"), /192\.168\.1\.20:47821 or 192\.168\.43\.1:47821/);
   await page.click("#pairStop");
   await page.evaluate(() => { window.__noAddress = true; });
   await page.click("#pairStart");
   await page.waitForSelector("#pairCodeBox:not([hidden])");
-  assert.match(await page.textContent("#pairAddressText"), /not found/);
+  assert.match(await page.textContent("#pairNoAddress"), /not found/);
+  assert.equal(await page.isHidden("#pairAddressText"), true);
 }, { settings: existingUser({ updates: false }) });
 
 await test("pairing: stopping the code, closing Settings while a code shows, and a refused start all end calmly", async (page) => {
@@ -10032,32 +10118,36 @@ await test("pairing: stopping the code, closing Settings while a code shows, and
   assert.equal(await page.isHidden("#pairCodeBox"), true);
 }, { settings: existingUser({ updates: false }) });
 
-await test("pairing: Find devices lists the devices showing a code, Use fills the address, and nothing found says what to do", async (page) => {
+await test("pairing with only the code: the device showing it is found by itself, and when none is found the address can be typed", async (page) => {
   await page.waitForSelector("#newNote");
   await openSettingsTab(page, "sync");
   await openJoin(page);
-  await page.click("#pairFind");
-  await page.waitForFunction(() => document.querySelector("#pairNearby") && !document.querySelector("#pairNearby").hidden);
-  assert.match(await page.textContent("#pairNearby"), /No device found/);
-  await page.evaluate(() => { window.__nearby = [{ name: "bob-laptop", address: "192.168.1.30:47821", paired: false }, { name: "old-friend", address: "192.168.1.31:47821", paired: true }]; });
-  await page.click("#pairFind");
-  await page.waitForSelector("#pairNearby .pair-use");
-  assert.equal(await page.locator("#pairNearby .pair-use").count(), 1, "a device that is already paired is not offered");
-  assert.doesNotMatch(await page.textContent("#pairNearby"), /old-friend/);
-  await page.click("#pairNearby .pair-use");
-  assert.equal(await page.inputValue("#pairJoinAddress"), "192.168.1.30:47821");
   assert.equal(await page.evaluate(() => document.activeElement.id), "pairJoinCode");
+  assert.equal(await page.isHidden("#pairAddressRow"), true);
+  await page.fill("#pairJoinCode", "1234 5678");
+  await page.click("#pairJoin");
+  await page.waitForFunction(() => document.querySelector("#pairMessage").textContent.includes("No device showing a code"));
+  assert.equal(await page.isVisible("#pairAddressRow"), true);
+  assert.equal(await page.evaluate(() => (window.__joins || []).length), 0);
+  await page.evaluate(() => { window.__nearby = [{ name: "old-friend", address: "192.168.1.31:47821", paired: true }, { name: "bob-laptop", address: "192.168.1.30:47821", paired: false }]; });
+  await page.press("#pairJoinCode", "Enter");
+  await page.waitForFunction(() => document.querySelector("#pairMessage").textContent.includes("Paired with bob-laptop"));
+  // The device that is not paired yet is tried first, and one that accepts ends the search.
+  assert.deepEqual(await page.evaluate(() => window.__joins), [{ address: "192.168.1.30:47821", code: "12345678" }]);
+  assert.doesNotMatch(await page.textContent("#pairMessage"), /192\.168/);
   await page.evaluate(() => { window.__failFind = "sync_find_failed"; });
-  await page.click("#pairFind");
+  await page.fill("#pairJoinCode", "12345678");
+  await page.click("#pairJoin");
   await page.waitForFunction(() => document.querySelector("#pairMessage").textContent.includes("Type the address"));
-  for (let i = 0; i < 6; i++) await page.click("#pairFind");
-  assert.equal(await page.isEnabled("#pairFind"), true);
+  for (let i = 0; i < 6; i++) await page.click("#pairJoin");
+  assert.equal(await page.isEnabled("#pairJoin"), true);
 }, { settings: existingUser({ updates: false }) });
 
 await test("pairing: entering a code pairs, a wrong-length code and an unreachable device say why, and removing needs a second click", async (page) => {
   await page.waitForSelector("#newNote");
   await openSettingsTab(page, "sync");
   await openJoin(page);
+  await page.click("#pairTypeAddress");
   await page.fill("#pairJoinAddress", "bob.example.local:47821");
   await page.fill("#pairJoinCode", "12");
   await page.click("#pairJoin");
@@ -11090,10 +11180,9 @@ if (process.env.SHOTS_DIR || process.env.ONLY_SHOTS) {
       // 0.5.2: Find devices with one device found.
       await page.evaluate(() => { window.__nearby = [{ name: "bob-laptop", address: "192.168.1.30:47821", paired: false }]; });
       await openJoin(page);
-      await page.click("#pairFind");
-      await page.waitForSelector("#pairNearby .pair-use");
-      await page.locator("#pairFind").scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `${shots}/v052-${label}-${scheme}-1-find-devices.png` });
+      await page.click("#pairTypeAddress");
+      await page.locator("#pairJoin").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${shots}/v052-${label}-${scheme}-1-enter-code.png` });
       await page.locator("#pairActivity").scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${shots}/v051-${label}-${scheme}-2-activity.png` });
       await context.close();
@@ -11102,6 +11191,87 @@ if (process.env.SHOTS_DIR || process.env.ONLY_SHOTS) {
 }
 
 // ---------- 0.5.4 ----------
+
+await test("smart typing: arrows as they are typed, Backspace takes one back, code is left alone and the switch turns it off", async (page) => {
+  await page.waitForSelector("#newNote");
+  await page.click("#newNote");
+  await page.click("#editor .note-body");
+  await page.keyboard.type("a -> b <-> c => d");
+  const body = () => page.textContent("#editor .note-body");
+  assert.equal((await body()).trim(), "a → b ↔ c ⇒ d");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("x ->");
+  await page.keyboard.press("Backspace");
+  assert.match(await body(), /x ->$/);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("`y -> z` done");
+  assert.equal(await page.textContent("#editor .note-body code"), "y -> z");
+  await page.click("#openSettings");
+  await page.click("#settingsTab-look");
+  await page.click("#smartTyping");
+  await page.click("#settings button.primary");
+  await page.click("#editor .note-body p:last-child");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" q ->");
+  assert.match(await body(), /q ->$/);
+}, { settings: existingUser({ updates: false }) });
+
+await test("tabs: Ctrl+click opens a page beside the open one, switching keeps what was typed, and closing, renaming and deleting follow", async (page) => {
+  await page.waitForSelector("#newNote");
+  await page.evaluate(() => {
+    window.__mock.files.set("Alpha.md", "first\n");
+    window.__mock.files.set("Beta.md", "second\n");
+    window.__mock.files.set("Gamma.md", "third\n");
+  });
+  await page.click("#newFolder");
+  const entry = (name) => page.locator('#tree .tree-button[data-kind="note"]', { hasText: name });
+  const names = () => page.locator("#tabbar .tab-name").allTextContents();
+  await entry("Alpha").click();
+  assert.equal(await page.isHidden("#tabbar"), true, "one page needs no tabs");
+  await entry("Beta").click({ modifiers: ["Control"] });
+  await page.waitForSelector("#tabbar:not([hidden])");
+  assert.deepEqual(await names(), ["Alpha", "Beta"]);
+  // A plain click takes the place of the page on show.
+  await entry("Gamma").click();
+  await page.waitForFunction(() => document.querySelectorAll("#tabbar .tab-name")[1].textContent === "Gamma");
+  await page.click("#editor .note-body");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" typed");
+  await page.locator("#tabbar .tab-name", { hasText: "Alpha" }).click();
+  await page.waitForFunction(() => document.querySelector("#editor .note-body").textContent.includes("first"));
+  assert.match(await page.evaluate(() => window.__mock.files.get("Gamma.md")), /typed/);
+  await page.keyboard.press("Control+Tab");
+  await page.waitForFunction(() => document.querySelector("#title").value === "Gamma");
+  await page.keyboard.press("Control+w");
+  await page.waitForFunction(() => document.querySelector("#title").value === "Alpha");
+  assert.equal(await page.isHidden("#tabbar"), true);
+  await entry("Beta").click({ button: "middle" });
+  await page.waitForSelector("#tabbar:not([hidden])");
+  await page.fill("#title", "Delta");
+  await page.press("#title", "Enter");
+  await page.waitForFunction(() => document.querySelector("#tabbar").textContent.includes("Delta"));
+  await entry("Delta").focus();
+  await page.keyboard.press("Delete");
+  await page.waitForFunction(() => document.querySelector("#title").value === "Alpha" && document.querySelector("#tabbar").hidden);
+  // The menu offers it too, and many quick presses do no harm.
+  await entry("Gamma").click({ button: "right" });
+  await page.click('.context-menu button:has-text("Open in new tab")');
+  await page.waitForSelector("#tabbar:not([hidden])");
+  for (let i = 0; i < 12; i++) await page.keyboard.press("Control+Tab");
+  await page.locator("#tabbar .tab", { hasText: "Gamma" }).locator(".tab-close").click();
+  await page.waitForFunction(() => document.querySelector("#tabbar").hidden);
+}, { settings: existingUser({ updates: false }) });
+
+await test("tabs are not offered on a narrow screen", async (page) => {
+  await page.setViewportSize({ width: 400, height: 800 });
+  await page.waitForSelector("#newNote", { state: "attached" });
+  await page.evaluate(() => window.__mock.files.set("Alpha.md", "first\n"));
+  if (!(await page.isVisible("#newFolder"))) await page.click("#toggle");
+  await page.click("#newFolder");
+  await page.locator('#tree .tree-button[data-kind="note"]', { hasText: "Alpha" }).click({ button: "right" });
+  await page.waitForSelector(".context-menu");
+  assert.doesNotMatch(await page.textContent(".context-menu"), /new tab/);
+}, { settings: existingUser({ updates: false }) });
 
 const titleOf = (page) => page.inputValue("#title");
 

@@ -11,7 +11,7 @@
 // - A pen's eraser end erases for as long as it is held. The barrel button does what the
 //   "Pen button" setting says: erase (the default), select with a loop, or nothing.
 // - Everything is stored in canvas units, so zooming only changes how it is drawn.
-import { nativePen, tipOnly } from "./penbridge.js";
+import { nativePen, onPinch, penPressure, tipOnly } from "./penbridge.js";
 import { toggledTool } from "./penkeys.js";
 import { holdTouches } from "./touchhold.js";
 import {
@@ -144,6 +144,8 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     view: { x: 0, y: 0, scale: 1 },
     gesture: null,
     selection: [],
+    // The tool to go back to when the loop was only borrowed with the pen's button.
+    returnTo: null,
     // The frame (a region a canvas block shows) picked with the loop tool, to move, resize or delete.
     frameSel: null,
     editing: null,
@@ -468,6 +470,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     if (!keepMenu) closeMenu();
     commitNote();
     state.tool = name;
+    state.returnTo = null;
     if (SHAPES.includes(name)) state.shape = name;
     if (name !== "select") {
       state.selection = [];
@@ -475,6 +478,25 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     }
     drawToolbar();
     scheduleDraw();
+  }
+  // A loop drawn while holding the pen's button works like the loop tool for as long as
+  // something is selected (recolour, move, copy). Then the tool from before comes back.
+  function borrowLoop() {
+    if (state.tool === "select" || !state.selection.length) return;
+    state.returnTo = state.tool;
+    state.tool = "select";
+  }
+  function giveToolBack() {
+    if (state.returnTo) setTool(state.returnTo);
+  }
+  // Whether this press still belongs to the borrowed loop: on the selection, or the button again.
+  function keepsBorrowedLoop(event) {
+    if (toolFor(event) !== "select") return false;
+    const linuxPen = nativePen(event);
+    if ((linuxPen ? linuxPen.buttons : event.buttons) & 2) return true;
+    const screen = localPoint(event);
+    const world = toWorld(screen.x, screen.y);
+    return onResizeHandle(world) || onSelection(world);
   }
   // With something selected by the loop, a colour picked from the menu recolours the selection
   // (one undo step) instead of becoming the colour of the next line.
@@ -551,9 +573,10 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
   }
 
   function clearSelection() {
-    if (!state.selection.length && !state.frameSel) return;
+    if (!state.selection.length && !state.frameSel) return giveToolBack();
     state.selection = [];
     state.frameSel = null;
+    giveToolBack();
     drawToolbar();
     scheduleDraw();
   }
@@ -592,6 +615,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     });
     state.canvas.items = state.canvas.items.filter((item) => !chosen.has(item));
     state.selection = [];
+    giveToolBack();
     if (remove.length) {
       state.history.record({ remove });
       changed();
@@ -1262,6 +1286,17 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     g.item.h = Math.max(clamp(py - g.item.y), noteTextHeight(wrapNoteText(g.item.text, w).length));
   }
 
+  function onResizeHandle(world) {
+    const handle = resizeHandle();
+    return Boolean(handle) && Math.hypot(world.x - handle.x, world.y - handle.y) * state.view.scale <= HANDLE_PIXELS;
+  }
+
+  function onSelection(world) {
+    const around = boundsOf(state.selection);
+    const slack = GRAB_PIXELS / state.view.scale;
+    return Boolean(around) && world.x >= around.minX - slack && world.x <= around.maxX + slack && world.y >= around.minY - slack && world.y <= around.maxY + slack;
+  }
+
   function startSelect(id, screen, world) {
     const hit = frameHit(regions(), state.frameSel, world, state.view.scale, HANDLE_PIXELS);
     if (hit) {
@@ -1272,14 +1307,12 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
       drawToolbar();
       return;
     }
-    const handle = resizeHandle();
-    if (handle && Math.hypot(world.x - handle.x, world.y - handle.y) * state.view.scale <= HANDLE_PIXELS) {
+    if (onResizeHandle(world)) {
+      const handle = resizeHandle();
       state.gesture = { kind: "resize", id, item: handle.item, before: { w: handle.item.w, h: handle.item.h } };
       return;
     }
-    const around = boundsOf(state.selection);
-    const slack = GRAB_PIXELS / state.view.scale;
-    if (around && world.x >= around.minX - slack && world.x <= around.maxX + slack && world.y >= around.minY - slack && world.y <= around.maxY + slack) {
+    if (onSelection(world)) {
       const items = state.selection.slice();
       state.gesture = { kind: "move", id, items, start: world, anchor: moveAnchor(items), dx: 0, dy: 0 };
     } else {
@@ -1303,7 +1336,8 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     if (points.length >= LIMITS.pointsPerStroke) return;
     const world = toWorld(screen.x, screen.y);
     // A mouse reports a fixed 0.5, so it draws the plain width. A highlighter ignores pressure.
-    const pressure = g.stroke.tool === "highlighter" ? 0.5 : event.pressure > 0 ? Math.min(1, event.pressure) : 0.5;
+    const own = penPressure(event);
+    const pressure = g.stroke.tool === "highlighter" ? 0.5 : own > 0 ? Math.min(1, own) : 0.5;
     points.push([world.x, world.y, pressure]);
     g.last = screen;
   }
@@ -1392,11 +1426,14 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
         const tapped = cancelled ? null : noteAt({ x: g.loop[0][0], y: g.loop[0][1] });
         if (tapped) {
           state.selection = [tapped];
+          borrowLoop();
           drawToolbar();
         } else clearSelection();
         return scheduleDraw();
       }
       state.selection = itemsInLoop(state.canvas, g.loop).map((index) => state.canvas.items[index]);
+      if (state.selection.length) borrowLoop();
+      else giveToolBack();
       drawToolbar();
       return scheduleDraw();
     }
@@ -1502,6 +1539,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
       }
       return;
     }
+    if (state.returnTo && !keepsBorrowedLoop(event)) giveToolBack();
     startGesture(event, toolFor(event));
     scheduleDraw();
   }
@@ -1640,6 +1678,26 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
 
   const pen = tipOnly({ down: onDown, move: onMove, up: onUp });
   surface.addEventListener("pointerdown", pen.down);
+  // Linux: pinching zooms around the point between the fingers, which may also move.
+  let pinched = null;
+  onPinch(surface, {
+    start: (point) => {
+      pinched = null;
+      // Where the web view passed both fingers on, the sheet already zooms with them.
+      if (state.touches.size >= 2) return;
+      // Whatever the first finger began was not meant.
+      if (state.gesture) finishGesture(true);
+      const at = localPoint({ clientX: point.x, clientY: point.y });
+      pinched = { scale: state.view.scale, world: toWorld(at.x, at.y) };
+    },
+    change: (point, factor) => {
+      if (!pinched || state.touches.size >= 2) return;
+      const at = localPoint({ clientX: point.x, clientY: point.y });
+      const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, pinched.scale * factor));
+      state.view = { scale, x: at.x - pinched.world.x * scale, y: at.y - pinched.world.y * scale };
+      scheduleDraw();
+    },
+  });
   // Every finger on the sheet is the sheet's (pan, zoom, or draw with Finger draws on).
   holdTouches(surface);
   surface.addEventListener("pointermove", pen.move);
@@ -1760,6 +1818,8 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
       state.readOnly = Boolean(problem);
       state.gesture = null;
       state.selection = [];
+      if (state.returnTo) state.tool = state.returnTo;
+      state.returnTo = null;
       state.touches.clear();
       notice.hidden = !problem;
       notice.textContent = problem ? t.problems[problem] || t.problems.broken : "";

@@ -291,6 +291,9 @@ fn errors_have_codes_the_interface_can_turn_into_sentences() {
     bob.set_enabled(false).expect("off");
     assert_eq!(bob.start_pairing().expect_err("off").code(), "sync_off");
     assert_eq!(SyncError::Refused("anything else").code(), "pair_refused");
+    // Showing a 3DS code can fail for reasons that have nothing to do with the other device.
+    assert_eq!(SyncError::Refused("no network").code(), "sync_no_local_network");
+    assert_eq!(SyncError::Refused("not listening").code(), "sync_unavailable");
     assert_eq!(SyncError::Channel("x").code(), "pair_failed");
 }
 

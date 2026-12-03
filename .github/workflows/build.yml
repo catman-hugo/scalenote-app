@@ -211,17 +211,13 @@ jobs:
             -major "$major" -minor "$minor" -micro "$micro" \
             -elf ScaleNote.elf -icon ScaleNote.smdh -exefslogo
           mv ScaleNote.3dsx "ScaleNote_${version}_3ds.3dsx"
-          # The sample notes folder, as one file next to the app, for trying it before sync exists.
-          command -v zip >/dev/null || { apt-get update -qq && apt-get install -y -qq zip; }
-          (cd sample && zip -r -X "../ScaleNote_${version}_3ds-sample-notes.zip" vault)
-          ls -l *.3dsx *.cia *.zip
+          ls -l *.3dsx *.cia
       - uses: actions/upload-artifact@v4
         with:
           name: scalenote-3ds
           path: |
             clients/3ds/*.3dsx
             clients/3ds/*.cia
-            clients/3ds/*.zip
           if-no-files-found: error
 
   # Installs the .rpm on Fedora and checks that the app starts there (0.7.2). The app is built on
@@ -453,7 +449,9 @@ jobs:
       # Releases are made here, so every file in them is built by GitHub from the released code
       # (owner, 2026-11-30). On main, creating the release also makes the tag, on this very commit.
       # The 3DS app updates itself only from files signed with the same key as the computer
-      # installers (clients/3ds/source/update.c). The signature is stored as <file>.minisig.
+      # installers (clients/3ds/source/update.c). The signatures are not uploaded on their own:
+      # the 3DS reads them from latest.json. 0.8.1 still looks for <file>.minisig, so 0.8.2, and
+      # only 0.8.2, has those files too.
       - uses: actions/setup-node@v6
         if: env.SKIP != '1'
         with:
@@ -471,7 +469,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/signer" --no-save @tauri-apps/cli@2.12.4
           for file in built/*.3dsx built/*.cia; do
             "$RUNNER_TEMP/signer/node_modules/.bin/tauri" signer sign "$file"
-            mv "$file.sig" "$file.minisig"
+            if [ "$TAG" = "v0.8.2" ]; then cp "$file.sig" "$file.minisig"; fi
           done
 
       - name: Create the release

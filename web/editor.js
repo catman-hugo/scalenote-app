@@ -27,6 +27,7 @@ import { CodeBlock } from "./codeblock.js";
 import { FootnoteRef } from "./footnote.js";
 import { HeadingFold } from "./headingfold.js";
 import { TableShow } from "./tableops.js";
+import { SmartTyping } from "./smarttyping.js";
 
 // Pictures: the same path for paste, drop and the slash menu. The file is copied into the
 // vault first, and only then an image block is placed in the note.
@@ -531,6 +532,7 @@ export function createEditor(element, onChange, options = {}) {
       ...tableExtensions,
       TableShow,
       SlashMenu,
+      SmartTyping.configure({ enabled: options.smartTyping || (() => true) }),
       LinkShortcut,
       BlockMoveShortcuts,
       PictureInput,

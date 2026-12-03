@@ -6,18 +6,18 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 
 ## Current progress
 
-*Last updated: 2026-12-03. Latest version: 0.8.1 (the 3DS app can update itself, tidier Settings, a Linux pen fix). Releases happen by themselves when a new version is merged.*
+*Last updated: 2026-12-03. Latest version: 0.8.2 (tabs, arrows as you type, hidden addresses and pairing with only the code, Linux pen pressure and pinch zoom). Releases happen by themselves when a new version is merged.*
 
 - **Done:**
-  - a block editor with math, code, tables and footnotes;
+  - a block editor with math, code, tables and footnotes, arrows as you type, and tabs on computers;
   - drawing with a pen on a canvas and over the text, with animations in steps, and copy and paste with the loop;
   - PDFs to read and write on;
   - search, tags, links and page history;
-  - sync between your own devices, with no account or cloud, and an optional home server;
+  - sync between your own devices, with no account or cloud, paired by typing a code, and an optional home server;
   - sharing pages with people nearby;
   - a 3DS app that reads your notes: the same folders, pages, pictures, drawings and animations, synced from your computer after pairing with a QR code, and updated from inside the app.
 - **Working on next (0.9.0):** writing on the 3DS, over the text and on the canvas, synced back; on computers and Android, tag colours and tools, archive and bookmarks.
-- **Not tried on a real device yet:** most of what came after 0.6.7. The 3DS app has been tried with 0.7.10; sync with the 3DS (0.8.0), updating it and the Linux pen fix (0.8.1) have not.
+- **Not tried on a real device yet:** most of what came after 0.6.7. The 3DS app has been tried with 0.7.10; sync with the 3DS (0.8.0), updating it (0.8.1) and the 0.8.2 changes have not. The Linux pen's eraser and rear button (0.8.1) work on the canvas.
 
 The details, version by version, are in [PROGRESS.md](PROGRESS.md).
 
@@ -46,7 +46,7 @@ Download the file for your system from the newest release on the [Releases page]
 | Fedora | `.rpm` | Open it with the software installer, or run `sudo dnf install ./file.rpm`. |
 | Any Linux | `.AppImage` | Allow running it as a program in its Properties, then open it. |
 | Android | `.apk` | Open it on the device and allow installing from this source. |
-| 3DS with homebrew | `.3dsx` or `.cia` | Put the `.3dsx` in `3ds/` on the SD card for the Homebrew Launcher, or install the `.cia` with a CIA installer. Your notes go in `3ds/ScaleNote/vault/` on the SD card, in the same folders as on your laptop. To try it first, unzip the `3ds-sample-notes.zip` into `3ds/ScaleNote/`. |
+| 3DS with homebrew | `.3dsx` or `.cia` | Put the `.3dsx` in `3ds/` on the SD card for the Homebrew Launcher, or install the `.cia` with a CIA installer. Your notes go in `3ds/ScaleNote/vault/` on the SD card, in the same folders as on your laptop. |
 
 The [setup guide](docs/setup-guide.md) covers syncing your devices, a home server, the app lock and backups.
 

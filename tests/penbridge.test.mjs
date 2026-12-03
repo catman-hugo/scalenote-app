@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nativePen, tipOnly } from "../web/penbridge.js";
+import { nativePen, penPressure, tipOnly } from "../web/penbridge.js";
 
 // The event a Linux web view gives for any pointer: always a "mouse".
 const mouse = (buttons) => ({ pointerType: "mouse", buttons });
@@ -59,4 +59,16 @@ test("without a Linux pen every event goes straight through", () => {
   pen.move(mouse(4));
   pen.up(mouse(0));
   assert.deepEqual(calls, ["down", "move", "up"]);
+});
+
+test("a Linux pen presses as hard as the system says; anything else keeps its own value", () => {
+  globalThis.scalenoteNativePressure = 0.8;
+  try {
+    assert.equal(as("pen", () => penPressure({ ...mouse(1), pressure: 0.5 })), 0.8);
+    assert.equal(penPressure({ ...mouse(1), pressure: 0.5 }), 0.5);
+    globalThis.scalenoteNativePressure = null;
+    assert.equal(as("pen", () => penPressure({ ...mouse(1), pressure: 0.5 })), 0.5);
+  } finally {
+    delete globalThis.scalenoteNativePressure;
+  }
 });

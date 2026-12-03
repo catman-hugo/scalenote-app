@@ -131,6 +131,9 @@ export function openSettings(dialog, current, onChange, groups = {}) {
   slider.addEventListener("input", () => change({ sidebarWidth: Number(slider.value) }));
   look.push(field(s.sidebarWidth, slider));
 
+  // Rows from the app that belong with how a page is written and looks.
+  look.push(...(groups.look || []));
+
   // A tab with no rows (the Obsidian copy is not offered on Android, say) is left out.
   const tabs = [["look", look], ...TAB_ORDER.map((id) => [id, groups[id] || []])].filter(([, rows]) => rows.length > 0);
   const asked = askedTab;

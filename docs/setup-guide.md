@@ -36,7 +36,7 @@ Both devices need ScaleNote and must be on the same network (the same Wi-Fi at h
 
 1. On both devices, open the notes folder you want to sync, then Settings, Sync, and make sure **Sync is on**.
 2. On the first device choose **Pair a device**. It shows an 8-digit code.
-3. On the second device choose **Enter a code**, then **Find devices**, choose **Use** next to the first device, type the code and choose **Pair**. If the device is not found, type the address the first device shows instead.
+3. On the second device choose **Enter a code**, type the code and choose **Pair**. ScaleNote finds the first device on the same network by itself. If it is not found, choose **Type an address instead** and type the address the first device shows (press **Show** there to see it).
 4. Choose **Sync now**. The first sync between two devices changes nothing until you have seen what it would do and chosen **Start the sync**.
 
 After that, the devices sync by themselves while both are on and can see each other. Some things worth knowing:

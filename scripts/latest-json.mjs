@@ -1,5 +1,6 @@
-// Writes latest.json for a release: for each kind of computer installer, where to download it
-// and its signature. The app reads this file to update itself (src-tauri/src/selfupdate.rs).
+// Writes latest.json for a release: for each kind of computer installer and 3DS file, where to
+// download it and its signature. The apps read this file to update themselves
+// (src-tauri/src/selfupdate.rs, clients/3ds/source/update.c).
 //
 // Usage: node scripts/latest-json.mjs <tag> <folder with the built files> <assets.json>
 //   assets.json is the release's file list from the GitHub API (name, size, browser_download_url).
@@ -21,6 +22,8 @@ const KINDS = [
   [".deb", "linux-x86_64-deb"],
   [".rpm", "linux-x86_64-rpm"],
   [".AppImage", "linux-x86_64-appimage"],
+  [".3dsx", "3ds-3dsx"],
+  [".cia", "3ds-cia"],
 ];
 
 /** The kind key of a file name, or null. */
