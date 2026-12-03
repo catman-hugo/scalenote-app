@@ -59,7 +59,7 @@
 
 // Updating the app (0.8.1).
 #define S_UPDATE_TITLE "Update"
-#define S_UPDATE_NOTICE "ScaleNote %s is available (SELECT, then Update)"
+#define S_UPDATE_NOTICE "ScaleNote %s is out (SELECT, then Update)"
 #define S_UPDATE_YOURS "This 3DS: %s"
 #define S_UPDATE_NEWEST "Newest: %s"
 #define S_UPDATE_CHECKING "Checking..."
