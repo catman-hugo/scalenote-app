@@ -11175,6 +11175,63 @@ await test("smart typing: arrows as they are typed, Backspace takes one back, co
   assert.match(await body(), /q ->$/);
 }, { settings: existingUser({ updates: false }) });
 
+await test("tabs: Ctrl+click opens a page beside the open one, switching keeps what was typed, and closing, renaming and deleting follow", async (page) => {
+  await page.waitForSelector("#newNote");
+  await page.evaluate(() => {
+    window.__mock.files.set("Alpha.md", "first\n");
+    window.__mock.files.set("Beta.md", "second\n");
+    window.__mock.files.set("Gamma.md", "third\n");
+  });
+  await page.click("#newFolder");
+  const entry = (name) => page.locator('#tree .tree-button[data-kind="note"]', { hasText: name });
+  const names = () => page.locator("#tabbar .tab-name").allTextContents();
+  await entry("Alpha").click();
+  assert.equal(await page.isHidden("#tabbar"), true, "one page needs no tabs");
+  await entry("Beta").click({ modifiers: ["Control"] });
+  await page.waitForSelector("#tabbar:not([hidden])");
+  assert.deepEqual(await names(), ["Alpha", "Beta"]);
+  // A plain click takes the place of the page on show.
+  await entry("Gamma").click();
+  await page.waitForFunction(() => document.querySelectorAll("#tabbar .tab-name")[1].textContent === "Gamma");
+  await page.click("#editor .note-body");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" typed");
+  await page.locator("#tabbar .tab-name", { hasText: "Alpha" }).click();
+  await page.waitForFunction(() => document.querySelector("#editor .note-body").textContent.includes("first"));
+  assert.match(await page.evaluate(() => window.__mock.files.get("Gamma.md")), /typed/);
+  await page.keyboard.press("Control+Tab");
+  await page.waitForFunction(() => document.querySelector("#title").value === "Gamma");
+  await page.keyboard.press("Control+w");
+  await page.waitForFunction(() => document.querySelector("#title").value === "Alpha");
+  assert.equal(await page.isHidden("#tabbar"), true);
+  await entry("Beta").click({ button: "middle" });
+  await page.waitForSelector("#tabbar:not([hidden])");
+  await page.fill("#title", "Delta");
+  await page.press("#title", "Enter");
+  await page.waitForFunction(() => document.querySelector("#tabbar").textContent.includes("Delta"));
+  await entry("Delta").focus();
+  await page.keyboard.press("Delete");
+  await page.waitForFunction(() => document.querySelector("#title").value === "Alpha" && document.querySelector("#tabbar").hidden);
+  // The menu offers it too, and many quick presses do no harm.
+  await entry("Gamma").click({ button: "right" });
+  await page.click('.context-menu button:has-text("Open in new tab")');
+  await page.waitForSelector("#tabbar:not([hidden])");
+  for (let i = 0; i < 12; i++) await page.keyboard.press("Control+Tab");
+  await page.locator("#tabbar .tab", { hasText: "Gamma" }).locator(".tab-close").click();
+  await page.waitForFunction(() => document.querySelector("#tabbar").hidden);
+}, { settings: existingUser({ updates: false }) });
+
+await test("tabs are not offered on a narrow screen", async (page) => {
+  await page.setViewportSize({ width: 400, height: 800 });
+  await page.waitForSelector("#newNote", { state: "attached" });
+  await page.evaluate(() => window.__mock.files.set("Alpha.md", "first\n"));
+  if (!(await page.isVisible("#newFolder"))) await page.click("#toggle");
+  await page.click("#newFolder");
+  await page.locator('#tree .tree-button[data-kind="note"]', { hasText: "Alpha" }).click({ button: "right" });
+  await page.waitForSelector(".context-menu");
+  assert.doesNotMatch(await page.textContent(".context-menu"), /new tab/);
+}, { settings: existingUser({ updates: false }) });
+
 const titleOf = (page) => page.inputValue("#title");
 
 await test("true black theme: the page is #000000 and the setting is saved", async (page) => {

@@ -29,7 +29,7 @@ export function buildTree(entries) {
  * `state` holds { expanded: Set, currentPath, selectedFolder, icons, shared, pinned } (icons: folder
  * path -> look; shared: the paths shared with other people; pinned: top folders that go first, in
  * that order, such as the inbox and Shared with me, so they are seen straight away).
- * `actions` has { openNote, openMissing, toggleFolder, selectFolder, renameEntry, entryMenu, trashEntry }.
+ * `actions` has { openNote, openInNewTab, openMissing, toggleFolder, selectFolder, renameEntry, entryMenu, trashEntry }.
  * An entry with `missing` set is on another device only: it shows a cloud icon, and a page opens
  * through `openMissing(path)`, which brings it here first.
  * `entryMenu(node, x, y, button)` opens the right-click menu; `renameEntry(node, button)` renames in place.
@@ -122,7 +122,20 @@ function renderNode(node, state, actions) {
       row.classList.add("current");
       button.setAttribute("aria-current", "page");
     }
-    button.addEventListener("click", () => (node.missing && actions.openMissing ? actions.openMissing(node.path, button) : actions.openNote(node.path)));
+    button.addEventListener("click", (event) => {
+      if (node.missing && actions.openMissing) return actions.openMissing(node.path, button);
+      // Ctrl+click (or the middle button, below) opens a page in a tab of its own.
+      if ((event.ctrlKey || event.metaKey) && actions.openInNewTab) return actions.openInNewTab(node.path);
+      return actions.openNote(node.path);
+    });
+    if (!node.missing && actions.openInNewTab) {
+      button.addEventListener("mousedown", (event) => {
+        if (event.button === 1) event.preventDefault();
+      });
+      button.addEventListener("auxclick", (event) => {
+        if (event.button === 1) actions.openInNewTab(node.path);
+      });
+    }
     markShared(node, button, state.shared);
     markMissing(node, button, row);
     row.append(button);

@@ -48,8 +48,12 @@ export const strings = {
     linkedFrom: "Show “Linked from”",
   },
 
+  // The row of tabs above a page (tabs.js).
+  tabs: { close: "Close the tab of {name}", closeTitle: "Close tab" },
+
   contextMenu: {
     label: "Actions for this entry",
+    newTab: "Open in new tab",
     rename: "Rename",
     delete: "Delete",
     move: "Move to",
@@ -300,6 +304,9 @@ export const strings = {
       zoomOut: "Zoom out",
       zoomReset: "Zoom back to 100%",
       print: "Print the page",
+      newTab: "Open a page in a new tab (in the app)",
+      closeTab: "Close the tab (in the app)",
+      nextTab: "Next or previous tab (in the app)",
       findNext: "Next hit",
       findPrevious: "Previous hit",
       findClose: "Close the find bar",

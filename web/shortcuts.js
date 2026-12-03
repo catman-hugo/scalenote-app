@@ -16,6 +16,9 @@ export const SHORTCUTS = [
     ["zoomOut", "Ctrl −"],
     ["zoomReset", "Ctrl 0"],
     ["print", "Ctrl P"],
+    ["newTab", "Ctrl + click"],
+    ["closeTab", "Ctrl W"],
+    ["nextTab", "Ctrl Tab / Ctrl Shift Tab"],
   ]],
   // The find bar (pagefind.js).
   ["findBar", [
