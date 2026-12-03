@@ -4,7 +4,7 @@
 (() => {
   const files = new Map(); // path -> text
   for (const [name, text] of Object.entries(window.__seedFiles || {})) files.set(name, text);
-  const folders = new Set([""]);
+  const folders = new Set(["", ...(window.__seedFolders || [])]);
   let settings = window.__seedSettings || "";
   const logs = [];
   const attachments = new Map(); // path -> base64 text

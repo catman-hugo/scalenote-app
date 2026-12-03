@@ -1,6 +1,6 @@
 [package]
 name = "scalenote-core"
-version = "0.8.2"
+version = "0.8.3"
 license = "AGPL-3.0-or-later"
 description = "Vault logic with no window or web view in it, so it can be tested anywhere."
 edition = "2021"

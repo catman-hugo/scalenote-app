@@ -10,11 +10,11 @@ Every sentence the app shows is in `include/texts.h`. Code from other projects (
 
 ## Updating
 
-On the About screen, press A (or tap Update). The app asks GitHub for the newest release, shows what changed, and installs it when you press A again: a `.cia` installs over itself, a `.3dsx` replaces its own file. Only files signed with the release key are installed (`source/update.c`). It also checks at start when Wi-Fi is connected; X on the Update screen turns that off.
+Press SELECT and choose Update. The app asks GitHub for the newest release, shows what changed, and installs it when you press A again: a `.cia` installs over itself, a `.3dsx` replaces its own file. Only files signed with the release key are installed (`source/update.c`). It also checks at start when Wi-Fi is connected; X on the Update screen turns that off.
 
 ## The notes on the SD card
 
-The 3DS reads a notes folder at `sdmc:/3ds/ScaleNote/vault/`. It has the same folders and files as the notes folder on the laptop, or the part of it kept on the 3DS. Sync fills this folder (0.8.0): press SELECT on the folder list, X to pair with the computer's QR code, then A to sync. The pages it gets are chosen on the computer, in Settings, Sync. Notes can also be copied there by hand; sync never removes those. The 3DS keeps its key and the computer's address in `sdmc:/3ds/ScaleNote/sync/`, outside the notes.
+The 3DS reads a notes folder at `sdmc:/3ds/ScaleNote/vault/`. It has the same folders and files as the notes folder on the laptop, or the part of it kept on the 3DS. Sync fills this folder (0.8.0): press SELECT, choose Sync, press X to pair with the computer's QR code, then A to sync. The pages it gets are chosen on the computer, in Settings, Sync. Notes can also be copied there by hand; sync never removes those. The 3DS keeps its key and the computer's address in `sdmc:/3ds/ScaleNote/sync/`, outside the notes.
 
 `sample/` here is an example notes folder, used by the tests. It is not part of a release.
 
@@ -46,7 +46,7 @@ Something past a limit is left out or shown as a short message. The rest of the 
 **In the list** (bottom screen):
 - D-pad up and down choose, and L and R move a screen at a time. Holding a button keeps moving.
 - A or a tap opens a folder or page, and B goes back up a folder.
-- SELECT on the folder list opens Sync (A: sync, X: pair, Y: About); on a page it shows About. START quits.
+- SELECT opens Settings, from the list or a page: Sync (A: sync, X: pair), About and Update. On the list, START quits.
 
 **On a page**, which runs from the top screen on to the bottom screen:
 - Scroll with the circle pad, D-pad up and down, the C-stick, or a drag on the bottom screen.

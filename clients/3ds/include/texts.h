@@ -9,11 +9,11 @@
 
 // The list of folders and pages.
 #define S_EMPTY "No notes on this 3DS yet."
-#define S_EMPTY_HINT "Press SELECT to pair with your computer and sync. Or copy notes from your computer's notes folder to 3ds/ScaleNote/vault on the SD card, in the same folders."
+#define S_EMPTY_HINT "Press SELECT and choose Sync to pair with your computer. Or copy notes from your computer's notes folder to 3ds/ScaleNote/vault on the SD card, in the same folders."
 #define S_EMPTY_FOLDER "This folder is empty."
 #define S_COUNT_ONE "1 item"
 #define S_COUNT "%u items"
-#define S_LIST_HINT "A: open   B: back   SELECT: sync   START: quit"
+#define S_LIST_HINT "A: open   B: back   SELECT: settings   START: quit"
 #define S_FOLDER_KIND "Folder"
 #define S_PAGE_KIND "Page"
 
@@ -47,13 +47,19 @@
     "A or a tap on a picture or drawing: look at it closer\n" \
     "Y or the button in the corner: switch between the text and the drawing\n" \
     "B: back to the folder\n" \
-    "SELECT on the folder list: sync with your computer"
+    "SELECT: settings (sync, about, update)"
 #define S_ABOUT_HINT "B: back"
-#define S_ABOUT_UPDATE "A  Update"
+
+// Settings (0.8.3): opened with SELECT.
+#define S_SETTINGS_TITLE "Settings"
+#define S_SETTINGS_SYNC "Sync"
+#define S_SETTINGS_ABOUT "About"
+#define S_SETTINGS_UPDATE "Update"
+#define S_SETTINGS_KEYS "A or tap: open   B: back"
 
 // Updating the app (0.8.1).
 #define S_UPDATE_TITLE "Update"
-#define S_UPDATE_NOTICE "ScaleNote %s is available (About, then A)"
+#define S_UPDATE_NOTICE "ScaleNote %s is out (SELECT, then Update)"
 #define S_UPDATE_YOURS "This 3DS: %s"
 #define S_UPDATE_NEWEST "Newest: %s"
 #define S_UPDATE_CHECKING "Checking..."
@@ -77,8 +83,8 @@
 #define S_SYNC_NOT_PAIRED "Not paired with a computer yet."
 #define S_SYNC_HOW "On the computer, open Settings, Sync, and choose Pair a 3DS. Then press X here and hold the code in front of the outer camera."
 #define S_SYNC_CHOOSE "The pages this 3DS gets are chosen on the computer, in Settings, Sync."
-#define S_SYNC_KEYS "A: sync now   X: pair again   Y: about   B: back"
-#define S_SYNC_KEYS_UNPAIRED "X: pair with a computer   Y: about   B: back"
+#define S_SYNC_KEYS "A: sync now   X: pair again   B: back"
+#define S_SYNC_KEYS_UNPAIRED "X: pair with a computer   B: back"
 #define S_SYNCING "Syncing: %d of %d"
 #define S_SYNC_CONNECTING "Connecting to %s..."
 #define S_SYNC_DONE "Done: %d new or changed, %d removed."

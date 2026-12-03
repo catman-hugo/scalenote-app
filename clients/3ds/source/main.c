@@ -64,7 +64,7 @@ static const float SIZES[] = {0.42f, 0.5f, 0.6f, 0.72f, 0.86f};
 #define SIZE_COUNT (int)(sizeof SIZES / sizeof SIZES[0])
 #define SIZE_NORMAL 1
 
-typedef enum { MODE_LIST, MODE_PAGE, MODE_VIEW, MODE_ABOUT, MODE_SYNC, MODE_SCAN, MODE_UPDATE } Mode;
+typedef enum { MODE_LIST, MODE_PAGE, MODE_VIEW, MODE_SETTINGS, MODE_ABOUT, MODE_SYNC, MODE_SCAN, MODE_UPDATE } Mode;
 
 // What is known about a picture, drawing region or animation block of the open page.
 typedef struct {
@@ -702,7 +702,35 @@ static void draw_about_top(void) {
 static void draw_about_bottom(void) {
     draw_wrapped(S_CONTROLS, MARGIN, MARGIN, 0.42f, COLOUR_TEXT, BOTTOM_WIDTH - 2 * MARGIN);
     draw_text(S_ABOUT_HINT, MARGIN, 218.0f, 0.42f, COLOUR_SOFT, 0);
-    draw_switch(S_ABOUT_UPDATE);
+}
+
+// ---- settings (0.8.3) ----
+
+#define SETTINGS_COUNT 3
+#define SETTINGS_TOP 12.0f
+#define SETTINGS_ROW 36.0f
+static const char* const SETTINGS_ROWS[SETTINGS_COUNT] = {S_SETTINGS_SYNC, S_SETTINGS_ABOUT, S_SETTINGS_UPDATE};
+static int settings_row;
+
+static void draw_settings_top(void) {
+    draw_text(S_SETTINGS_TITLE, TOP_WIDTH / 2, 30.0f, 0.8f, COLOUR_ACCENT, C2D_AlignCenter);
+    char line[64];
+    snprintf(line, sizeof line, S_VERSION, SCALENOTE_VERSION);
+    draw_text(line, TOP_WIDTH / 2, 70.0f, 0.5f, COLOUR_SOFT, C2D_AlignCenter);
+    if (updater_state() == CHECK_NEWER) {
+        snprintf(line, sizeof line, S_UPDATE_NOTICE, updater_release()->version);
+        draw_text(line, TOP_WIDTH / 2, 110.0f, 0.45f, COLOUR_ACCENT, C2D_AlignCenter);
+    }
+}
+
+static void draw_settings_bottom(void) {
+    for (int row = 0; row < SETTINGS_COUNT; row++) {
+        float y = SETTINGS_TOP + (float)row * SETTINGS_ROW;
+        if (row == settings_row) C2D_DrawRectSolid(0, y, 0, BOTTOM_WIDTH, SETTINGS_ROW, COLOUR_SIDE);
+        draw_text(SETTINGS_ROWS[row], MARGIN * 2, y + 9, 0.6f, row == settings_row ? COLOUR_ACCENT : COLOUR_TEXT, 0);
+        C2D_DrawRectSolid(MARGIN, y + SETTINGS_ROW - 1, 0, BOTTOM_WIDTH - 2 * MARGIN, 1, COLOUR_LINE);
+    }
+    draw_text(S_SETTINGS_KEYS, MARGIN, 218.0f, 0.42f, COLOUR_SOFT, 0);
 }
 
 // ---- input ----
@@ -733,14 +761,16 @@ static void read_input(Input* in) {
     hidTouchRead(&in->touch);
 }
 
-static Mode back_from_about = MODE_LIST;
+// Where B goes from Settings: the list or the page it was opened from.
+static Mode back_from_settings = MODE_LIST;
 static touchPosition touch_start, touch_last;
 static bool touching, dragged;
 
 static Mode list_input(const Input* in) {
     if (in->pressed & KEY_SELECT) {
-        app.sync_message[0] = '\0';
-        return MODE_SYNC;
+        back_from_settings = MODE_LIST;
+        settings_row = 0;
+        return MODE_SETTINGS;
     }
     if ((in->pressed & KEY_B) && app.folder[0]) list_up();
     if (app.count == 0) return MODE_LIST;
@@ -775,8 +805,9 @@ static Mode page_input(const Input* in) {
         return MODE_LIST;
     }
     if (in->pressed & KEY_SELECT) {
-        back_from_about = MODE_PAGE;
-        return MODE_ABOUT;
+        back_from_settings = MODE_PAGE;
+        settings_row = 0;
+        return MODE_SETTINGS;
     }
     if (in->pressed & KEY_ZL) neighbour_page(-1);
     if (in->pressed & KEY_ZR) neighbour_page(1);
@@ -1121,11 +1152,7 @@ static void draw_scan_bottom(void) {
 }
 
 static Mode sync_input(const Input* in) {
-    if (in->pressed & KEY_B) return MODE_LIST;
-    if (in->pressed & KEY_Y) {
-        back_from_about = MODE_SYNC;
-        return MODE_ABOUT;
-    }
+    if (in->pressed & KEY_B) return MODE_SETTINGS;
     if (in->pressed & KEY_X) return scan_open();
     if ((in->pressed & KEY_A) && app.paired) sync_now();
     return MODE_SYNC;
@@ -1215,7 +1242,7 @@ static void update_now(void) {
 }
 
 static Mode update_input(const Input* in) {
-    if (in->pressed & KEY_B) return MODE_ABOUT;
+    if (in->pressed & KEY_B) return MODE_SETTINGS;
     if (in->pressed & KEY_X) updater_set_auto(!updater_auto());
     if (in->pressed & KEY_DDOWN) {
         const char* notes = updater_release()->notes;
@@ -1228,6 +1255,27 @@ static Mode update_input(const Input* in) {
     if ((in->pressed & KEY_DUP) && update_line > 0) update_line--;
     if ((in->pressed & KEY_A) && !update_done && updater_state() == CHECK_NEWER && updater_possible()) update_now();
     return MODE_UPDATE;
+}
+
+static Mode settings_input(const Input* in) {
+    if (in->pressed & (KEY_B | KEY_SELECT)) return back_from_settings;
+    if ((in->repeated & KEY_DOWN) && settings_row + 1 < SETTINGS_COUNT) settings_row++;
+    if ((in->repeated & KEY_UP) && settings_row > 0) settings_row--;
+    bool open = in->pressed & KEY_A;
+    if (in->pressed & KEY_TOUCH) {
+        float y = in->touch.py - SETTINGS_TOP;
+        if (y >= 0 && y < SETTINGS_COUNT * SETTINGS_ROW) {
+            settings_row = (int)(y / SETTINGS_ROW);
+            open = true;
+        }
+    }
+    if (!open) return MODE_SETTINGS;
+    if (settings_row == 0) {
+        app.sync_message[0] = '\0';
+        return MODE_SYNC;
+    }
+    if (settings_row == 1) return MODE_ABOUT;
+    return update_open();
 }
 
 // ---- start ----
@@ -1271,9 +1319,9 @@ int main(int argc, char** argv) {
             case MODE_LIST: mode = list_input(&in); break;
             case MODE_PAGE: mode = page_input(&in); break;
             case MODE_VIEW: mode = view_input(&in); break;
+            case MODE_SETTINGS: mode = settings_input(&in); break;
             case MODE_ABOUT:
-                if (in.pressed & (KEY_B | KEY_SELECT)) mode = back_from_about;
-                else if ((in.pressed & KEY_A) || ((in.pressed & KEY_TOUCH) && on_switch(in.touch))) mode = update_open();
+                if (in.pressed & (KEY_B | KEY_SELECT)) mode = MODE_SETTINGS;
                 break;
             case MODE_UPDATE: mode = update_input(&in); break;
             case MODE_SYNC: mode = sync_input(&in); break;
@@ -1289,6 +1337,7 @@ int main(int argc, char** argv) {
             case MODE_LIST: draw_list_top(); break;
             case MODE_PAGE: draw_page_part(TOP_LEFT, app.scroll, true); break;
             case MODE_VIEW: draw_view_top(); break;
+            case MODE_SETTINGS: draw_settings_top(); break;
             case MODE_ABOUT: draw_about_top(); break;
             case MODE_SYNC: draw_sync_top(); break;
             case MODE_SCAN: draw_scan_top(); break;
@@ -1303,6 +1352,7 @@ int main(int argc, char** argv) {
                 if (app.has_drawing && !app.failed) draw_switch(S_TO_DRAWING);
                 break;
             case MODE_VIEW: draw_view_bottom(); break;
+            case MODE_SETTINGS: draw_settings_bottom(); break;
             case MODE_ABOUT: draw_about_bottom(); break;
             case MODE_SYNC: draw_sync_bottom(); break;
             case MODE_SCAN: draw_scan_bottom(); break;
