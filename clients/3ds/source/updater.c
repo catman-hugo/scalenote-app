@@ -126,15 +126,17 @@ InstallResult updater_install(bool (*show)(void* user, size_t done), void* user)
     if (state != CHECK_NEWER || !updater_possible()) return INSTALL_DOWNLOAD;
     char name[64], url[256];
     if (!update_file_name(name, sizeof name, release.version, kind())) return INSTALL_DOWNLOAD;
-    uint8_t *signature = NULL, *file = NULL;
-    size_t signature_size = 0, size = 0;
+    uint8_t *manifest = NULL, *file = NULL;
+    size_t manifest_size = 0, size = 0;
+    char signature[UPDATE_SIGNATURE_LIMIT];
     // The address is built here from the version; none is taken from what GitHub sent.
-    snprintf(url, sizeof url, "%s/v%s/%s.minisig", UPDATE_DOWNLOAD_URL, release.version, name);
+    snprintf(url, sizeof url, "%s/v%s/%s", UPDATE_DOWNLOAD_URL, release.version, UPDATE_MANIFEST_NAME);
     InstallResult result = INSTALL_DOWNLOAD;
-    if (fetch(url, UPDATE_SIGNATURE_LIMIT, cacert_bin, cacert_bin_size, show, user, &signature, &signature_size)) {
+    if (fetch(url, UPDATE_MANIFEST_LIMIT, cacert_bin, cacert_bin_size, show, user, &manifest, &manifest_size) &&
+        update_signature((const char*)manifest, manifest_size, kind(), signature, sizeof signature)) {
         snprintf(url, sizeof url, "%s/v%s/%s", UPDATE_DOWNLOAD_URL, release.version, name);
         if (fetch(url, UPDATE_FILE_LIMIT, cacert_bin, cacert_bin_size, show, user, &file, &size)) {
-            if (!update_verify(file, size, (const char*)signature, signature_size, UPDATE_PUBLIC_KEY, name)) {
+            if (!update_verify(file, size, signature, strlen(signature), UPDATE_PUBLIC_KEY, name)) {
                 result = INSTALL_SIGNATURE;
             } else {
                 bool ok = envIsHomebrew() ? install_3dsx(file, size) : install_cia(file, size);
@@ -142,7 +144,7 @@ InstallResult updater_install(bool (*show)(void* user, size_t done), void* user)
             }
         }
     }
-    free(signature);
+    free(manifest);
     free(file);
     return result;
 }

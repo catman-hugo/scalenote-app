@@ -1066,3 +1066,11 @@ Context. Pairing froze the console. A wait that runs out of time returns a succe
 
 Decision. Follow devkitPro's camera/video example: keep one request pending, check for a timeout by name, and restart capture on the buffer error event.
 
+## 2026-12-03: the 3DS reads its update signature from latest.json
+
+Context. A release had a `.minisig` file next to each 3DS file, on top of `latest.json`, which already holds the signatures for computers.
+
+Decision (owner). `latest.json` also lists `3ds-3dsx` and `3ds-cia`, and the 3DS app reads only that. 0.8.2 still publishes `.minisig` files so that 0.8.1 can update to it; later versions do not. The signature and its check are the same as before.
+
+Cost. A 3DS still on 0.8.1 after that has to be updated by hand. If reading `latest.json` fails on a console, 0.8.2 cannot update itself either. The new way is first tried for real when 0.8.3 comes out.
+

@@ -116,14 +116,13 @@ bool update_pick(const char* text, size_t length, const char* current, const cha
         if (release < 0) break;
         int draft = json_get(&json, release, "draft");
         if (draft >= 0 && text[json.tokens[draft].start] == 't') continue;
-        char tag[24], name[64], signature[80];
+        char tag[24], name[64];
         int version[3];
         if (!json_string(&json, json_get(&json, release, "tag_name"), tag, sizeof tag)) continue;
         if (tag[0] != 'v' || !update_parse_version(tag, version) || compare(version, best) <= 0) continue;
         if (!update_file_name(name, sizeof name, tag + 1, kind)) continue;
-        snprintf(signature, sizeof signature, "%s.minisig", name);
         int assets = json_get(&json, release, "assets");
-        if (!has_asset(&json, assets, name) || !has_asset(&json, assets, signature)) continue;
+        if (!has_asset(&json, assets, name) || !has_asset(&json, assets, UPDATE_MANIFEST_NAME)) continue;
         memcpy(best, version, sizeof best);
         snprintf(out->version, sizeof out->version, "%s", tag + 1);
         chosen = release;
@@ -137,6 +136,17 @@ bool update_pick(const char* text, size_t length, const char* current, const cha
     }
     json_free(&json);
     return true;
+}
+
+bool update_signature(const char* text, size_t length, const char* kind, char* out, size_t size) {
+    char platform[16];
+    snprintf(platform, sizeof platform, "3ds-%s", kind);
+    Json json;
+    if (!size || !json_parse(&json, text, length, MAX_TOKENS)) return false;
+    int entry = json_get(&json, json_get(&json, 0, "platforms"), platform);
+    bool found = entry >= 0 && json_string(&json, json_get(&json, entry, "signature"), out, size) && out[0];
+    json_free(&json);
+    return found;
 }
 
 // Standard base64, ignoring line ends. Returns the number of bytes, or -1.

@@ -42,3 +42,10 @@ test("a signed file with no matching upload, or nothing signed at all, stops the
   assert.throws(() => latestJson("v9.9.9", [{ name: "ScaleNote_9.9.9_amd64.deb", size: 999, signature: "s" }], assets), /no single uploaded file/);
   assert.throws(() => latestJson("v9.9.9", [], assets), /no signed installers/);
 });
+
+test("the 3DS files are listed under their own keys, which the 3DS app looks for", () => {
+  const files = [["ScaleNote_9.9.9_3ds.3dsx", 700, "3ds-3dsx"], ["ScaleNote_9.9.9_3ds.cia", 800, "3ds-cia"]];
+  const uploaded = files.map(([name, size]) => ({ name, size, browser_download_url: `${URL9}/${name}` }));
+  const json = latestJson("v9.9.9", files.map(([name, size]) => ({ name, size, signature: `sig of ${name}\n` })), uploaded);
+  for (const [name, , key] of files) assert.deepEqual(json.platforms[key], { signature: `sig of ${name}`, url: `${URL9}/${name}` });
+});

@@ -12,4 +12,5 @@ Checked by the builder by reading and automatic tests. Not an outside review. Ev
 | Tabs read from the settings file are checked: text only, limited length and number | Unit test of `cleanTabs` |
 | Tab names and addresses are put on the page as text, never as markup | Reading `web/tabs.js` and `web/syncpairing.js` |
 | Smart typing only swaps fixed signs for fixed characters, in the page being typed | Unit and browser tests |
+| 3DS update: the signature now comes from the release's latest.json (size limit 64 KB, only the signature is taken from it; the file address is still built by the app). The file is checked against the same key and its own name | 3DS host tests; reading `clients/3ds/source/updater.c`. Not tried on a 3DS |
 | Open risks | Not tried: a pen or touch screen on Linux, pairing between real devices without an address, the 3DS changes. Anyone on the same network can announce a device showing a code and so use up the attempts of a search; the address can then be typed |
