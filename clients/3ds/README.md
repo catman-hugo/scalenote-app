@@ -44,7 +44,7 @@ Something past a limit is left out or shown as a short message. The rest of the 
 ## Buttons
 
 **In the list** (bottom screen):
-- D-pad up and down choose, and L and R move a screen at a time.
+- D-pad up and down choose, and L and R move a screen at a time. Holding a button keeps moving.
 - A or a tap opens a folder or page, and B goes back up a folder.
 - SELECT on the folder list opens Sync (A: sync, X: pair, Y: About); on a page it shows About. START quits.
 

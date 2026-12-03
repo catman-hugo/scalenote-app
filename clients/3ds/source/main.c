@@ -708,7 +708,7 @@ static void draw_about_bottom(void) {
 // ---- input ----
 
 typedef struct {
-    u32 pressed, held, released;
+    u32 pressed, held, released, repeated;
     int pad_x, pad_y;  // the circle pad, with its resting noise taken off
     touchPosition touch;
 } Input;
@@ -722,6 +722,8 @@ static int dead_zone(int value) {
 static void read_input(Input* in) {
     hidScanInput();
     in->pressed = hidKeysDown();
+    // Pressed this frame, or held long enough to come round again (for moving through lists).
+    in->repeated = hidKeysDownRepeat();
     in->held = hidKeysHeld();
     in->released = hidKeysUp();
     circlePosition pad;
@@ -742,10 +744,10 @@ static Mode list_input(const Input* in) {
     }
     if ((in->pressed & KEY_B) && app.folder[0]) list_up();
     if (app.count == 0) return MODE_LIST;
-    if ((in->pressed & KEY_DOWN) && app.selected + 1 < app.count) app.selected++;
-    if ((in->pressed & KEY_UP) && app.selected > 0) app.selected--;
-    if (in->pressed & (KEY_R | KEY_DRIGHT)) app.selected = app.selected + LIST_ROWS < app.count ? app.selected + LIST_ROWS : app.count - 1;
-    if (in->pressed & (KEY_L | KEY_DLEFT)) app.selected = app.selected > LIST_ROWS ? app.selected - LIST_ROWS : 0;
+    if ((in->repeated & KEY_DOWN) && app.selected + 1 < app.count) app.selected++;
+    if ((in->repeated & KEY_UP) && app.selected > 0) app.selected--;
+    if (in->repeated & (KEY_R | KEY_DRIGHT)) app.selected = app.selected + LIST_ROWS < app.count ? app.selected + LIST_ROWS : app.count - 1;
+    if (in->repeated & (KEY_L | KEY_DLEFT)) app.selected = app.selected > LIST_ROWS ? app.selected - LIST_ROWS : 0;
     bool open = in->pressed & KEY_A;
     if (in->pressed & KEY_TOUCH) {
         float y = in->touch.py - LIST_TOP;
@@ -949,10 +951,12 @@ static void sync_now(void) {
     } else {
         snprintf(app.sync_message, sizeof app.sync_message, S_SYNC_DONE, progress.fetched, progress.removed);
     }
-    // Folders, pages and folder colours may have changed: read them again from the top.
+    // Folders, pages and folder colours may have changed: read them again. The folder that was
+    // open stays open; one that is gone (or now empty) gives way to the top.
     looks_free(app.looks);
     app.looks = looks_load(VAULT_ROOT);
-    list_load("");
+    list_load(app.folder);
+    if (app.count == 0 && app.folder[0]) list_load("");
 }
 
 static void draw_sync_top(void) {
@@ -1205,6 +1209,8 @@ int main(int argc, char** argv) {
     // Random numbers for keys (sync.c); the network itself starts when it is first needed.
     psInit();
     app.paired = sync_load_pairing(&app.pairing);
+    // A held button moves again after a third of a second, then 15 times a second (in frames).
+    hidSetRepeatParameters(20, 4);
     app.text_buffer = C2D_TextBufNew(16384);
     app.measure_buffer = C2D_TextBufNew(1024);
     app.entries = calloc(VAULT_MAX_ENTRIES, sizeof *app.entries);
