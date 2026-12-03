@@ -1,2 +1,4 @@
 clients/3ds/tests/noise-vectors.txt text eol=lf
 clients/3ds/tests/qr-sample.pgm binary
+clients/3ds/data/cacert.bin -text
+clients/3ds/tests/update/* -text

@@ -49,6 +49,27 @@
     "B: back to the folder\n" \
     "SELECT on the folder list: sync with your computer"
 #define S_ABOUT_HINT "B: back"
+#define S_ABOUT_UPDATE "A  Update"
+
+// Updating the app (0.8.1).
+#define S_UPDATE_TITLE "Update"
+#define S_UPDATE_NOTICE "ScaleNote %s is available (About, then A)"
+#define S_UPDATE_YOURS "This 3DS: %s"
+#define S_UPDATE_NEWEST "Newest: %s"
+#define S_UPDATE_CHECKING "Checking..."
+#define S_UPDATE_CURRENT "This is the newest version."
+#define S_UPDATE_DOWNLOADING "Downloading: %u KB"
+#define S_UPDATE_DONE "Updated. Press START on the folder list to close ScaleNote, then open it again."
+#define S_UPDATE_NO_CONNECTION "Could not check for updates. Check the Wi-Fi, and that the date and time of the 3DS are right."
+#define S_UPDATE_STOPPED "The download did not finish. Nothing was changed."
+#define S_UPDATE_BAD_SIGNATURE "The downloaded file did not pass the check, so it was not installed."
+#define S_UPDATE_NOT_WRITTEN "The new version could not be installed. Is the SD card full?"
+#define S_UPDATE_NOT_FROM_HERE "This copy cannot replace itself. Start ScaleNote from the SD card or the HOME menu to update."
+#define S_UPDATE_KEYS_NEWER "A: update now   B: back\nD-pad up/down: what changed\nX: check at start on or off"
+#define S_UPDATE_KEYS "B: back\nX: check at start on or off"
+#define S_UPDATE_KEYS_DONE "B: back"
+#define S_UPDATE_AUTO_ON "Checks at start: on"
+#define S_UPDATE_AUTO_OFF "Checks at start: off"
 
 // Sync (0.8.0). The computer side is in Settings, Sync.
 #define S_SYNC_TITLE "Sync"

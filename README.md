@@ -6,7 +6,7 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 
 ## Current progress
 
-*Last updated: 2026-12-02. Latest version: 0.8.0 (sync with the 3DS). Releases happen by themselves when a new version is merged.*
+*Last updated: 2026-12-03. Latest version: 0.8.1 (the 3DS app can update itself). Releases happen by themselves when a new version is merged.*
 
 - **Done:**
   - a block editor with math, code, tables and footnotes;
@@ -15,9 +15,9 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
   - search, tags, links and page history;
   - sync between your own devices, with no account or cloud, and an optional home server;
   - sharing pages with people nearby;
-  - a 3DS app that reads your notes: the same folders, pages, pictures, drawings and animations, synced from your computer after pairing with a QR code.
+  - a 3DS app that reads your notes: the same folders, pages, pictures, drawings and animations, synced from your computer after pairing with a QR code, and updated from inside the app.
 - **Working on next (0.9.0):** writing on the 3DS, over the text and on the canvas, synced back.
-- **Not tried on a real device yet:** most of what came after 0.6.7. The 3DS app has been tried with 0.7.10; sync with the 3DS (0.8.0) has not.
+- **Not tried on a real device yet:** most of what came after 0.6.7. The 3DS app has been tried with 0.7.10; sync with the 3DS (0.8.0) and updating it (0.8.1) have not.
 
 The details, version by version, are in [PROGRESS.md](PROGRESS.md).
 

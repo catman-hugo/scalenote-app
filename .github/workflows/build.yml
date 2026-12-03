@@ -181,7 +181,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: The versions of the 3DS tools
-        run: dkp-pacman -Q devkitARM libctru citro2d citro3d 3dstools
+        run: dkp-pacman -Q devkitARM libctru citro2d citro3d 3dstools 3ds-curl 3ds-mbedtls 3ds-zlib
       - name: Build the app
         working-directory: clients/3ds
         run: |
@@ -202,7 +202,11 @@ jobs:
         working-directory: clients/3ds
         run: |
           version=$(cat /tmp/version)
+          # The title's own version, so the 3DS sees an update as newer. The last part holds 0 to 15.
+          IFS=. read -r major minor micro <<< "$version"
+          if [ "$micro" -gt 15 ]; then echo "::error::A 3DS title's last version number cannot be above 15."; exit 1; fi
           makerom -f cia -o "ScaleNote_${version}_3ds.cia" -rsf meta/app.rsf -target t -desc app:4 \
+            -major "$major" -minor "$minor" -micro "$micro" \
             -elf ScaleNote.elf -icon ScaleNote.smdh -exefslogo
           mv ScaleNote.3dsx "ScaleNote_${version}_3ds.3dsx"
           # The sample notes folder, as one file next to the app, for trying it before sync exists.
@@ -446,6 +450,28 @@ jobs:
 
       # Releases are made here, so every file in them is built by GitHub from the released code
       # (owner, 2026-11-30). On main, creating the release also makes the tag, on this very commit.
+      # The 3DS app updates itself only from files signed with the same key as the computer
+      # installers (clients/3ds/source/update.c). The signature is stored as <file>.minisig.
+      - uses: actions/setup-node@v6
+        if: env.SKIP != '1'
+        with:
+          node-version: lts/*
+      - name: Sign the 3DS files
+        if: env.SKIP != '1'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::warning::No signing key, so the 3DS cannot update itself to this version."
+            exit 0
+          fi
+          npm install --prefix "$RUNNER_TEMP/signer" --no-save @tauri-apps/cli@2.12.4
+          for file in built/*.3dsx built/*.cia; do
+            "$RUNNER_TEMP/signer/node_modules/.bin/tauri" signer sign "$file"
+            mv "$file.sig" "$file.minisig"
+          done
+
       - name: Create the release
         if: env.SKIP != '1'
         env:

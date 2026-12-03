@@ -21,6 +21,35 @@ AccessControlInfo:
   FileSystemAccess:
    - DirectSdmc
    - DirectSdmcWrite
+  # The list of makerom's template for ordinary apps, with am:net added so the app can install
+  # its own update (0.8.1), and ps:ps, which the app already uses for random numbers.
+  ServiceAccessControl:
+   - APT:U
+   - ac:u
+   - am:net
+   - boss:U
+   - cam:u
+   - cecd:u
+   - cfg:u
+   - dlp:FKCL
+   - dlp:SRVR
+   - dsp::DSP
+   - frd:u
+   - fs:USER
+   - gsp::Gpu
+   - hid:USER
+   - http:C
+   - mic:u
+   - ndm:u
+   - news:u
+   - nwm::UDS
+   - ptm:u
+   - ps:ps
+   - pxi:dev
+   - soc:U
+   - ssl:C
+   - y2r:u
+   - ir:u
 
 SystemControlInfo:
   SaveDataSize            : 0KB
