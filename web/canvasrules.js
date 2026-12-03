@@ -45,10 +45,10 @@ export const PEN_COLOURS = [
   "raspberry", "navy", "blue", "sky", "green", "lime",
   "ink", "charcoal", "grey", "silver",
 ];
-// Five line widths, picked with a slider. 0.7.11 added a finer line (1) for small labels and
-// dropped the thickest (12), which was rarely used. Any width up to 100 is still a valid file, so
-// lines drawn at 12 keep their width; a width that is not a stop is shown at the nearest one.
-export const PEN_WIDTHS = [1, 2, 4, 6, 8];
+// Six line widths, picked with a slider. 0.7.11 added a finer line (1) for small labels and
+// dropped the thickest (12); 0.8.2 brought that one back, because it was in use. Any width up to
+// 100 is a valid file; a width that is not a stop is shown at the nearest one.
+export const PEN_WIDTHS = [1, 2, 4, 6, 8, 12];
 // The width a new drawing starts with: the medium line, 4, as before.
 export const DEFAULT_PEN_WIDTH = 4;
 export function nearestWidthStop(width) {

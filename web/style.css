@@ -912,6 +912,7 @@ body.block-dragging .float-bar { visibility: hidden; }
 .canvas-line[data-size="2"] { height: 4px; }
 .canvas-line[data-size="3"] { height: 6px; }
 .canvas-line[data-size="4"] { height: 8px; }
+.canvas-line[data-size="5"] { height: 12px; }
 /* The eraser's size (0.7.8): a ring as big as the eraser, smaller than life in the button. */
 .canvas-eraser-size { display: block; flex: none; border: 1.5px solid var(--text); border-radius: 50%; }
 .canvas-eraser-size[data-size="0"] { width: 6px; height: 6px; }

@@ -644,9 +644,10 @@ test("pen lines are painted in a few runs of one width, not one paint call per p
   assert.equal(strokeRuns(steady, 2, Number.NaN).length, 1);
 });
 
-test("five line widths, the finest new in 0.7.11; the medium line is the default", () => {
-  assert.deepEqual(PEN_WIDTHS, [1, 2, 4, 6, 8]);
+test("six line widths, the thickest back in 0.8.2; the medium line is the default", () => {
+  assert.deepEqual(PEN_WIDTHS, [1, 2, 4, 6, 8, 12]);
   assert.equal(DEFAULT_PEN_WIDTH, 4);
-  assert.equal(nearestWidthStop(12), 4, "a line drawn at the old thickest width shows as the thickest stop");
+  assert.equal(nearestWidthStop(12), 5, "the thickest stop");
+  assert.equal(nearestWidthStop(100), 5, "anything wider shows as the thickest");
   assert.equal(nearestWidthStop(1), 0);
 });
