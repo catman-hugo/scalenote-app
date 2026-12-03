@@ -5,7 +5,7 @@ ScaleNote is a personal side project. It is made to learn how to build software 
 ## How the AI is used
 
 - Most of the code, tests and documentation are written by AI coding tools.
-- A human decides what gets built, tests every build on real devices, and reports what is wrong. The AI fixes it.
+- A human decides what gets built, tests every build on real devices (New 2DS XL, Xiaomi phone, Lenovo laptop (mint & win11), MSI pc (mint & tiny11)), and reports what is wrong. The AI fixes it.
 - The AI does not test on real hardware. It cannot check things like pen pressure, a specific phone or a specific Windows install. Those checks are done by a person, and `PROGRESS.md` says which ones have been done.
 
 ## How the code is reviewed
@@ -26,4 +26,4 @@ Comments in the code explain why a choice was made and how a part works, in plai
 
 ## Review status
 
-Nothing has been human-reviewed yet. There is no code yet.
+Only some small parts of the Javascript and Rust code have been human reviewed.
