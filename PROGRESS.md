@@ -1044,6 +1044,8 @@ Owner requests (2026-11-11). Release notes: `docs/release-notes/0.4.8.md`. Built
 
 ## Versions
 
+Owner, 2026-12-03: every release that changes the 3DS app also brings an update for another platform (computers or Android).
+
 | Version | What it adds | Status |
 |---|---|---|
 | 0.0 | Spikes: Tauri on Windows and Linux including pen pressure, an Android hello-world, an editor saving a markdown file | in progress. Builds for Windows, Linux and Android are made by GitHub and published as a release. Tested by hand: Linux (opens, mouse works) and Windows (mouse, touchpad, finger, pen pressure and eraser button work). Android phone: installs, runs and finger drawing works; the top bar was hidden under the status bar (fixed, not yet re-tested). Not tested: Android pen, Fedora, pen barrel button (does not work on the test pen in other apps either), tilt (not reported on the test pen), an editor saving a markdown file |
@@ -1095,10 +1097,10 @@ Owner requests (2026-11-11). Release notes: `docs/release-notes/0.4.8.md`. Built
 | 0.7.9 | Canvas feedback (2026-11-30): copy, paste and delete with the loop, and an eraser size | built |
 | 0.7.8 | The 3DS app reads the notes folder itself (owner, 2026-11-30): the laptop's folders with their icons, markdown pages over both screens, text size, pictures, drawing regions and animations; to try on a 3DS before sync | built |
 | 0.8.0 | The 3DS app, reading, finished (owner, 2026-11-28; moved to 0.8.0 on 2026-11-29): pairing by a QR code the 3DS scans, with the same encryption as the other devices; the pages chosen to keep on the 3DS synced to its SD card; reading pages with their PDF slides, scrolling and zooming. Barebones on purpose: for when the laptop is out of charge (plan: `docs/v0.8.0-3ds-plan.md`) | planned |
-| 0.9.0 | The 3DS app, taking notes (owner, 2026-11-28): drawing over the text, drawing on the page's canvas, pen tools (pen, highlighter, eraser, colours, widths, undo), and the new ink synced back and joined like ink from other devices | planned |
-| 0.10.0 | Organising and time (owner, 2026-11-28): tag colours and tag tools (suggestions while typing `#`, rename and merge), archive and bookmarks, reminders with notifications, date settings (first day of the week, week numbers, ISO dates) | planned |
+| 0.9.0 | The 3DS app, taking notes (owner, 2026-11-28): drawing over the text, drawing on the page's canvas, pen tools (pen, highlighter, eraser, colours, widths, undo), and the new ink synced back and joined like ink from other devices. With it, for computers and Android (moved from 0.10.0 on 2026-12-03): tag colours and tag tools (suggestions while typing `#`, rename and merge), archive and bookmarks | planned |
+| 0.10.0 | Organising and time: reminders with notifications, date settings (first day of the week, week numbers, ISO dates), and templates and daily notes (moved from 1.1 on 2026-12-03) | planned |
 | 1.0.0 | Hardening, accessibility, tests on every device (the 3DS included) | not started |
-| 1.1 | Planning and calendar, templates, daily notes | not started |
+| 1.1 | Planning and calendar | not started |
 | 1.2 | AI assistant and the model Cookbook | not started |
 | 1.3 | Memory | not started |
 | 1.4 | Study tools: flashcards, quizzes, spaced repetition | not started |
