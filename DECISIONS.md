@@ -12,6 +12,12 @@ Alternatives. What was not done, and why.
 Cost. What this gives up, and what it would take to undo it.
 ```
 
+## 2026-12-03: The calendar has its own date and time controls, and an event's automatic colour is not stored
+Context. The system date and time fields looked different per device (US order and AM/PM in the Linux app). The owner wants an event to take its folder's colour, and to be able to override it.
+Decision. ScaleNote draws its own date picker and time lists, always 24-hour with weeks from Monday. An event page gets `color: <name>` only when a colour is chosen by hand; otherwise the colour is looked up from the linked folder or page each time.
+Alternatives. Native fields: no control over their look. Copying the folder's colour into the event: it would go stale when the folder is recoloured, and could not be told apart from a choice.
+Cost. The controls are ours to keep accessible, and dates are not shown in other regional formats.
+
 ## 2026-11-03: Start a new repository instead of continuing the two earlier attempts
 Context. Two earlier attempts (a web client-server app and a local-first desktop app) stalled. One kept notes in a database with images inside, the other had a very large plan and little finished.
 Decision. Start fresh. Use the earlier attempts only as reference for ideas and for what went wrong.

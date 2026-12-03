@@ -6,11 +6,11 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 
 ## Current progress
 
-*Last updated: 2026-12-03. Latest version: 0.8.3 (daily notes, templates, an optional calendar, and a fix for the 3DS connection). Releases happen by themselves when a new version is merged.*
+*Last updated: 2026-12-03. Latest version: 0.8.3 (daily notes, templates, an optional calendar, and a fix for the 3DS connection). A remake of its calendar is built and not yet released. Releases happen by themselves when a new version is merged.*
 
 - **Done:**
   - a block editor with math, code, tables and footnotes, arrows as you type, and tabs on computers;
-  - daily notes, templates, and a calendar you can switch on;
+  - daily notes, templates, and a calendar, each off until you switch it on;
   - drawing with a pen on a canvas and over the text, with animations in steps, and copy and paste with the loop;
   - PDFs to read and write on;
   - search, tags, links and page history;
@@ -18,7 +18,7 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
   - sharing pages with people nearby;
   - a 3DS app that reads your notes: the same folders, pages, pictures, drawings and animations, synced from your computer after pairing with a QR code, and updated from inside the app.
 - **Working on next (0.8.4):** archive, tag colours, renaming and merging tags, tag suggestions.
-- **Not tried on a real device yet:** most of what came after 0.6.7, and all of 0.8.3. Updating the 3DS app from inside it and its pairing camera have been tried; syncing the 3DS has not worked yet and 0.8.3 is meant to fix it.
+- **Not tried on a real device yet:** most of what came after 0.6.7, all of 0.8.3, and the calendar remake. Updating the 3DS app from inside it and its pairing camera have been tried; syncing the 3DS has not worked yet and 0.8.3 is meant to fix it.
 
 The details, version by version, are in [PROGRESS.md](PROGRESS.md).
 
