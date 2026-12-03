@@ -81,5 +81,3 @@ ScaleNote is free software under the [GNU Affero General Public License, version
    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=catman-hugo/scalenote-app&type=date&legend=top-left" />
  </picture>
 </a>
-
-The chart is an image from star-history.com, loaded when this page is opened. The app itself does not use it.
