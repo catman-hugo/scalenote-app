@@ -985,14 +985,25 @@ typedef struct {
     u16* frame;
     QrScanner* scanner;
     Picture picture;
-    char failed[80];
+    Handle receive;      // set while a picture is on its way
+    Handle interrupted;  // signalled when the camera's buffer overflowed and capture stopped
+    bool restart;
+    u64 started;         // when the camera was turned on, in milliseconds
+    unsigned pictures;   // how many have arrived
 } Camera;
+
+// How long one frame waits for a picture, so that the buttons stay lively.
+#define CAMERA_WAIT 100000000LL  // nanoseconds
+#define CAMERA_SILENT 4000       // milliseconds without a first picture before saying so
 
 static Camera camera;
 
 static void camera_stop(void) {
     if (camera.on) {
         CAMU_StopCapture(PORT_CAM1);
+        if (camera.receive) svcCloseHandle(camera.receive);
+        if (camera.interrupted) svcCloseHandle(camera.interrupted);
+        camera.receive = camera.interrupted = 0;
         CAMU_Activate(SELECT_NONE);
         camExit();
     }
@@ -1005,6 +1016,8 @@ static void camera_stop(void) {
 }
 
 // The outer camera at the top screen's size, in RGB565, as libctru's camera service gives it.
+// The order of the calls, and the handling in camera_take, follow devkitPro's camera/video
+// example.
 static bool camera_start(void) {
     memset(&camera, 0, sizeof camera);
     camera.frame = malloc(CAMERA_WIDTH * CAMERA_HEIGHT * sizeof *camera.frame);
@@ -1016,25 +1029,46 @@ static bool camera_start(void) {
     camera.on = true;
     bool ok = R_SUCCEEDED(CAMU_SetSize(SELECT_OUT1, SIZE_CTR_TOP_LCD, CONTEXT_A)) &&
               R_SUCCEEDED(CAMU_SetOutputFormat(SELECT_OUT1, OUTPUT_RGB_565, CONTEXT_A)) &&
+              R_SUCCEEDED(CAMU_SetFrameRate(SELECT_OUT1, FRAME_RATE_30)) &&
               R_SUCCEEDED(CAMU_SetNoiseFilter(SELECT_OUT1, true)) &&
               R_SUCCEEDED(CAMU_SetAutoExposure(SELECT_OUT1, true)) &&
               R_SUCCEEDED(CAMU_SetAutoWhiteBalance(SELECT_OUT1, true)) &&
               R_SUCCEEDED(CAMU_SetTrimming(PORT_CAM1, false)) &&
               R_SUCCEEDED(CAMU_GetMaxBytes(&camera.transfer, CAMERA_WIDTH, CAMERA_HEIGHT)) &&
               R_SUCCEEDED(CAMU_SetTransferBytes(PORT_CAM1, camera.transfer, CAMERA_WIDTH, CAMERA_HEIGHT)) &&
-              R_SUCCEEDED(CAMU_Activate(SELECT_OUT1)) && R_SUCCEEDED(CAMU_ClearBuffer(PORT_CAM1)) &&
-              R_SUCCEEDED(CAMU_StartCapture(PORT_CAM1));
+              R_SUCCEEDED(CAMU_Activate(SELECT_OUT1)) &&
+              R_SUCCEEDED(CAMU_GetBufferErrorInterruptEvent(&camera.interrupted, PORT_CAM1)) &&
+              R_SUCCEEDED(CAMU_ClearBuffer(PORT_CAM1)) && R_SUCCEEDED(CAMU_StartCapture(PORT_CAM1));
+    camera.started = osGetTime();
     if (!ok) camera_stop();
     return ok;
 }
 
-// Takes one picture, waiting at most a third of a second for it.
+// Whether a new picture arrived in camera.frame. A picture that is not there yet stays on its
+// way and is looked for again next frame: asking for a second one meanwhile hangs the console.
 static bool camera_take(void) {
-    Handle event = 0;
-    if (R_FAILED(CAMU_SetReceiving(&event, camera.frame, PORT_CAM1, CAMERA_WIDTH * CAMERA_HEIGHT * 2, (s16)camera.transfer))) return false;
-    bool ok = R_SUCCEEDED(svcWaitSynchronization(event, 333000000LL));
-    svcCloseHandle(event);
-    return ok;
+    if (!camera.receive &&
+        R_FAILED(CAMU_SetReceiving(&camera.receive, camera.frame, PORT_CAM1, CAMERA_WIDTH * CAMERA_HEIGHT * 2, (s16)camera.transfer))) {
+        camera.receive = 0;
+        return false;
+    }
+    if (camera.restart) {
+        CAMU_StartCapture(PORT_CAM1);
+        camera.restart = false;
+    }
+    Handle events[2] = {camera.interrupted, camera.receive};
+    s32 index = -1;
+    Result result = svcWaitSynchronizationN(&index, events, 2, false, CAMERA_WAIT);
+    // Running out of time is not a failure code on the 3DS, so it must be asked for by name.
+    if (R_FAILED(result) || R_DESCRIPTION(result) == RD_TIMEOUT) return false;
+    svcCloseHandle(camera.receive);
+    camera.receive = 0;
+    if (index == 0) {  // the buffer overflowed: start capturing again
+        camera.restart = true;
+        return false;
+    }
+    camera.pictures++;
+    return true;
 }
 
 static Mode scan_open(void) {
@@ -1055,7 +1089,7 @@ static Mode scan_input(const Input* in) {
     Pixels pixels = {.pixels = camera.frame, .width = CAMERA_WIDTH, .height = CAMERA_HEIGHT};
     picture_update(&pixels, &camera.picture);
     // Reading a code takes a while on the 3DS: every third picture, so the preview stays smooth.
-    if (app.frame % 3 != 0) return MODE_SCAN;
+    if (camera.pictures % 3 != 0) return MODE_SCAN;
     char text[256];
     size_t length;
     qrscan_from_rgb565(camera.scanner, camera.frame);
@@ -1081,7 +1115,8 @@ static void draw_scan_top(void) {
 
 static void draw_scan_bottom(void) {
     draw_text(S_SCAN_TITLE, MARGIN, MARGIN, 0.6f, COLOUR_ACCENT, 0);
-    draw_wrapped(S_SCAN_HINT, MARGIN, 40.0f, 0.5f, COLOUR_TEXT, BOTTOM_WIDTH - 2 * MARGIN);
+    bool silent = !camera.pictures && osGetTime() - camera.started > CAMERA_SILENT;
+    draw_wrapped(silent ? S_SCAN_NO_PICTURE : S_SCAN_HINT, MARGIN, 40.0f, 0.5f, COLOUR_TEXT, BOTTOM_WIDTH - 2 * MARGIN);
     draw_text(S_SCAN_KEYS, MARGIN, 218.0f, 0.42f, COLOUR_SOFT, 0);
 }
 
