@@ -1307,7 +1307,8 @@ body.block-dragging .float-bar { visibility: hidden; }
 #settings[open].settings-dialog { display: block; }
 .settings-layout { display: grid; grid-template-columns: 12rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: 100%; }
 .settings-footer { grid-column: 2; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); padding: 0 var(--space-5) var(--space-4); }
-.settings-tabs { grid-row: 1 / 3; display: flex; flex-direction: column; gap: var(--space-1); flex: 0 0 12rem; padding: var(--space-4) var(--space-3); border-right: 1px solid var(--line); background: var(--bg-side); overflow-y: auto; }
+.settings-side { grid-row: 1 / 3; display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; padding: var(--space-4) var(--space-3); border-right: 1px solid var(--line); background: var(--bg-side); }
+.settings-tabs { display: flex; flex-direction: column; gap: var(--space-1); min-height: 0; overflow-y: auto; }
 .settings-tab { text-align: left; padding: var(--space-2) var(--space-3); border: 1px solid transparent; background: transparent; color: var(--text); font: inherit; border-radius: var(--radius); cursor: pointer; }
 .settings-tab:hover { background: var(--bg-hover); }
 .settings-tab[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
@@ -1339,14 +1340,17 @@ body.block-dragging .float-bar { visibility: hidden; }
   #settings.settings-dialog { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; border-radius: 0; border: 0; box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   .settings-layout { display: flex; flex-direction: column; }
   .settings-footer { padding: var(--space-2) var(--space-3) var(--space-3); border-top: 1px solid var(--line); }
-  .settings-tabs { flex: 1 1 auto; flex-direction: column; border-right: 0; border-bottom: 0; padding: var(--space-2) var(--space-3); gap: 0; }
+  .settings-side { flex: 1 1 auto; border-right: 0; padding: var(--space-2) var(--space-3); gap: var(--space-2); background: transparent; }
+  .settings-tabs { gap: 0; }
   .settings-tab { padding: var(--space-3); border-bottom: 1px solid var(--line); border-radius: 0; min-height: 44px; }
   .settings-tab[aria-selected="true"] { background: transparent; border-color: transparent; border-bottom-color: var(--line); font-weight: 400; }
   .settings-main { padding: var(--space-3); flex: 0 0 auto; }
   .settings-back { display: none; }
-  .settings-layout[data-view="list"] .settings-main > :not(.settings-search) { display: none; }
-  .settings-layout[data-view="list"] .settings-main { order: -1; }
+  .settings-layout[data-view="list"] .settings-main { display: none; }
   .settings-layout[data-view="page"] .settings-tabs { display: none; }
+  .settings-layout[data-view="page"]:not(.is-searching) .settings-side { display: none; }
+  /* While searching, the box stays on screen above the results. */
+  .settings-layout[data-view="page"].is-searching .settings-side { flex: 0 0 auto; }
   .settings-layout[data-view="page"] .settings-back { display: inline-block; }
   .settings-layout[data-view="page"] .settings-main { flex: 1 1 auto; min-height: 0; }
   /* The two fields of the pairing form stack on a phone: label above, field below. */
@@ -2212,7 +2216,9 @@ body.is-locked .toast { display: none; }
 .settings-search {
   width: 100%;
   box-sizing: border-box;
-  margin-bottom: 0.75rem;
+  flex: none;
+  color: var(--text);
+  font: inherit;
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: var(--radius);

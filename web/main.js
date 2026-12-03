@@ -517,7 +517,7 @@ function canvasSettingsRows() {
     keyRow.append(textElement("span", s.penKeyLabels[key], "setting-label"), pick);
     return keyRow;
   });
-  return [openRow, textElement("p", s.openInHint, "setting-hint"), row, textElement("p", s.penButtonHint, "setting-hint"), ...keyRows, textElement("p", s.penKeyHint, "setting-hint"), snapRow, textElement("p", s.snapShapesHint, "setting-hint"), pictureInkRow, textElement("p", s.pictureInkHint, "setting-hint"), edgeRow];
+  return [openRow, row, ...keyRows, textElement("p", s.penKeyHint, "setting-hint"), snapRow, textElement("p", s.snapShapesHint, "setting-hint"), pictureInkRow, textElement("p", s.pictureInkHint, "setting-hint"), edgeRow];
 }
 
 
@@ -540,7 +540,7 @@ function updateSettingsRows() {
     paintInstallButton(download);
     actions.append(download);
     if (release.downloadUrl && !selfUpdateKind) {
-      actions.append(buttonElement(s.openPage, () => openUrlOrWarn(release.url)), textElement("p", s.downloadHint, "setting-hint"));
+      actions.append(buttonElement(s.openPage, () => openUrlOrWarn(release.url)));
     }
   };
   const check = buttonElement(s.checkNow, async () => {
@@ -570,7 +570,7 @@ function updateSettingsRows() {
   const notesRow = document.createElement("label");
   notesRow.className = "setting-row";
   notesRow.append(textElement("span", s.showWhatsNew, "setting-label"), notes);
-  return [row, textElement("p", s.updatesHint, "setting-hint"), notesRow, textElement("p", s.showWhatsNewHint, "setting-hint"), check, result, actions, createInstallBar()];
+  return [row, notesRow, check, result, actions, createInstallBar()];
 }
 
 // The converted copy for Obsidian (see DECISIONS.md). Not offered on Android: the notes live in
