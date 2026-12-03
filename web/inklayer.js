@@ -11,6 +11,7 @@
 // - Like the canvas view, a pen or a mouse draws and a finger scrolls the page, unless "Finger
 //   draws" is on. The bar sits above the text instead of floating over it, so it never covers
 //   the first lines, and it looks and works like the toolbar of the canvas.
+import { nativePen, tipOnly } from "./penbridge.js";
 import { toggledTool } from "./penkeys.js";
 import { holdTouches } from "./touchhold.js";
 import { DEFAULT_PEN_WIDTH, DrawingHistory, LIMITS, PEN_COLOURS, PEN_WIDTHS, canAddItem, drawnWidth, nearestWidthStop, readableInk, strokeRuns, widthAt } from "./canvasrules.js";
@@ -566,7 +567,7 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     closeMenu();
     capture(event);
     // The eraser end of a pen erases for as long as it is held.
-    const erasing = state.tool === "eraser" || (event.pointerType === "pen" && (event.buttons & 32) !== 0);
+    const erasing = state.tool === "eraser" || (event.pointerType === "pen" && (event.buttons & 32) !== 0) || nativePen(event)?.eraser === true;
     if (erasing) {
       state.gesture = { kind: "erase", id: event.pointerId, hit: new Set() };
       eraseAt(sheetPoint(event));
@@ -665,12 +666,10 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     historyOf(d).record({ add: added });
     changed();
   }
-  surface.addEventListener("pointerdown", onDown);
   // While drawing over the text the layer moves the page itself for a finger (see onDown), so
   // the web view's own scrolling and zooming must not run as well. When the layer is off it
   // takes no touches at all.
   holdTouches(surface, () => state.active);
-  surface.addEventListener("pointermove", onMove);
   // A finger lifted from a two-finger scroll only ends it when it was the last one; any other
   // pointer that is not the one drawing changes nothing.
   const onUp = (cancelled) => (event) => {
@@ -684,8 +683,11 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     if (g && g.id !== undefined && g.id !== event.pointerId) return;
     finish(cancelled);
   };
-  surface.addEventListener("pointerup", onUp(false));
-  surface.addEventListener("pointercancel", onUp(true));
+  const pen = tipOnly({ down: onDown, move: onMove, up: onUp(false), cancel: onUp(true) });
+  surface.addEventListener("pointerdown", pen.down);
+  surface.addEventListener("pointermove", pen.move);
+  surface.addEventListener("pointerup", pen.up);
+  surface.addEventListener("pointercancel", pen.cancel);
   // A page that is not a place to be drawn on (a long press, a context menu) must not start a gesture.
   surface.addEventListener("contextmenu", (event) => event.preventDefault());
 

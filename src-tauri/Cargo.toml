@@ -48,6 +48,11 @@ tauri-plugin-single-instance = "=2.5.5"
 # The optional shortcut that opens a new page from anywhere (0.6.6), off until switched on.
 tauri-plugin-global-shortcut = "=2.4.1"
 
+# Asks GTK which device a pointer event came from, so a pen works on Linux (src/penbridge.rs).
+# The same version Tauri itself uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "=0.18.2"
+
 # Fingerprint or face unlock for the app lock (0.5.6). Android only; on a computer there is
 # nothing to use it with. Exact version, like every dependency here.
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]

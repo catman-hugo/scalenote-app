@@ -4,6 +4,8 @@
 // real tests. Commands return an error *code* (see `VaultError::code`) as text, and the
 // interface turns the code into a sentence from the language file.
 
+#[cfg(target_os = "linux")]
+mod penbridge;
 mod lock;
 mod secure;
 mod selfupdate;
@@ -1613,6 +1615,13 @@ pub fn run() {
             if let Ok(cwd) = std::env::current_dir() {
                 let args: Vec<String> = std::env::args().collect();
                 capture::take_arguments(&app.state::<capture::Waiting>(), &args, &cwd);
+            }
+            // Without this a pen on Linux only ever works as a mouse (see penbridge.rs).
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(error) = penbridge::watch(&window) {
+                    eprintln!("could not watch for a pen: {error}");
+                }
             }
             start_auto_sync(app.handle().clone());
             start_share_sync(app.handle().clone());

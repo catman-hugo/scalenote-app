@@ -3357,6 +3357,7 @@ dependencies = [
 name = "scalenote"
 version = "0.8.1"
 dependencies = [
+ "gtk",
  "keyring",
  "scalenote-core",
  "serde",
