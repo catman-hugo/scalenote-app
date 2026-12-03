@@ -1,0 +1,14 @@
+# Security checklist, version 0.8.2
+
+Checked by the builder by reading and automatic tests. Not an outside review. Everything from 0.8.1 still applies.
+
+| Item | Result |
+|---|---|
+| Pairing with only the code: the code is tried on at most 4 devices that announce they are showing a code. The code is never sent as it is (SPAKE2, as before), so a device that only pretends to show a code learns at most one guess about it | Reading `web/syncpairing.js` and `sync/pairing.rs`; browser test of which device is tried |
+| A wrong guess still costs the device showing a code one of its three attempts | Unchanged in Rust |
+| Addresses are not drawn on screen until Show is pressed; Copy writes only that address to the clipboard, only when pressed | Browser tests |
+| Linux pen and pinch: the scripts the app runs in the page from this hold one of three fixed words and numbers made by the app; nothing from the device is put in as text | Reading `src-tauri/src/penbridge.rs` |
+| Tabs read from the settings file are checked: text only, limited length and number | Unit test of `cleanTabs` |
+| Tab names and addresses are put on the page as text, never as markup | Reading `web/tabs.js` and `web/syncpairing.js` |
+| Smart typing only swaps fixed signs for fixed characters, in the page being typed | Unit and browser tests |
+| Open risks | Not tried: a pen or touch screen on Linux, pairing between real devices without an address, the 3DS changes. Anyone on the same network can announce a device showing a code and so use up the attempts of a search; the address can then be typed |

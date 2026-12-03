@@ -593,7 +593,6 @@ export const strings = {
     backupRestoreSkipped: " {skipped} files were left alone.",
     openIn: "Open pages in",
     smartTyping: "Arrows as you type: -> becomes →",
-    smartTypingHint: "Also <- ← , <-> ↔ , => ⇒ and <=> ⇔. Backspace straight after puts back what you typed. Not in code or formulas.",
     openInOptions: { text: "Text", canvas: "Canvas", split: "Split" },
     penButton: "Pen button",
     penButtonOptions: { erase: "Erases", select: "Selects with a loop", none: "Does nothing" },

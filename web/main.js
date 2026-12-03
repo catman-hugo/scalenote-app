@@ -544,7 +544,7 @@ function writingRows() {
   const row = document.createElement("label");
   row.className = "setting-row";
   row.append(textElement("span", s.smartTyping, "setting-label"), box);
-  return [row, textElement("p", s.smartTypingHint, "setting-hint")];
+  return [row];
 }
 
 function updateSettingsRows() {

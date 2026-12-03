@@ -2056,7 +2056,7 @@ await test("right-clicking a page renames it, and an open page follows its new n
   await page.locator(".note-body p").click();
   await page.keyboard.type(" more");
   await page.click('.tree-button[data-path="Plan.md"]', { button: "right" });
-  await page.click(".context-menu .menu-item");
+  await page.click('.context-menu .menu-item:has-text("Rename")');
   const input = page.locator(".inline-rename");
   assert.equal(await input.inputValue(), "Plan", "the .md ending is not shown");
   await input.fill("Schedule");

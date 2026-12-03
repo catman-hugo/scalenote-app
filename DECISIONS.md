@@ -1029,3 +1029,21 @@ Context. The owner's pen erases on Windows and not on Linux. WebKitGTK sets the 
 Decision. `src-tauri/src/penbridge.rs` watches the web view's button and motion events, reads the GDK source device and writes one of three fixed words into the page. `web/penbridge.js` treats a "mouse" event from a pen or eraser as that pen: the eraser erases, a middle or right button is the side button, and only the tip starts a line.
 Alternatives. An own native interface for Linux: a second app to keep in step. Bundling Chromium: offered by Tauri only in the 3.0 alpha, much bigger, and its pen handling on Linux not checked.
 Cost. A Linux-only dependency (gtk 0.18.2, which Tauri already uses). It relies on the system naming the eraser as an eraser device, which is not yet confirmed on the owner's pen.
+
+## 2026-12-03: Pairing needs only the code; the address is the fallback
+Context. The owner did not want to type an IP address, or show one by accident in a screenshot.
+Decision. With no address typed, the app listens for devices that are showing a code and tries the code on at most four, unpaired ones first. Addresses are drawn only after Show; Copy works without showing. The core and protocol are unchanged.
+Alternatives. A QR code: computers cannot scan it. Choosing a device from a list first: one more step, kept out.
+Cost. On a network that blocks the announcements the address is still needed. A device that only pretends to show a code can use up the search's tries, and learns at most one guess about the code.
+
+## 2026-12-03: Tabs only where there is room, and a plain click reuses the tab
+Context. Tabs were planned for computers.
+Decision. A page opened with a plain click takes the place of the one on show; Ctrl+click, the middle button or the menu add a tab. The row shows from two tabs on, not on screens 700 px wide or less. Tabs are kept per folder in the settings file. At most 20.
+Alternatives. A tab for every page opened: the row fills up without anyone asking.
+Cost. Phones have no tabs. In a browser, Ctrl+W and Ctrl+Tab stay the browser's own.
+
+## 2026-12-03: Smart typing writes the arrow itself, and the font stops drawing look-alikes
+Context. Inter draws "->" as an arrow by itself, so typed signs already looked changed.
+Decision. A Tiptap input rule puts the Unicode arrow in the note (Backspace undoes it). Contextual ligatures are off in the whole app, so the screen shows what is in the file. On by default.
+Alternatives. Keeping "->" in the file and only drawing an arrow: other apps and the 3DS would show something else.
+Cost. Other font niceties that depend on context are off too.
