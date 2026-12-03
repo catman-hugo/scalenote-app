@@ -14,8 +14,10 @@ Owner, 2026-12-03: "build all of that as v0.8.2". Branch `feature/v0.8.2-tabs-an
 - **Smart typing** (`web/smarttyping.js`): `->`, `<-`, `<->`, `=>`, `<=>` become arrows, not in code, formulas or link names; Settings, Look.
 - **Tabs** (`web/tabrules.js`, `web/tabs.js`): computers and wide screens, shown from two tabs, kept per folder. Not on narrow screens.
 - **3DS:** a held button keeps moving through lists; after a sync the open folder stays open. Only compiled by GitHub.
+- **Found by the owner testing 0.8.1, fixed here before release:** the 3DS pairing camera showed nothing and froze the console; pinching on a Linux touch screen magnified the whole window; "Pair a 3DS" without a usable network said a code was refused. A touchpad pinch did nothing on the canvas in 0.8.1: 0.8.2 listens for it, not confirmed.
+- **Asked, not decided:** connecting by device ID instead of an address.
 - **Tested here:** unit tests, browser tests, screenshots of tabs, the Look and Sync settings in light and dark, a Linux build of the app, 3DS host tests.
-- **Not tried:** a pen or touch screen on Linux with this version, pairing two real devices with only the code (also with an Android phone), Ctrl+W and Ctrl+Tab in the packaged apps, anything on the 3DS, including the first update from inside the app (install 0.8.1 by hand first).
+- **Not tried:** a pen or touch screen on Linux with this version, pairing two real devices with only the code (also with an Android phone), Ctrl+W and Ctrl+Tab in the packaged apps, anything on the 3DS, including the camera fix and the first update from inside the app (install 0.8.1 by hand first); the Linux pinch fixes on a touch screen and a touchpad. The 3DS needs a home network or hotspot that does not ask for a username.
 
 ## 0.8.1: built, not tried on a 3DS; the Linux eraser and rear button work
 

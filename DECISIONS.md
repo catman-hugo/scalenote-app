@@ -1047,3 +1047,22 @@ Context. Inter draws "->" as an arrow by itself, so typed signs already looked c
 Decision. A Tiptap input rule puts the Unicode arrow in the note (Backspace undoes it). Contextual ligatures are off in the whole app, so the screen shows what is in the file. On by default.
 Alternatives. Keeping "->" in the file and only drawing an arrow: other apps and the 3DS would show something else.
 Cost. Other font niceties that depend on context are off too.
+
+## 2026-12-03: Linux, the web view's own pinch zoom is switched off
+
+Context. On a Linux touch screen, pinching beside the canvas magnified the whole window, sidebar included, with parts of the screen going blank. Cancelling touch events (the drawing surfaces already do) only protects those surfaces.
+
+Decision. WebKitGTK keeps its zoom gesture under the name `wk-view-zoom-gesture` (WebKitWebViewBase.cpp, GTK 3 build). `penbridge.rs` takes it and sets it to receive no events. It is the one `unsafe` block there. The app's own zoom (canvas pinch, Ctrl + and Ctrl -) is unchanged.
+
+Alternatives. Claiming the fingers with a gesture of our own (rejected: the web view would then never see them lifted). Cancelling touches on the whole page (rejected: lists could no longer be scrolled with a finger).
+
+Cost. The name is internal to WebKitGTK. If it changes, the window magnifies again and a line is written to the log.
+
+Touchpads. GTK 3.24.41 already asks the X server for touchpad pinches, so no separate reader is needed; whether they now reach the canvas is not confirmed on a device.
+
+## 2026-12-03: 3DS, one camera picture on its way at a time
+
+Context. Pairing froze the console. A wait that runs out of time returns a success code on the 3DS, so a picture that had not arrived was treated as received and a second one was asked for.
+
+Decision. Follow devkitPro's camera/video example: keep one request pending, check for a timeout by name, and restart capture on the buffer error event.
+

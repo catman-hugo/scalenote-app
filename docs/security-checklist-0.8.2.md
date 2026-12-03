@@ -8,6 +8,7 @@ Checked by the builder by reading and automatic tests. Not an outside review. Ev
 | A wrong guess still costs the device showing a code one of its three attempts | Unchanged in Rust |
 | Addresses are not drawn on screen until Show is pressed; Copy writes only that address to the clipboard, only when pressed | Browser tests |
 | Linux pen and pinch: the scripts the app runs in the page from this hold one of three fixed words and numbers made by the app; nothing from the device is put in as text | Reading `src-tauri/src/penbridge.rs` |
+| Linux: one `unsafe` block takes the web view's own zoom gesture by name to switch it off; it only takes a counted reference, and does nothing when the name is not there | Reading `src-tauri/src/penbridge.rs`; started the Linux build in a virtual screen and saw the gesture found |
 | Tabs read from the settings file are checked: text only, limited length and number | Unit test of `cleanTabs` |
 | Tab names and addresses are put on the page as text, never as markup | Reading `web/tabs.js` and `web/syncpairing.js` |
 | Smart typing only swaps fixed signs for fixed characters, in the page being typed | Unit and browser tests |
