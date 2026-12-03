@@ -4,6 +4,8 @@
 #include <string.h>
 
 #include "check.h"
+#include "link.h"
+#include "platform.h"
 #include "sync.h"
 
 int failures = 0;
@@ -15,7 +17,17 @@ static bool parse(const char* text, Pairing* p, uint8_t secret[32]) {
     return sync_parse_qr(text, strlen(text), p, secret);
 }
 
+// Nothing listens on port 1: the connection must fail at once, not wait out the time limit.
+static void a_closed_port_fails_at_once(void) {
+    static Link link;
+    uint8_t key[NOISE_KEY_LEN] = {1};
+    uint64_t start = platform_millis();
+    CHECK(link_open(&link, "127.0.0.1", 1, key, NULL, key) == LINK_NO_CONNECTION);
+    CHECK(platform_millis() - start < LINK_CONNECT_MS / 2);
+}
+
 int main(void) {
+    a_closed_port_fails_at_once();
     Pairing p;
     uint8_t secret[32];
     char text[300];

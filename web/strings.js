@@ -458,8 +458,8 @@ export const strings = {
     readerPairStop: "Hide the code",
     readerQrLabel: "QR code for pairing a 3DS",
     readerSteps: [
-      "On the 3DS, open ScaleNote and press SELECT.",
-      "Choose Pair with a computer, and hold the code in front of the outer camera.",
+      "On the 3DS, open ScaleNote, press SELECT and choose Sync.",
+      "Press X, and hold the code in front of the outer camera.",
       "The 3DS and this device must be on the same Wi-Fi.",
     ],
     readerPairEnded: "The QR code is closed.",

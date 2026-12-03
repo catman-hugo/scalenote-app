@@ -4,7 +4,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
-#include <poll.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -12,33 +11,51 @@
 #include "../vendor/monocypher.h"
 #include "platform.h"
 
-// The socket is non-blocking, and every wait goes through poll with a time limit.
-static bool wait_for(int socket, short events, int ms) {
-    struct pollfd p = {.fd = socket, .events = events, .revents = 0};
-    int ready = poll(&p, 1, ms);
-    return ready == 1 && (p.revents & events) != 0;
+// The socket is non-blocking, and every wait has a time limit. Nothing here asks poll() or
+// SO_ERROR whether the socket is ready: on a real 3DS, 0.8.2 connected and then waited for a
+// "ready to write" that never came, and other 3DS programs report that SO_ERROR still says
+// "in progress" there once connected. So the operation itself is simply tried again.
+#define PAUSE_MS 5
+
+// True while there is time left, after a short pause.
+static bool wait_a_moment(uint64_t deadline) {
+    if (platform_millis() >= deadline) return false;
+    platform_pause(PAUSE_MS);
+    return true;
+}
+
+static bool try_again_later(int error) {
+    return error == EAGAIN || error == EWOULDBLOCK || error == EINTR;
 }
 
 static bool send_all(int socket, const uint8_t* data, size_t size) {
+    uint64_t deadline = platform_millis() + LINK_WAIT_MS;
     while (size > 0) {
-        if (!wait_for(socket, POLLOUT, LINK_WAIT_MS)) return false;
         ssize_t sent = send(socket, data, size, 0);
-        if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) continue;
+        if (sent < 0 && try_again_later(errno)) {
+            if (!wait_a_moment(deadline)) return false;
+            continue;
+        }
         if (sent <= 0) return false;
         data += sent;
         size -= (size_t)sent;
+        deadline = platform_millis() + LINK_WAIT_MS;  // the limit is for silence, not the whole file
     }
     return true;
 }
 
 static bool recv_all(int socket, uint8_t* data, size_t size) {
+    uint64_t deadline = platform_millis() + LINK_WAIT_MS;
     while (size > 0) {
-        if (!wait_for(socket, POLLIN, LINK_WAIT_MS)) return false;
         ssize_t got = recv(socket, data, size, 0);
-        if (got < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) continue;
+        if (got < 0 && try_again_later(errno)) {
+            if (!wait_a_moment(deadline)) return false;
+            continue;
+        }
         if (got <= 0) return false;  // 0: the computer closed the connection
         data += got;
         size -= (size_t)got;
+        deadline = platform_millis() + LINK_WAIT_MS;
     }
     return true;
 }
@@ -61,6 +78,17 @@ static bool recv_frame(int socket, uint8_t* out, size_t limit, size_t* size) {
     return recv_all(socket, out, *size);
 }
 
+// Asking to connect again is how the result is read: success or "already connected" means done,
+// "in progress" means not yet, anything else means it failed.
+static bool finish_connect(int socket, const struct sockaddr_in* address) {
+    uint64_t deadline = platform_millis() + LINK_CONNECT_MS;
+    for (;;) {
+        if (connect(socket, (const struct sockaddr*)address, sizeof *address) == 0 || errno == EISCONN) return true;
+        if (errno != EINPROGRESS && errno != EALREADY && !try_again_later(errno)) return false;
+        if (!wait_a_moment(deadline)) return false;
+    }
+}
+
 static int connect_to(const char* host, uint16_t port) {
     struct sockaddr_in address;
     memset(&address, 0, sizeof address);
@@ -70,21 +98,9 @@ static int connect_to(const char* host, uint16_t port) {
     int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return -1;
     int flags = fcntl(s, F_GETFL, 0);
-    if (flags < 0 || fcntl(s, F_SETFL, flags | O_NONBLOCK) != 0) {
+    if (flags < 0 || fcntl(s, F_SETFL, flags | O_NONBLOCK) != 0 || !finish_connect(s, &address)) {
         close(s);
         return -1;
-    }
-    if (connect(s, (struct sockaddr*)&address, sizeof address) != 0) {
-        if (errno != EINPROGRESS && errno != EALREADY) {
-            close(s);
-            return -1;
-        }
-        int problem = 0;
-        socklen_t length = sizeof problem;
-        if (!wait_for(s, POLLOUT, LINK_CONNECT_MS) || getsockopt(s, SOL_SOCKET, SO_ERROR, &problem, &length) != 0 || problem != 0) {
-            close(s);
-            return -1;
-        }
     }
     return s;
 }

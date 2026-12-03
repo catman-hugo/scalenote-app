@@ -9,6 +9,7 @@
 #include <3ds.h>
 #else
 #include <sys/random.h>
+#include <time.h>
 #endif
 
 bool platform_random(void* out, size_t size) {
@@ -49,4 +50,23 @@ bool platform_replace(const char* temp, const char* path) {
     if (rename(temp, path) == 0) return true;
     remove(path);
     return rename(temp, path) == 0;
+}
+
+uint64_t platform_millis(void) {
+#ifdef __3DS__
+    return osGetTime();
+#else
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
+#endif
+}
+
+void platform_pause(unsigned ms) {
+#ifdef __3DS__
+    svcSleepThread((s64)ms * 1000000LL);
+#else
+    struct timespec wait = {.tv_sec = ms / 1000, .tv_nsec = (long)(ms % 1000) * 1000000L};
+    nanosleep(&wait, NULL);
+#endif
 }
