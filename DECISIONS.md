@@ -1023,3 +1023,9 @@ Context. The owner asked for an update button on the 3DS (0.8.1).
 Decision. The app reads the public release list over HTTPS with libcurl and Mbed TLS (devkitPro portlibs `3ds-curl` and `3ds-mbedtls`, from the pinned build image; curl licence and Apache 2.0), with Mozilla's certificate list from certifi 2026.11.20 (MPL 2.0) in `data/cacert.bin`. The release job signs the `.cia` and `.3dsx` with the computer app's updater key; the 3DS checks the signature with Monocypher before installing. A check at start is on by default; installing is always asked.
 Alternatives. The computer passing the update on over sync: needs the computer on and a recent version there. The 3DS's own web service: too old for GitHub's TLS.
 Cost. A bigger app. The certificate list ages and is refreshed by replacing the file. A new signing key would mean installing by hand once.
+
+## 2026-12-03: On Linux the app asks GTK what the pointer is
+Context. The owner's pen erases on Windows and not on Linux. WebKitGTK sets the pointer type of every GDK pointer event to "mouse" (`Source/WebKit/Shared/gtk/WebEventFactory.cpp`), so the page cannot tell a pen, its eraser end or a finger apart.
+Decision. `src-tauri/src/penbridge.rs` watches the web view's button and motion events, reads the GDK source device and writes one of three fixed words into the page. `web/penbridge.js` treats a "mouse" event from a pen or eraser as that pen: the eraser erases, a middle or right button is the side button, and only the tip starts a line.
+Alternatives. An own native interface for Linux: a second app to keep in step. Bundling Chromium: offered by Tauri only in the 3.0 alpha, much bigger, and its pen handling on Linux not checked.
+Cost. A Linux-only dependency (gtk 0.18.2, which Tauri already uses). It relies on the system naming the eraser as an eraser device, which is not yet confirmed on the owner's pen.

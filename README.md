@@ -6,7 +6,7 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 
 ## Current progress
 
-*Last updated: 2026-12-03. Latest version: 0.8.1 (the 3DS app can update itself). Releases happen by themselves when a new version is merged.*
+*Last updated: 2026-12-03. Latest version: 0.8.1 (the 3DS app can update itself, tidier Settings, a Linux pen fix). Releases happen by themselves when a new version is merged.*
 
 - **Done:**
   - a block editor with math, code, tables and footnotes;
@@ -17,14 +17,14 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
   - sharing pages with people nearby;
   - a 3DS app that reads your notes: the same folders, pages, pictures, drawings and animations, synced from your computer after pairing with a QR code, and updated from inside the app.
 - **Working on next (0.9.0):** writing on the 3DS, over the text and on the canvas, synced back; on computers and Android, tag colours and tools, archive and bookmarks.
-- **Not tried on a real device yet:** most of what came after 0.6.7. The 3DS app has been tried with 0.7.10; sync with the 3DS (0.8.0) and updating it (0.8.1) have not.
+- **Not tried on a real device yet:** most of what came after 0.6.7. The 3DS app has been tried with 0.7.10; sync with the 3DS (0.8.0), updating it and the Linux pen fix (0.8.1) have not.
 
 The details, version by version, are in [PROGRESS.md](PROGRESS.md).
 
 ## What is planned
 
 - **0.9.0:** writing on the 3DS, over the text and on the canvas, synced back; on computers and Android, tag colours and tools, archive and bookmarks.
-- **0.10.0:** tag colours and tools, archive and bookmarks, reminders and date settings.
+- **0.10.0:** reminders and date settings.
 - **1.0.0:** notes, drawing and sync working well on phone, tablet, laptop and desktop.
 - **Later:** a calendar, templates, flashcards, importers from other apps, and an optional study assistant (off by default, and completely absent until you turn it on). The public release is 2.0.0, after a security review.
 

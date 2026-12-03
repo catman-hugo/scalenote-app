@@ -11,4 +11,5 @@ Checked by the builder by reading and automatic tests. Not an outside review. Ev
 | Installing is only ever started by pressing A | Reading |
 | The CIA may now use `am:net` (installing titles) | `meta/app.rsf` |
 | Signing key stays a repository secret, used only in the release job | `build.yml` |
+| Linux pen: the only script the app runs in the page from this is one of three fixed words; nothing from the device is put into it | Reading `src-tauri/src/penbridge.rs` |
 | Open risks | Not tried on a 3DS. The signature check cannot be tried against the real release key until a release is signed. The bundled certificate list and devkitPro's curl 8.4.0 and Mbed TLS 2.28 are only as new as the build |
