@@ -69,6 +69,8 @@ import { watchVault } from "./vaultwatch.js";
 import { cleanTabs, closeTab, dropTabs, newTab, noTabs, remapTabs, showTab, tabAlong } from "./tabrules.js";
 import { drawTabs } from "./tabs.js";
 import { strings } from "./strings.js";
+import { dailyNote, isoDate, newPage, templatesIn } from "./daynotes.js";
+import { openTemplates } from "./templatebox.js";
 
 const SAVE_DELAY_MS = 600;
 const BACKLINK_DELAY_MS = 300;
@@ -96,7 +98,7 @@ const app = {
   // The pages with a tab in this folder (tabrules.js), and the page that was last put on show.
   tabs: noTabs(),
   tabShown: null,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false },
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false },
   entries: [],
   // What this device keeps offline: { choices, notHere } (offlinerules.js). Empty where the
   // backend has no such list (the browser) or before the first answer.
@@ -236,6 +238,8 @@ async function loadSettings() {
       smartTyping: parsed.smartTyping !== false,
       // The tabs of each folder.
       tabs: Object.fromEntries(Object.entries(parsed.tabs && typeof parsed.tabs === "object" ? parsed.tabs : {}).slice(0, 20).map(([vault, tabs]) => [vault, cleanTabs(tabs)])),
+      // The calendar. Off unless turned on.
+      calendar: parsed.calendar === true,
       // Shapes snap to a grid unless turned off.
       snapShapes: parsed.snapShapes !== false,
       // Ink on a picture keeps the colours of a light page in a dark theme. Off unless turned on.
@@ -544,7 +548,20 @@ function writingRows() {
   const row = document.createElement("label");
   row.className = "setting-row";
   row.append(textElement("span", s.smartTyping, "setting-label"), box);
-  return [row];
+
+  const calendar = document.createElement("input");
+  calendar.type = "checkbox";
+  calendar.id = "calendarOn";
+  calendar.checked = app.settings.calendar;
+  calendar.addEventListener("change", () => {
+    app.settings.calendar = calendar.checked;
+    paintCalendarButton();
+    saveSettings();
+  });
+  const calendarRow = document.createElement("label");
+  calendarRow.className = "setting-row";
+  calendarRow.append(textElement("span", strings.calendar.setting, "setting-label"), calendar);
+  return [row, calendarRow, textElement("p", strings.calendar.settingHint, "setting-hint")];
 }
 
 function updateSettingsRows() {
@@ -1137,6 +1154,7 @@ function deviceSettingsRows() {
     clearTimeout(armed);
     armed = null;
     app.settings = resetSettings(app.settings);
+      paintCalendarButton();
     applyLook();
     repaintCanvasBlocks();
     await saveSettings();
@@ -2347,6 +2365,7 @@ async function moveEntry(path, folder) {
     const newPath = await backend.move(path, folder);
     remapPaths(path, newPath);
     await carryFolderIcons(path, newPath);
+    await carryEventFolders(path, newPath);
     if (folder) app.expanded.add(folder); // so the result can be seen
   } catch (error) {
     logProblem("move failed", error);
@@ -2391,6 +2410,7 @@ function renameEntryInline(node, button) {
         const newPath = await backend.rename(path, wanted);
         remapPaths(path, newPath);
         await carryFolderIcons(path, newPath);
+        await carryEventFolders(path, newPath);
         if (app.current) el("title").value = noteTitle(app.current.path);
         await applyLinkUpdates(plan, path, newPath);
       } catch (error) {
@@ -2557,12 +2577,15 @@ function openSearch() {
   const commands = [
     { label: c.newNote, run: createNote },
     { label: c.fromClipboard, run: newPageFromClipboard },
+    { label: c.daily, run: () => openDailyNote() },
+    { label: c.template, run: openTemplatesDialog },
     { label: c.newFolder, run: createFolder },
     { label: c.settings, run: () => el("openSettings").click() },
     { label: c.trash, run: openTrashDialog },
     { label: c.tags, run: () => openTagsDialog() },
     { label: c.sidebar, run: toggleSidebar },
   ];
+  if (app.settings.calendar) commands.push({ label: c.calendar, run: showCalendar });
   if (app.current) commands.push({ label: c.favorite, run: toggleFavorite }, { label: c.history, run: openHistoryDialog }, { label: strings.ink.command, run: startInk }, { label: c.canvas, run: toggleCanvas }, { label: c.split, run: toggleSplit }, { label: c.source, run: toggleSource });
   if (app.current && !isAndroid) commands.push({ label: c.exportPage, run: exportCurrentPage }, { label: c.printPage, run: printCurrentPage });
   openPalette(el("palette"), {
@@ -3496,6 +3519,133 @@ async function renameCurrent() {
   }
 }
 
+// ---------- daily notes, templates and the calendar (0.8.3) ----------
+
+// Opens a page that was just made, with its folders unfolded.
+async function showMade(path) {
+  for (let dir = parentOf(path); dir; dir = parentOf(dir)) app.expanded.add(dir);
+  await refreshTree();
+  await openNote(path);
+  closeSidebarOnPhone();
+}
+
+let openingDaily = false;
+
+async function openDailyNote(iso = isoDate(new Date())) {
+  // Two quick presses must not make "2026-03-15" and "2026-03-15 2".
+  if (openingDaily) return;
+  openingDaily = true;
+  try {
+    if (app.autosave) await app.autosave.flush();
+    // The list is asked again: a sync may just have brought today's note.
+    const { entries } = await backend.tree();
+    const path = await dailyNote(backend, entries, iso, new Date());
+    if (app.offline.notHere.includes(path)) await openMissing(path);
+    else await showMade(path);
+  } catch (error) {
+    logProblem("daily note failed", error);
+    showBanner(strings.daily.failed);
+  } finally {
+    openingDaily = false;
+  }
+}
+
+function openTemplatesDialog() {
+  // Read now: the folder the page will go in is the one chosen when the box was opened.
+  const parent = creationFolder();
+  openTemplates(el("templateBox"), templatesIn(app.entries), async (template, title) => {
+    try {
+      if (app.autosave) await app.autosave.flush();
+      await showMade(await newPage(backend, { parent, title: title || strings.newNoteTitle, template, now: new Date() }));
+    } catch (error) {
+      logProblem("new page from template failed", error);
+      showBanner(strings.templates.failed);
+    }
+  });
+}
+
+function paintCalendarButton() {
+  el("openCalendar").hidden = !app.settings.calendar;
+}
+
+const folderPaths = () => app.entries.filter((entry) => entry.kind === "folder").map((entry) => entry.path);
+const calendarState = {};
+
+// The calendar's code is only fetched when it is used, so a switched-off calendar costs nothing.
+async function showCalendar() {
+  if (!app.settings.calendar) return;
+  const dialog = el("calendarBox");
+  if (dialog.open) return;
+  try {
+    if (app.autosave) await app.autosave.flush();
+    const [{ openCalendar }, store] = await Promise.all([import("./calendarview.js"), import("./calendarstore.js")]);
+    const editor = el("eventBox");
+    editor.addEventListener("leave-calendar", () => dialog.close(), { once: true });
+    await openCalendar(dialog, editor, calendarApi(store), calendarState);
+  } catch (error) {
+    logProblem("calendar failed", error);
+    showBanner(strings.calendar.failed);
+  }
+}
+
+function calendarApi(store) {
+  // The open page may be the event being changed: save it first, and read it again after.
+  const change = async (work) => {
+    if (app.autosave) await app.autosave.flush();
+    await work();
+    await refreshTree();
+    await reloadOpenPage();
+  };
+  return {
+    load: async () => {
+      const { entries } = await backend.tree();
+      return store.loadEvents(backend, entries, app.offline.notHere);
+    },
+    pages: notePaths,
+    folders: folderPaths,
+    save: (event, title, fields) =>
+      change(async () => {
+        const name = title || (event ? event.title : strings.calendar.untitled);
+        if (!event) return store.createEvent(backend, app.entries, name, fields);
+        if (!(await store.updateEvent(backend, event.path, fields))) throw new Error("cannot change");
+        if (name === event.title) return;
+        // The title is the file name, so changing it is a rename, links and all.
+        await reloadOpenPage();
+        const plan = await planLinkUpdates(event.path);
+        const path = await backend.rename(event.path, name);
+        remapPaths(event.path, path);
+        if (app.current) el("title").value = noteTitle(app.current.path);
+        await refreshTree();
+        await applyLinkUpdates(plan, event.path, path);
+      }),
+    remove: (event) => trashEntry({ path: event.path, name: `${event.title}.md` }),
+    openPage: (path) => (app.offline.notHere.includes(path) ? openMissing(path) : openNote(path)),
+    openFolder: (path) => {
+      for (let dir = path; dir; dir = parentOf(dir)) app.expanded.add(dir);
+      app.selectedFolder = path;
+      drawTree();
+      document.body.classList.add("sidebar-open");
+    },
+    openDaily: openDailyNote,
+    failed: (error) => {
+      logProblem("calendar action failed", error);
+      if (error instanceof Error && error.message === "cannot change") return strings.calendar.cannotChange;
+      return error instanceof BackendError ? errorText(error) : strings.calendar.failed;
+    },
+  };
+}
+
+// A renamed or moved folder takes the events linked to it along.
+async function carryEventFolders(oldPath, newPath) {
+  if (!app.settings.calendar || /\.md$/i.test(oldPath)) return;
+  try {
+    const store = await import("./calendarstore.js");
+    await store.carryFolder(backend, app.entries, oldPath, newPath);
+  } catch (error) {
+    logProblem("updating event folders failed", error);
+  }
+}
+
 // ---------- layout ----------
 
 function toggleSidebar() {
@@ -3520,6 +3670,12 @@ function fillStaticText() {
   };
   withIcon("newNote", "plus", strings.sidebar.newNote);
   withIcon("newFolder", "folder", strings.sidebar.newFolder);
+  // These three show a short word; the full sentence is the tooltip and accessible name.
+  for (const [id, name, text, label] of [["openDaily", "today", strings.daily.button, strings.daily.label], ["openTemplates", "template", strings.templates.button, strings.templates.label], ["openCalendar", "calendar", strings.calendar.button, strings.calendar.button]]) {
+    withIcon(id, name, text);
+    el(id).title = label;
+    el(id).setAttribute("aria-label", label);
+  }
   withIcon("openSettings", "settings", strings.settings.open);
   withIcon("openTags", "tag", strings.sidebar.tags);
   withIcon("openTrash", "trash", strings.sidebar.trash);
@@ -3691,12 +3847,15 @@ function wireEvents() {
   document.addEventListener("keydown", tabShortcut, true);
   el("newNote").addEventListener("click", createNote);
   el("newFolder").addEventListener("click", createFolder);
+  el("openDaily").addEventListener("click", () => openDailyNote());
+  el("openTemplates").addEventListener("click", openTemplatesDialog);
+  el("openCalendar").addEventListener("click", showCalendar);
   el("vaultButton").addEventListener("click", showFolderMenu);
   // Settings and What's new can be closed by clicking outside the box (or Escape, or Close).
   // The first-run screens cannot: they need an answer.
   // The phone's back gesture closes these the way Escape does. The first-run screens are left out.
-  for (const id of ["settings", "whatsnew", "trash", "tags", "historyBox", "palette", "pdfBox"]) closeOnBack(el(id));
-  for (const id of ["settings", "whatsnew", "trash", "tags", "palette"]) {
+  for (const id of ["settings", "whatsnew", "trash", "tags", "historyBox", "palette", "pdfBox", "templateBox", "calendarBox", "eventBox"]) closeOnBack(el(id));
+  for (const id of ["settings", "whatsnew", "trash", "tags", "palette", "templateBox", "calendarBox"]) {
     const dialog = el(id);
     dialog.addEventListener("click", (event) => {
       // Pressing Enter on a button also sends a click, with its position at 0,0, which would
@@ -3792,6 +3951,7 @@ async function start() {
   });
 
   await loadSettings();
+  paintCalendarButton();
   applyLook();
   // In Auto with a chosen card the attribute depends on the system setting, so repaint when it flips.
   followSystem(() => applyLook());

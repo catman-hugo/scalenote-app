@@ -23,6 +23,11 @@
           <button id="newNote" type="button"></button>
           <button id="newFolder" type="button"></button>
         </div>
+        <div class="side-actions side-more">
+          <button id="openDaily" type="button"></button>
+          <button id="openTemplates" type="button" aria-haspopup="dialog"></button>
+          <button id="openCalendar" type="button" aria-haspopup="dialog" hidden></button>
+        </div>
         <div id="favorites" class="favorites" hidden></div>
         <nav id="tree" class="tree" aria-label="Notes"></nav>
         <div id="syncBar" class="sync-bar" hidden>
@@ -81,6 +86,9 @@
     <dialog id="whatsnew" class="dialog"></dialog>
     <dialog id="trash" class="dialog"></dialog>
     <dialog id="tags" class="dialog"></dialog>
+    <dialog id="templateBox" class="dialog"></dialog>
+    <dialog id="calendarBox" class="dialog calendar-dialog"></dialog>
+    <dialog id="eventBox" class="dialog event-dialog"></dialog>
     <dialog id="historyBox" class="dialog"></dialog>
     <dialog id="palette" class="dialog"></dialog>
     <dialog id="pdfBox" class="dialog"></dialog>

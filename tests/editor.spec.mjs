@@ -71,6 +71,7 @@ async function test(name, fn, opts = {}) {
   if (opts.settings) await context.addInitScript((text) => { window.__seedSettings = text; }, JSON.stringify(opts.settings));
   // Pages that exist before the app starts (the mock reads them when it loads, so this goes first).
   if (opts.files) await context.addInitScript((f) => { window.__seedFiles = f; }, opts.files);
+  if (opts.folders) await context.addInitScript((f) => { window.__seedFolders = f; }, opts.folders);
   await context.addInitScript({ path: path.join(here, "mock-backend.js") });
   const page = await context.newPage();
   const problems = [];
@@ -10590,6 +10591,52 @@ await test("a press inside a region (not on its border) still draws the loop, it
   assert.equal((await savedFrame(page)).x, 300);
 });
 
+// Screenshots of the screens added in 0.8.3.
+if (process.env.SHOTS_DIR && (!process.env.SHOTS_ONLY || process.env.SHOTS_ONLY === "083")) {
+  const shots = process.env.SHOTS_DIR;
+  for (const scheme of ["light", "dark"]) {
+    for (const [label, viewport] of [["desktop", { width: 1100, height: 760 }], ["phone", { width: 390, height: 800 }]]) {
+      const context = await browser.newContext({ viewport, colorScheme: scheme });
+      await context.addInitScript((text) => { window.__seedSettings = text; }, JSON.stringify(existingUser({ updates: false, calendar: true })));
+      await context.addInitScript(() => {
+        window.__seedFolders = ["Calendar", "Biology", "Templates"];
+        const two = (n) => String(n).padStart(2, "0");
+        const day = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+        const event = (offset, extra = "", body = "") => `---\ndate: ${day(offset)}\n${extra}---\n\n${body}`;
+        window.__seedFiles = {
+          "Biology/Cell membranes.md": "Notes\n",
+          "Templates/Lecture.md": "# {{title}}\n",
+          "Templates/Daily.md": "# {{date}}\n",
+          "Calendar/Lecture on cell membranes.md": event(0, 'start: "09:00"\nend: "10:30"\nfolder: "Biology"\n', "- [[Biology/Cell membranes]]\n"),
+          "Calendar/Hand in report.md": event(0),
+          "Calendar/Study group.md": event(0, 'start: "14:00"\n'),
+          "Calendar/Practical.md": event(2, 'start: "13:00"\nend: "17:00"\n'),
+          "Calendar/Exam.md": event(9, 'start: "10:00"\n'),
+        };
+      });
+      await context.addInitScript({ path: path.join(here, "mock-backend.js") });
+      const page = await context.newPage();
+      const name = (n) => `${shots}/v083-${label}-${scheme}-${n}.png`;
+      await page.route("https://**/*", (route) => (route.request().url() === GITHUB ? route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: "[]" }) : route.abort()));
+      await page.goto(url);
+      await page.waitForSelector("#openCalendar");
+      await page.screenshot({ path: name("1-sidebar") });
+      await page.click("#openTemplates");
+      await page.screenshot({ path: name("2-templates") });
+      await page.keyboard.press("Escape");
+      await page.click("#openCalendar");
+      await page.waitForSelector("#calendarBox .cal-event");
+      await page.screenshot({ path: name("3-month") });
+      await page.click("#calendarBox .mode-switch >> text=Week");
+      await page.screenshot({ path: name("4-week") });
+      await page.click("#calendarBox .cal-event-main >> text=Lecture");
+      await page.waitForSelector("#eventBox[open]");
+      await page.screenshot({ path: name("5-event") });
+      await context.close();
+    }
+  }
+}
+
 if (process.env.SHOTS_DIR || process.env.ONLY_SHOTS) {
   const shots = process.env.SHOTS_DIR;
   for (const scheme of ["light", "dark"]) {
@@ -11867,6 +11914,115 @@ if (process.env.SHOTS_DIR && (!process.env.SHOTS_ONLY || process.env.SHOTS_ONLY 
     }
   }
 }
+
+// ---------- daily notes, templates and the calendar (0.8.3) ----------
+
+const calendarUser = (extra = {}) => existingUser({ updates: false, calendar: true, ...extra });
+const todayIso = (page) => page.evaluate(() => { const d = new Date(); const two = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; });
+
+await test("daily note: Today makes one page, from the Daily template, and opens it again", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  const today = await todayIso(page);
+  await page.dblclick("#openDaily");
+  await page.waitForFunction((t) => document.getElementById("title").value === t, today);
+  let now = await files(page);
+  assert.equal(now[`Daily/${today}.md`], `# ${today}\n\nPlan for ${today}\n`);
+  await page.click("#openDaily");
+  await page.waitForTimeout(200);
+  now = await files(page);
+  assert.deepEqual(Object.keys(now).filter((p) => p.startsWith("Daily")), [`Daily/${today}.md`]);
+}, { settings: calendarUser(), folders: ["Templates"], files: { "Templates/Daily.md": "---\nid: 11111111-1111-1111-1111-111111111111\n---\n\n# {{date}}\n\nPlan for {{title}}\n" } });
+
+await test("templates: an empty list explains itself, and a template makes a named page", async (page) => {
+  await page.click("#openTemplates");
+  assert.match(await page.textContent("#templateBox"), /No templates yet/);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => { window.__mock.folders.add("Templates"); window.__mock.files.set("Templates/Lecture.md", "# {{title}}\n"); });
+  // The list is read again when a page is made.
+  await page.click("#newNote");
+  await page.waitForSelector("#title");
+  await page.click("#openTemplates");
+  await page.fill("#templateName", "Cells");
+  await page.click("#templateBox .template-list button >> text=Lecture");
+  await page.waitForFunction(() => document.getElementById("title").value === "Cells");
+  assert.equal((await files(page))["Cells.md"], "# Cells\n");
+}, { settings: calendarUser() });
+
+await test("calendar: off until switched on in Settings, and nothing of it is loaded before", async (page) => {
+  await page.waitForSelector("#newNote");
+  assert.equal(await page.isVisible("#openCalendar"), false);
+  const loaded = () => page.evaluate(() => performance.getEntriesByType("resource").filter((r) => /calendar(view|store)/.test(r.name)).length);
+  await page.keyboard.press("Control+K");
+  assert.ok(!(await page.textContent("#palette")).includes("calendar"));
+  await page.keyboard.press("Escape");
+  assert.equal(await loaded(), 0);
+  await page.click("#openSettings");
+  await page.check("#calendarOn");
+  await page.keyboard.press("Escape");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarBox[open] .cal-grid");
+  assert.ok((await loaded()) > 0);
+}, { settings: existingUser({ updates: false }) });
+
+await test("calendar: add an event with a linked page and folder, change it, delete it", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  await page.click("#openCalendar");
+  await page.click("#calendarBox >> text=Add event");
+  await page.fill("#eventTitle", "Exam");
+  await page.fill("#eventStart", "09:00");
+  await page.fill("#eventEnd", "08:00");
+  await page.click("#eventBox >> text=Save");
+  assert.match(await page.textContent("#eventBox .dialog-error"), /before the start/);
+  await page.fill("#eventEnd", "10:30");
+  await page.selectOption("#eventFolder", "Biology");
+  await page.fill("#eventLink", "Nowhere");
+  await page.click("#eventBox .cal-add-link button");
+  assert.match(await page.textContent("#eventBox .dialog-error"), /no page with that name/);
+  await page.fill("#eventLink", "cells");
+  await page.click("#eventBox .cal-add-link button");
+  await page.click("#eventBox >> text=Save");
+  await page.waitForSelector("#calendarBox .cal-event");
+  const today = await todayIso(page);
+  assert.equal((await files(page))["Calendar/Exam.md"], `---\ndate: ${today}\nstart: "09:00"\nend: "10:30"\nfolder: "Biology"\n---\n\n- [[Biology/Cells]]\n`);
+  assert.match(await page.textContent("#calendarBox .cal-event"), /09:00–10:30.*Exam.*Cells.*Biology/);
+  // Change the title and take the times away.
+  await page.click("#calendarBox .cal-event-main");
+  await page.fill("#eventTitle", "Exam cells");
+  await page.fill("#eventStart", "");
+  await page.fill("#eventEnd", "");
+  await page.click("#eventBox >> text=Save");
+  await page.waitForFunction(() => /All day.*Exam cells/.test(document.querySelector("#calendarBox .cal-event")?.textContent || ""));
+  assert.equal((await files(page))["Calendar/Exam cells.md"], `---\ndate: ${today}\nfolder: "Biology"\n---\n\n- [[Biology/Cells]]\n`);
+  assert.ok(!("Calendar/Exam.md" in (await files(page))));
+  // The linked page opens from the calendar.
+  await page.click("#calendarBox .cal-link >> text=Cells");
+  await page.waitForFunction(() => document.getElementById("title").value === "Cells");
+  await page.click("#openCalendar");
+  await page.click("#calendarBox .cal-event-main");
+  await page.click("#eventBox >> text=Delete");
+  await page.waitForFunction(() => /Nothing on this day/.test(document.getElementById("calendarBox").textContent));
+  assert.ok(!("Calendar/Exam cells.md" in (await files(page))));
+}, { settings: calendarUser(), folders: ["Biology"], files: { "Biology/Cells.md": "Cells\n" } });
+
+await test("calendar: month and week, moving around, and a day's daily note", async (page) => {
+  await page.evaluate(() => { window.__mock.folders.add("Calendar"); for (const n of [1, 2, 3]) window.__mock.files.set(`Calendar/Talk ${n}.md`, "---\ndate: 2027-01-12\n---\n"); window.__mock.files.set("Calendar/Not an event.md", "words\n"); });
+  await page.click("#openCalendar");
+  for (let i = 0; i < 40; i++) {
+    if ((await page.textContent("#calendarBox h2")) === "January 2027") break;
+    await page.click("#calendarBox [aria-label='Next month']");
+  }
+  await page.click("#calendarBox [data-date='2027-01-12']");
+  assert.equal(await page.textContent("#calendarBox [data-date='2027-01-12'] .cal-more"), "+1");
+  assert.equal(await page.locator("#calendarBox .cal-event").count(), 3);
+  await page.click("#calendarBox >> text=Week");
+  assert.equal(await page.locator("#calendarBox .cal-day").count(), 7);
+  await page.click("#calendarBox [aria-label='Next week']");
+  await page.click("#calendarBox [aria-label='Previous week']");
+  assert.equal(await page.locator("#calendarBox [data-date='2027-01-12'] .cal-chip").count(), 3);
+  await page.click("#calendarBox >> text=Daily note");
+  await page.waitForFunction(() => document.getElementById("title").value === "2027-01-12");
+  assert.equal(await page.isVisible("#calendarBox"), false);
+}, { settings: calendarUser() });
 
 // Screenshots of the screens added in 0.6.6 (Add to ScaleNote, paste box, Settings rows).
 if (process.env.SHOTS_DIR && (!process.env.SHOTS_ONLY || process.env.SHOTS_ONLY === "066")) {
