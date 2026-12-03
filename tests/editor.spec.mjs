@@ -9895,9 +9895,17 @@ await test("with Tailscale on, the Sync tab and the pairing code show this devic
   await page.waitForSelector("#newNote");
   await openSettingsTab(page, "sync");
   await page.waitForSelector("#pairStart");
-  await page.waitForFunction(() => /100\.101\.102\.103/.test(document.getElementById("pairTailscale").textContent));
+  // Addresses are hidden until asked for, so a screenshot does not give them away.
+  await page.waitForFunction(() => /Tailscale address: hidden/.test(document.getElementById("pairTailscale").textContent));
+  assert.doesNotMatch(await page.textContent("#settings"), /100\.101\.102\.103|192\.168\./);
+  await page.click("#pairTailscale .pair-address-show");
+  assert.match(await page.textContent("#pairTailscale"), /100\.101\.102\.103/);
+  await page.click("#pairTailscale .pair-address-show");
+  assert.doesNotMatch(await page.textContent("#pairTailscale"), /100\.101\.102\.103/);
   await page.click("#pairStart");
   await page.waitForSelector("#pairCodeBox:not([hidden])");
+  assert.match(await page.textContent("#pairCodeTailscale"), /From another network: hidden \(Tailscale\)/);
+  await page.click("#pairCodeTailscale .pair-address-show");
   assert.match(await page.textContent("#pairCodeTailscale"), /From another network: 100\.101\.102\.103 \(Tailscale\)/);
   if (shots) {
     await page.screenshot({ path: `${shots}/v057-sync-tailscale-light.png` });
@@ -9908,15 +9916,25 @@ await test("with Tailscale on, the Sync tab and the pairing code show this devic
   await page.evaluate(() => { window.__mock.peerPairs("p-ts"); window.__mock.syncPeers()[0].tailscale = "100.90.3.4"; });
   await page.click("#settingsTab-look");
   await page.click("#settingsTab-sync");
-  await page.waitForFunction(() => /On Tailscale at 100\.90\.3\.4/.test(document.getElementById("pairList").textContent));
+  await page.waitForSelector("#pairList .pair-tailscale");
+  assert.doesNotMatch(await page.textContent("#pairList"), /100\.90\.3\.4/);
+  await page.click("#pairList .pair-tailscale .pair-address-show");
+  assert.match(await page.textContent("#pairList"), /On Tailscale at 100\.90\.3\.4/);
 }, { settings: existingUser({ updates: false }), before: (page) => page.addInitScript(() => { window.__tailscale = "100.101.102.103"; }) });
 
 await test("with Tailscale off, the Sync tab says what it is for and the pairing code has no Tailscale line", async (page) => {
   await page.waitForSelector("#newNote");
   await openSettingsTab(page, "sync");
-  await page.waitForFunction(() => /turn on Tailscale on both devices/.test(document.getElementById("pairTailscale").textContent));
+  await page.waitForFunction(() => /turn on Tailscale on both devices/.test(document.getElementById("pairTailscaleOff").textContent));
+  assert.equal(await page.isHidden("#pairTailscale"), true);
   // The address on this network is shown above it, and nothing names a particular network.
-  assert.equal((await page.textContent("#pairLocalAddress")).trim(), "Address on this network: 192.168.1.20:47821");
+  assert.equal((await page.textContent("#pairLocalAddress > span")).trim(), "Address on this network: hidden");
+  // Copy gives the address without ever showing it.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.click("#pairLocalAddress .pair-address-copy");
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "192.168.1.20:47821");
+  await page.click("#pairLocalAddress .pair-address-show");
+  assert.equal((await page.textContent("#pairLocalAddress > span")).trim(), "Address on this network: 192.168.1.20:47821");
   assert.ok(await page.evaluate(() => document.getElementById("pairLocalAddress").compareDocumentPosition(document.getElementById("pairTailscale")) & Node.DOCUMENT_POSITION_FOLLOWING));
   assert.doesNotMatch(await page.textContent("#settingsBox, body"), /eduroam/i);
   await page.click("#pairStart");
@@ -9938,6 +9956,9 @@ await test("pairing: the Sync tab shows this device, shows a code with its addre
   await page.click("#pairStart");
   await page.waitForSelector("#pairCodeBox:not([hidden])");
   assert.equal((await page.textContent("#pairCode")).trim(), "1234 5678");
+  await page.click("#pairAddressText .pair-address-show");
+  // It stays shown while the screen is drawn again each second.
+  await page.waitForTimeout(1300);
   assert.match(await page.textContent("#pairAddressText"), /192\.168\.1\.20:47821/);
   await page.waitForFunction(() => /Good for 2:00|Good for 1:5\d/.test(document.querySelector("#pairLeft").textContent));
   await page.evaluate(() => window.__mock.peerPairs());
@@ -10026,12 +10047,14 @@ await test("pairing: a device making a hotspot shows its address there too, and 
   await openSettingsTab(page, "sync");
   await page.click("#pairStart");
   await page.waitForSelector("#pairCodeBox:not([hidden])");
+  await page.click("#pairAddressText .pair-address-show");
   assert.match(await page.textContent("#pairAddressText"), /192\.168\.1\.20:47821 or 192\.168\.43\.1:47821/);
   await page.click("#pairStop");
   await page.evaluate(() => { window.__noAddress = true; });
   await page.click("#pairStart");
   await page.waitForSelector("#pairCodeBox:not([hidden])");
-  assert.match(await page.textContent("#pairAddressText"), /not found/);
+  assert.match(await page.textContent("#pairNoAddress"), /not found/);
+  assert.equal(await page.isHidden("#pairAddressText"), true);
 }, { settings: existingUser({ updates: false }) });
 
 await test("pairing: stopping the code, closing Settings while a code shows, and a refused start all end calmly", async (page) => {
@@ -10054,32 +10077,36 @@ await test("pairing: stopping the code, closing Settings while a code shows, and
   assert.equal(await page.isHidden("#pairCodeBox"), true);
 }, { settings: existingUser({ updates: false }) });
 
-await test("pairing: Find devices lists the devices showing a code, Use fills the address, and nothing found says what to do", async (page) => {
+await test("pairing with only the code: the device showing it is found by itself, and when none is found the address can be typed", async (page) => {
   await page.waitForSelector("#newNote");
   await openSettingsTab(page, "sync");
   await openJoin(page);
-  await page.click("#pairFind");
-  await page.waitForFunction(() => document.querySelector("#pairNearby") && !document.querySelector("#pairNearby").hidden);
-  assert.match(await page.textContent("#pairNearby"), /No device found/);
-  await page.evaluate(() => { window.__nearby = [{ name: "bob-laptop", address: "192.168.1.30:47821", paired: false }, { name: "old-friend", address: "192.168.1.31:47821", paired: true }]; });
-  await page.click("#pairFind");
-  await page.waitForSelector("#pairNearby .pair-use");
-  assert.equal(await page.locator("#pairNearby .pair-use").count(), 1, "a device that is already paired is not offered");
-  assert.doesNotMatch(await page.textContent("#pairNearby"), /old-friend/);
-  await page.click("#pairNearby .pair-use");
-  assert.equal(await page.inputValue("#pairJoinAddress"), "192.168.1.30:47821");
   assert.equal(await page.evaluate(() => document.activeElement.id), "pairJoinCode");
+  assert.equal(await page.isHidden("#pairAddressRow"), true);
+  await page.fill("#pairJoinCode", "1234 5678");
+  await page.click("#pairJoin");
+  await page.waitForFunction(() => document.querySelector("#pairMessage").textContent.includes("No device showing a code"));
+  assert.equal(await page.isVisible("#pairAddressRow"), true);
+  assert.equal(await page.evaluate(() => (window.__joins || []).length), 0);
+  await page.evaluate(() => { window.__nearby = [{ name: "old-friend", address: "192.168.1.31:47821", paired: true }, { name: "bob-laptop", address: "192.168.1.30:47821", paired: false }]; });
+  await page.press("#pairJoinCode", "Enter");
+  await page.waitForFunction(() => document.querySelector("#pairMessage").textContent.includes("Paired with bob-laptop"));
+  // The device that is not paired yet is tried first, and one that accepts ends the search.
+  assert.deepEqual(await page.evaluate(() => window.__joins), [{ address: "192.168.1.30:47821", code: "12345678" }]);
+  assert.doesNotMatch(await page.textContent("#pairMessage"), /192\.168/);
   await page.evaluate(() => { window.__failFind = "sync_find_failed"; });
-  await page.click("#pairFind");
+  await page.fill("#pairJoinCode", "12345678");
+  await page.click("#pairJoin");
   await page.waitForFunction(() => document.querySelector("#pairMessage").textContent.includes("Type the address"));
-  for (let i = 0; i < 6; i++) await page.click("#pairFind");
-  assert.equal(await page.isEnabled("#pairFind"), true);
+  for (let i = 0; i < 6; i++) await page.click("#pairJoin");
+  assert.equal(await page.isEnabled("#pairJoin"), true);
 }, { settings: existingUser({ updates: false }) });
 
 await test("pairing: entering a code pairs, a wrong-length code and an unreachable device say why, and removing needs a second click", async (page) => {
   await page.waitForSelector("#newNote");
   await openSettingsTab(page, "sync");
   await openJoin(page);
+  await page.click("#pairTypeAddress");
   await page.fill("#pairJoinAddress", "bob.example.local:47821");
   await page.fill("#pairJoinCode", "12");
   await page.click("#pairJoin");
@@ -11112,10 +11139,9 @@ if (process.env.SHOTS_DIR || process.env.ONLY_SHOTS) {
       // 0.5.2: Find devices with one device found.
       await page.evaluate(() => { window.__nearby = [{ name: "bob-laptop", address: "192.168.1.30:47821", paired: false }]; });
       await openJoin(page);
-      await page.click("#pairFind");
-      await page.waitForSelector("#pairNearby .pair-use");
-      await page.locator("#pairFind").scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `${shots}/v052-${label}-${scheme}-1-find-devices.png` });
+      await page.click("#pairTypeAddress");
+      await page.locator("#pairJoin").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${shots}/v052-${label}-${scheme}-1-enter-code.png` });
       await page.locator("#pairActivity").scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${shots}/v051-${label}-${scheme}-2-activity.png` });
       await context.close();

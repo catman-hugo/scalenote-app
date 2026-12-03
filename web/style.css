@@ -2155,7 +2155,10 @@ body.is-locked .toast { display: none; }
 /* Pairing in the Sync tab. */
 .dialog ul.pair-list, .pair-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; font-size: var(--text-s); }
 .pair-list li { padding: var(--space-1) 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-.pair-remove, .pair-use { flex: none; white-space: nowrap; }
+.pair-remove { flex: none; white-space: nowrap; }
+.pair-address { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); overflow-wrap: anywhere; }
+.pair-address[hidden] { display: none; }
+.pair-address > span { flex: 1 1 14rem; min-width: 0; }
 .pair-move { margin-top: var(--space-1); }
 .pair-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .pair-code-box { margin: var(--space-3) 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -2197,6 +2200,8 @@ body.is-locked .toast { display: none; }
 .pair-actions > button[hidden] { display: none; }
 .pair-join-box { margin: var(--space-2) 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); }
 .pair-join-box[hidden] { display: none; }
+/* A row's own layout would otherwise win over `hidden`. */
+.settings-body .pair-field[hidden], .pair-actions > button[hidden] { display: none; }
 .sync-peer-buttons, .sync-panel-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0; }
 .sync-panel { margin: var(--space-2) 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); }
 .sync-panel-title { margin: 0 0 var(--space-2); font-size: var(--text-m); }
