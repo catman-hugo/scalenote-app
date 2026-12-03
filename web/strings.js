@@ -1263,6 +1263,7 @@ export const strings = {
     pair_bad_code: "The code is 8 digits. Check what the other device shows.",
     sync_unreachable: "Could not reach the other device. Check that it is on the same network, that pairing is started there and that the address is right.",
     sync_off: "Sync is turned off on this device.",
+    sync_no_local_network: "No home network or hotspot was found. Connect this device to one, then try again. A 3DS cannot join Wi-Fi that asks for a username.",
     sync_unavailable: "Sync could not start on this device.",
     sync_paused: "Sync is paused on this device. Resume it first.",
     sync_busy: "Another sync has been running for over a minute. Try again when it is done.",
