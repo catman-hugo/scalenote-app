@@ -5004,7 +5004,7 @@ async function chooseColour(page, name) {
   if (!(await panel.isVisible())) await page.click('.canvas-toolbar [data-menu="colour"]');
   await panel.locator(`.canvas-colour[data-colour="${name}"]`).click();
 }
-// The width menu is a slider with five stops (0 = thinnest, 4 = thickest).
+// The width menu is a slider with six stops (0 = thinnest, 5 = thickest).
 async function chooseWidth(page, stop) {
   const panel = page.locator('.canvas-menu[data-menu="width"]');
   if (!(await panel.isVisible())) await page.click('.canvas-toolbar [data-menu="width"]');
@@ -5669,6 +5669,47 @@ await test("the pen button erases by default, can select with a loop, or can be 
   assert.equal(await page.locator('select[aria-label="Pen button"]').inputValue(), "select", "the choice is kept");
 }, ctxOpts);
 
+await test("a loop drawn with the pen button can be recoloured and moved, then the pen comes back", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await drawLine(page, [60, 80], [260, 80]);
+  await openSettingsTab(page, "drawing");
+  await page.selectOption('select[aria-label="Pen button"]', "select");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#settings", { state: "hidden" });
+  const pressed = (label) => page.getAttribute(`.canvas-toolbar button[aria-label="${label}"]`, "aria-pressed");
+  const loop = () => barrelEvents(page, [[30, 50], [290, 50], [290, 120], [30, 120], [30, 52]], 2);
+
+  await loop();
+  assert.equal(await pressed("Select with a loop"), "true");
+  await page.waitForSelector(".canvas-selection-bar:not([hidden])");
+  await chooseColour(page, "red");
+  await waitSaved(page);
+  assert.equal((await items(page))[0].color, "red", "the colour goes to what is selected");
+
+  // A drag on the selection with the tip moves it and keeps it selected.
+  await barrelEvents(page, [[150, 80], [150, 200]], 1);
+  await waitSaved(page);
+  assert.ok((await items(page))[0].points[0][1] > 150, "moved");
+  assert.equal(await pressed("Select with a loop"), "true");
+
+  // The tip somewhere else draws again at once, in the pen's own colour.
+  await barrelEvents(page, [[60, 300], [160, 300]], 1);
+  await waitSaved(page);
+  const saved = await items(page);
+  assert.equal(saved.length, 2);
+  assert.equal(saved[1].color, "ink");
+  assert.equal(await pressed("Pen"), "true");
+
+  // Deleting what the button selected gives the pen back too.
+  await barrelEvents(page, [[30, 270], [290, 270], [290, 330], [30, 330], [30, 272]], 2);
+  await page.click('[data-action="delete-selection"]');
+  assert.equal(await pressed("Pen"), "true");
+  // A loop around nothing leaves the pen.
+  await barrelEvents(page, [[300, 300], [380, 300], [380, 360], [300, 360], [300, 302]], 2);
+  assert.equal(await pressed("Pen"), "true");
+}, ctxOpts);
+
 await test("the drawing tools can be used in any order, quickly, with huge notes, without errors", async (page) => {
   await canvasVault(page);
   await openCanvas(page);
@@ -6058,15 +6099,15 @@ await test("the shape menu opens under its button, shows the shape used last, an
   assert.equal(await panel.isHidden(), true, "the button again");
 }, ctxOpts);
 
-await test("the line width is a slider with five stops that stays open while it is moved", async (page) => {
+await test("the line width is a slider with six stops that stays open while it is moved", async (page) => {
   await canvasVault(page);
   await openCanvas(page);
   const slider = page.locator('.canvas-menu[data-menu="width"] input[type=range]');
   await page.click('.canvas-toolbar [data-menu="width"]');
-  assert.deepEqual(await slider.evaluate((el) => [el.min, el.max, el.step, el.value]), ["0", "4", "1", "2"], "five stops, the medium line to start with");
+  assert.deepEqual(await slider.evaluate((el) => [el.min, el.max, el.step, el.value]), ["0", "5", "1", "2"], "six stops, the medium line to start with");
   assert.equal(await slider.getAttribute("aria-label"), "Line width");
   const widths = [];
-  for (let stop = 0; stop < 5; stop++) {
+  for (let stop = 0; stop < 6; stop++) {
     if (!(await slider.isVisible())) await page.click('.canvas-toolbar [data-menu="width"]'); // drawing closes the menu
     await slider.fill(String(stop));
     assert.equal(await page.locator('.canvas-menu[data-menu="width"]').isVisible(), true, "the menu stays open while the slider moves");
@@ -6076,12 +6117,12 @@ await test("the line width is a slider with five stops that stays open while it 
     await waitSaved(page);
     widths.push((await items(page)).at(-1).width);
   }
-  assert.deepEqual(widths, [1, 2, 4, 6, 8]);
+  assert.deepEqual(widths, [1, 2, 4, 6, 8, 12]);
   // The keyboard works too: an arrow key moves one stop.
   await page.click('.canvas-toolbar [data-menu="width"]');
   await slider.focus();
   await page.keyboard.press("ArrowLeft");
-  assert.equal(await slider.inputValue(), "3");
+  assert.equal(await slider.inputValue(), "4");
   // With the eraser chosen the slider sets the eraser's size instead (0.7.8), and the eraser stays.
   await page.click('.canvas-toolbar button[aria-label="Eraser"]');
   await page.click('.canvas-toolbar [data-menu="width"]');
