@@ -11151,6 +11151,30 @@ if (process.env.SHOTS_DIR || process.env.ONLY_SHOTS) {
 
 // ---------- 0.5.4 ----------
 
+await test("smart typing: arrows as they are typed, Backspace takes one back, code is left alone and the switch turns it off", async (page) => {
+  await page.waitForSelector("#newNote");
+  await page.click("#newNote");
+  await page.click("#editor .note-body");
+  await page.keyboard.type("a -> b <-> c => d");
+  const body = () => page.textContent("#editor .note-body");
+  assert.equal((await body()).trim(), "a → b ↔ c ⇒ d");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("x ->");
+  await page.keyboard.press("Backspace");
+  assert.match(await body(), /x ->$/);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("`y -> z` done");
+  assert.equal(await page.textContent("#editor .note-body code"), "y -> z");
+  await page.click("#openSettings");
+  await page.click("#settingsTab-look");
+  await page.click("#smartTyping");
+  await page.click("#settings button.primary");
+  await page.click("#editor .note-body p:last-child");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" q ->");
+  assert.match(await body(), /q ->$/);
+}, { settings: existingUser({ updates: false }) });
+
 const titleOf = (page) => page.inputValue("#title");
 
 await test("true black theme: the page is #000000 and the setting is saved", async (page) => {

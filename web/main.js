@@ -91,7 +91,7 @@ const app = {
   // The pages seen in this run, for Back and Forward; `navigating` is true while one of them is being opened.
   nav: createNavHistory(),
   navigating: false,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false },
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false },
   entries: [],
   // What this device keeps offline: { choices, notHere } (offlinerules.js). Empty where the
   // backend has no such list (the browser) or before the first answer.
@@ -227,6 +227,8 @@ async function loadSettings() {
       penKeyUp: cleanPenKey(parsed.penKeyUp),
       // The view a page opens in: its text, its drawing, or both side by side.
       openIn: OPEN_IN.includes(parsed.openIn) ? parsed.openIn : "text",
+      // Arrows as they are typed (smarttyping.js). On unless turned off.
+      smartTyping: parsed.smartTyping !== false,
       // Shapes snap to a grid unless turned off.
       snapShapes: parsed.snapShapes !== false,
       // Ink on a picture keeps the colours of a light page in a dark theme. Off unless turned on.
@@ -520,6 +522,23 @@ function canvasSettingsRows() {
   return [openRow, row, ...keyRows, textElement("p", s.penKeyHint, "setting-hint"), snapRow, textElement("p", s.snapShapesHint, "setting-hint"), pictureInkRow, textElement("p", s.pictureInkHint, "setting-hint"), edgeRow];
 }
 
+
+// How typing works, shown with the look settings.
+function writingRows() {
+  const s = strings.settings;
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.id = "smartTyping";
+  box.checked = app.settings.smartTyping;
+  box.addEventListener("change", () => {
+    app.settings.smartTyping = box.checked;
+    saveSettings();
+  });
+  const row = document.createElement("label");
+  row.className = "setting-row";
+  row.append(textElement("span", s.smartTyping, "setting-label"), box);
+  return [row, textElement("p", s.smartTypingHint, "setting-hint")];
+}
 
 function updateSettingsRows() {
   const s = strings.settings;
@@ -3455,6 +3474,7 @@ function fillStaticText() {
         saveSettings();
       },
       {
+        look: writingRows(),
         drawing: canvasSettingsRows(),
         updates: updateSettingsRows(),
         sync: syncSettingsRows(),
@@ -3625,6 +3645,7 @@ async function start() {
 
   app.autosave = new Autosave({ delayMs: SAVE_DELAY_MS, save: saveCurrent, onStatus: setStatus });
   app.editor = createEditor(el("editor"), () => app.autosave.touch(), {
+    smartTyping: () => app.settings.smartTyping,
     loadImage: (path) => backend.readAttachment(pathForVault(path)),
     loadWords: (path) => backend.readPageText(pathForVault(path)),
     canvasDrawing: inkDrawing,
