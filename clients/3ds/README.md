@@ -16,7 +16,7 @@ On the About screen, press A (or tap Update). The app asks GitHub for the newest
 
 The 3DS reads a notes folder at `sdmc:/3ds/ScaleNote/vault/`. It has the same folders and files as the notes folder on the laptop, or the part of it kept on the 3DS. Sync fills this folder (0.8.0): press SELECT on the folder list, X to pair with the computer's QR code, then A to sync. The pages it gets are chosen on the computer, in Settings, Sync. Notes can also be copied there by hand; sync never removes those. The 3DS keeps its key and the computer's address in `sdmc:/3ds/ScaleNote/sync/`, outside the notes.
 
-Each release has a sample, `ScaleNote_<version>_3ds-sample-notes.zip` (from `sample/` here). Unzip it into `3ds/ScaleNote/` on the SD card, so that the `vault` folder ends up in `3ds/ScaleNote/vault/`.
+`sample/` here is an example notes folder, used by the tests. It is not part of a release.
 
 What the 3DS reads, all as the laptop writes it:
 

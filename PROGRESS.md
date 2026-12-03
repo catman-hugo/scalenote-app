@@ -18,6 +18,7 @@ Owner, 2026-12-03: "build all of that as v0.8.2". Branch `feature/v0.8.2-tabs-an
 - **Asked by the owner, 2026-12-03:** what the pen button's loop selects can be recoloured. The canvas stays on the loop while something is selected, then returns to the tool from before. Browser test only.
 - **3DS camera:** the owner still sees the freeze on 0.8.1; the fix is to be tried with the test build of PR #151 before merging.
 - **Asked by the owner, 2026-12-03:** the thickest line (12) is back, six widths in all; a tester used it.
+- **Asked by the owner, 2026-12-03:** releases no longer carry the 3DS sample notes zip. `clients/3ds/sample/` stays for the tests.
 - **Asked, not decided:** connecting by device ID instead of an address.
 - **Tested here:** unit tests, browser tests, screenshots of tabs, the Look and Sync settings in light and dark, a Linux build of the app, 3DS host tests.
 - **Not tried:** a pen or touch screen on Linux with this version, pairing two real devices with only the code (also with an Android phone), Ctrl+W and Ctrl+Tab in the packaged apps, anything on the 3DS, including the camera fix and the first update from inside the app (install 0.8.1 by hand first); the Linux pinch fixes on a touch screen and a touchpad. The 3DS needs a home network or hotspot that does not ask for a username.

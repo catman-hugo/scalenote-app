@@ -46,7 +46,7 @@ Download the file for your system from the newest release on the [Releases page]
 | Fedora | `.rpm` | Open it with the software installer, or run `sudo dnf install ./file.rpm`. |
 | Any Linux | `.AppImage` | Allow running it as a program in its Properties, then open it. |
 | Android | `.apk` | Open it on the device and allow installing from this source. |
-| 3DS with homebrew | `.3dsx` or `.cia` | Put the `.3dsx` in `3ds/` on the SD card for the Homebrew Launcher, or install the `.cia` with a CIA installer. Your notes go in `3ds/ScaleNote/vault/` on the SD card, in the same folders as on your laptop. To try it first, unzip the `3ds-sample-notes.zip` into `3ds/ScaleNote/`. |
+| 3DS with homebrew | `.3dsx` or `.cia` | Put the `.3dsx` in `3ds/` on the SD card for the Homebrew Launcher, or install the `.cia` with a CIA installer. Your notes go in `3ds/ScaleNote/vault/` on the SD card, in the same folders as on your laptop. |
 
 The [setup guide](docs/setup-guide.md) covers syncing your devices, a home server, the app lock and backups.
 
