@@ -5162,6 +5162,28 @@ await test("a Linux pen, which the web view calls a mouse, erases with its side 
   assert.equal((await savedDrawing(page)).strokes.length, 0);
 }, ctxOpts);
 
+await test("Linux: pen pressure is stored with the line, and a pinch reported by the system zooms the canvas", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await page.evaluate(() => {
+    window.scalenoteNativePen = "pen";
+    window.scalenoteNativePressure = 0.9;
+  });
+  await drawLine(page, [60, 80], [260, 80]);
+  await waitSaved(page);
+  assert.equal((await savedDrawing(page)).strokes[0].points[0][2], 0.9);
+  const box = await sheetBox(page);
+  const send = (step, scale) => page.evaluate(([s, f, b]) => window.dispatchEvent(new CustomEvent("scalenote-pinch", { detail: { step: s, scale: f, x: b.x + 200, y: b.y + 200, width: window.innerWidth } })), [step, scale, box]);
+  await page.evaluate(() => (window.scalenoteNativePen = "mouse"));
+  await send("start", 1.1);
+  await send("change", 2.2);
+  // Twice as big now, so the same drag on the screen is half as long in the drawing.
+  await drawLine(page, [60, 200], [260, 200]);
+  await waitSaved(page);
+  const points = (await savedDrawing(page)).strokes[1].points;
+  assert.ok(Math.abs(points.at(-1)[0] - points[0][0] - 100) < 3, JSON.stringify([points[0], points.at(-1)]));
+}, ctxOpts);
+
 await test("a drawing that cannot be read is shown but never changed or saved over", async (page) => {
   await canvasVault(page, '{"format":1,"strokes":[{"tool":"pen","color":"ink","width":4,"points":[[0,0,0.5]]},{"tool":"laser"}]}');
   const before = await page.evaluate(() => window.__mock.canvases.get("Sketch.md"));

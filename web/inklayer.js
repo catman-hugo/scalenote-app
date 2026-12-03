@@ -11,7 +11,7 @@
 // - Like the canvas view, a pen or a mouse draws and a finger scrolls the page, unless "Finger
 //   draws" is on. The bar sits above the text instead of floating over it, so it never covers
 //   the first lines, and it looks and works like the toolbar of the canvas.
-import { nativePen, tipOnly } from "./penbridge.js";
+import { nativePen, penPressure, tipOnly } from "./penbridge.js";
 import { toggledTool } from "./penkeys.js";
 import { holdTouches } from "./touchhold.js";
 import { DEFAULT_PEN_WIDTH, DrawingHistory, LIMITS, PEN_COLOURS, PEN_WIDTHS, canAddItem, drawnWidth, nearestWidthStop, readableInk, strokeRuns, widthAt } from "./canvasrules.js";
@@ -586,7 +586,8 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     if (g.last && Math.hypot(p.x - g.last.x, p.y - g.last.y) < MIN_STEP_PIXELS) return;
     if (points.length >= LIMITS.pointsPerStroke) return;
     // A mouse reports a fixed 0.5, so it draws the plain width. A highlighter ignores pressure.
-    const pressure = g.stroke.tool === "highlighter" ? 0.5 : event.pressure > 0 ? Math.min(1, event.pressure) : 0.5;
+    const own = penPressure(event);
+    const pressure = g.stroke.tool === "highlighter" ? 0.5 : own > 0 ? Math.min(1, own) : 0.5;
     points.push([p.x, p.y, pressure]);
     g.last = p;
   }
