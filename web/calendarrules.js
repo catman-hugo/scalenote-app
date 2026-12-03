@@ -7,6 +7,7 @@
 //   start: "09:00"       (left out for a whole day)
 //   end: "10:00"         (optional)
 //   folder: Biology      (optional: a linked folder)
+//   color: green         (optional: only when chosen by hand, see eventColour)
 //
 // Linked pages are normal [[links]], one per line as "- [[Page]]", so they follow renames and
 // show up under "Linked from" on the page. Times are plain clock times with no time zone: a
@@ -15,6 +16,7 @@
 import { splitFrontmatter } from "./blocks.js";
 import { readProperty, withProperty, withoutProperty } from "./propertyrules.js";
 import { isoDate } from "./daynotes.js";
+import { COLOURS } from "./foldericons.js";
 
 export const CALENDAR_FOLDER = "Calendar";
 export const MAX_EVENTS = 2000;
@@ -82,6 +84,7 @@ export function parseEvent(path, text) {
   if (!parseDate(date)) return null;
   const start = readProperty(front, "start");
   const end = readProperty(front, "end");
+  const color = readProperty(front, "color");
   return {
     path,
     title: path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, ""),
@@ -89,6 +92,7 @@ export function parseEvent(path, text) {
     start: isTime(start) ? start : "",
     end: isTime(start) && isTime(end) ? end : "",
     folder: readProperty(front, "folder") || "",
+    color: COLOURS.includes(color) ? color : "",
     links: linkedPages(body),
   };
 }
@@ -119,11 +123,11 @@ function withLinks(body, links, newline) {
 }
 
 /**
- * The page's text with the event's date, times, folder and links set. `text` is "" for a new
+ * The page's text with the event's date, times, folder, colour and links set. `text` is "" for a new
  * event. Returns null when the page's properties cannot be changed without touching other
  * things (see propertyrules.js).
  */
-export function writeEvent(text, { date, start, end, folder, links }) {
+export function writeEvent(text, { date, start, end, folder, color, links }) {
   const split = splitFrontmatter(text);
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
   // A page without properties gets a block; whatever it said stays below it.
@@ -137,6 +141,7 @@ export function writeEvent(text, { date, start, end, folder, links }) {
   set("end", start && end ? `"${end}"` : "");
   // A folder name is written quoted, so a name with ":" or "#" stays one value.
   set("folder", folder ? `"${folder.replace(/["\r\n]/g, "")}"` : "");
+  set("color", COLOURS.includes(color) ? color : "");
   return front === null ? null : front + withLinks(split.body, links, newline);
 }
 
@@ -144,7 +149,90 @@ export function writeEvent(text, { date, start, end, folder, links }) {
 export function cleanTime(text) {
   const typed = (text || "").trim();
   if (!typed) return "";
-  const match = /^(\d{1,2})[:.](\d{2})(?::\d{2})?$/.exec(typed);
-  const time = match && `${match[1].padStart(2, "0")}:${match[2]}`;
+  // "9:30", "9.30", "930", "0930" and a bare hour such as "9" are all meant as times.
+  const match = /^(\d{1,2})(?:[:.](\d{2})(?::\d{2})?|(\d{2}))?$/.exec(typed);
+  const time = match && `${match[1].padStart(2, "0")}:${match[2] || match[3] || "00"}`;
   return time && isTime(time) ? time : null;
+}
+
+/**
+ * The colour an event is shown in: the one chosen by hand, else that of the linked folder, else
+ * that of the first linked page that has one, else "" (the app's own accent colour). Because
+ * nothing is stored for the automatic choice, recolouring a folder recolours its events.
+ * `colourOf(path)` gives the colour set on a folder or page; `linked` are the linked page paths.
+ */
+export function eventColour({ color, folder }, linked, colourOf) {
+  if (color) return color;
+  for (const path of [folder, ...linked]) {
+    const found = path ? colourOf(path) : "";
+    if (found && found !== "none") return found;
+  }
+  return "";
+}
+
+// ---- times on the week grid ----
+
+export const SNAP = 15;
+export const DAY_MINUTES = 24 * 60;
+// An event without an end is drawn and offered as this long.
+export const DEFAULT_LENGTH = 60;
+
+export const minutesOf = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+
+/** "HH:MM" for a number of minutes after midnight, kept inside the day (the last is 23:59). */
+export function timeAt(minutes) {
+  const kept = Math.max(0, Math.min(DAY_MINUTES - 1, Math.round(minutes)));
+  return `${String(Math.floor(kept / 60)).padStart(2, "0")}:${String(kept % 60).padStart(2, "0")}`;
+}
+
+/** The start and end of a drag between two places on the grid, in either direction. */
+export function draggedTimes(from, to) {
+  const down = (m) => Math.max(0, Math.min(DAY_MINUTES - SNAP, Math.floor(m / SNAP) * SNAP));
+  const first = down(Math.min(from, to));
+  const last = down(Math.max(from, to)) + SNAP;
+  return { start: timeAt(first), end: timeAt(last) };
+}
+
+/**
+ * Where the timed events of one day go on the grid: [{ event, from, to, lane, lanes }], in
+ * minutes. Events that overlap share the width: each gets a lane out of `lanes`.
+ */
+export function layoutDay(events) {
+  const placed = events
+    .filter((e) => e.start)
+    .map((event) => {
+      const from = minutesOf(event.start);
+      const to = event.end ? minutesOf(event.end) : from + DEFAULT_LENGTH;
+      // A very short event still needs room for its name.
+      return { event, from, to: Math.min(DAY_MINUTES, Math.max(to, from + 2 * SNAP)), lane: 0, lanes: 1 };
+    })
+    .sort((a, b) => a.from - b.from || b.to - a.to);
+  let group = [];
+  let ends = [];
+  let groupEnd = -1;
+  const close = () => {
+    for (const item of group) item.lanes = ends.length;
+    group = [];
+    ends = [];
+  };
+  for (const item of placed) {
+    if (item.from >= groupEnd) close();
+    let lane = ends.findIndex((end) => end <= item.from);
+    if (lane === -1) lane = ends.length;
+    ends[lane] = item.to;
+    item.lane = lane;
+    group.push(item);
+    groupEnd = Math.max(groupEnd, item.to);
+  }
+  close();
+  return placed;
+}
+
+/** "45 min", "1 h" or "1 h 30 min" between two times, with the words given. */
+export function lengthText(start, end, words) {
+  const minutes = minutesOf(end) - minutesOf(start);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (!hours) return words.minutes.replace("{m}", rest);
+  return rest ? words.both.replace("{h}", hours).replace("{m}", rest) : words.hours.replace("{h}", hours);
 }

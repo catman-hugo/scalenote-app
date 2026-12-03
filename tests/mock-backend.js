@@ -9,7 +9,7 @@
   const logs = [];
   const attachments = new Map(); // path -> base64 text
   const trashed = []; // oldest first
-  const folderIcons = { text: null };
+  const folderIcons = { text: window.__seedFolderIcons || null };
   const canvases = new Map(); // path of the page -> text of its drawing
   const history = new Map(); // path -> [{ id, time (seconds), text }]
   let trashSeq = 0;
