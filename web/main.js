@@ -561,7 +561,7 @@ function writingRows() {
   const calendarRow = document.createElement("label");
   calendarRow.className = "setting-row";
   calendarRow.append(textElement("span", strings.calendar.setting, "setting-label"), calendar);
-  return [row, calendarRow, textElement("p", strings.calendar.settingHint, "setting-hint")];
+  return [row, calendarRow];
 }
 
 function updateSettingsRows() {

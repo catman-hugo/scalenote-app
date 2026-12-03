@@ -1194,7 +1194,6 @@ export const strings = {
     locale: "en-GB",
     button: "Calendar",
     setting: "Calendar",
-    settingHint: "Shows a Calendar button in the sidebar. Events are saved as pages in a folder called Calendar.",
     view: "View",
     month: "Month",
     week: "Week",

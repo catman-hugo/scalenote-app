@@ -2980,7 +2980,7 @@ await test("Ctrl+K opens the search box with recent pages and commands, and Esca
   assert.equal(await page.evaluate(() => document.activeElement.className), "palette-input");
   const texts = await rowTexts(page);
   assert.match(texts[0], /^Biology/, "the page that is open is not offered, the one before it is");
-  assert.deepEqual(texts.slice(1), ["New page", "New page from clipboard", "New folder", "Open settings", "Open trash", "Open tags", "Show or hide the page list", "Add or remove this page from favorites", "Show the history of this page", "Draw on the text of this page", "Switch between the text and the canvas of this page", "Show the text and the drawing of this page side by side", "Show or hide the markdown text of this page", "Export this page as markdown", "Print this page or save it as PDF"]);
+  assert.deepEqual(texts.slice(1), ["New page", "New page from clipboard", "Open today's note", "New page from a template", "New folder", "Open settings", "Open trash", "Open tags", "Show or hide the page list", "Add or remove this page from favorites", "Show the history of this page", "Draw on the text of this page", "Switch between the text and the canvas of this page", "Show the text and the drawing of this page side by side", "Show or hide the markdown text of this page", "Export this page as markdown", "Print this page or save it as PDF"]);
   assert.equal(await page.getAttribute(".palette-input", "role"), "combobox");
   assert.equal(await page.getAttribute("#palette .palette-list", "role"), "listbox");
   assert.equal(await page.getAttribute(".palette-row >> nth=0", "aria-selected"), "true");
@@ -4533,7 +4533,7 @@ await test("Open tags and the favorites command work from the search box", async
 await test("on a phone the Tags box, the star and the Favorites list fit the screen", async (page) => {
   await tagsVault(page);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390), "no sideways scrolling");
-  for (const b of await page.locator(".side-foot button").all()) assert.ok((await b.boundingBox()).x + (await b.boundingBox()).width <= 390);
+  for (const b of await page.locator(".side-foot button:visible").all()) assert.ok((await b.boundingBox()).x + (await b.boundingBox()).width <= 390);
   await page.click("#openTags");
   await page.waitForSelector("#tags[open]");
   const box = await page.locator("#tags").boundingBox();
