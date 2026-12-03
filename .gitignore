@@ -42,6 +42,3 @@ Thumbs.db
 
 # The 3DS sample notes folder carries its folder colours on purpose.
 !clients/3ds/sample/vault/.scalenote/
-
-# The trusted authorities for the 3DS update check.
-!clients/3ds/data/cacert.bin
