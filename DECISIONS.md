@@ -1074,3 +1074,20 @@ Decision (owner). `latest.json` also lists `3ds-3dsx` and `3ds-cia`, and the 3DS
 
 Cost. A 3DS still on 0.8.1 after that has to be updated by hand. If reading `latest.json` fails on a console, 0.8.2 cannot update itself either. The new way is first tried for real when 0.8.3 comes out.
 
+## 2026-12-03: calendar events, daily notes and templates are ordinary pages
+
+Context. The calendar was moved forward to 0.8.3. It has to work offline, sync, and stay readable in Obsidian.
+
+Decision. One event is one page in `Calendar/`: the file name is the title; `date`, `start`, `end` and `folder` are properties; linked pages are `- [[Page]]` lines, so renames and "Linked from" work. Daily notes are `Daily/<date>.md` and templates are pages in `Templates/`, with Obsidian's `{{date}}`, `{{time}}` and `{{title}}`. No new file format and no change in Rust or sync. Times are clock times without a time zone.
+
+Left out. Repeating events, reminders (0.9.0), time zones, calendar import (0.9.0).
+
+Cost. Many events mean many small files, all read when the calendar opens (limit 2000). Events linked to a folder follow a rename or move only while the calendar is on.
+
+## 2026-12-03: 3DS, connect without poll or SO_ERROR
+
+Context. On a real 3DS the connection was set up but the app sent nothing and gave up after 6 seconds. Others have reported that libctru's `SO_ERROR` stays at "in progress" (https://github.com/devkitPro/libctru/issues/412).
+
+Decision. Call `connect` again until it succeeds or reports "already connected", with the same time limit; try each send and receive and wait briefly when it would block.
+
+Cost. A short wait loop in place of `poll`. Not yet tried on a 3DS, and the exact cause on the device was not observed.

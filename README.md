@@ -6,27 +6,28 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 
 ## Current progress
 
-*Last updated: 2026-12-03. Latest version: 0.8.2 (tabs, arrows as you type, hidden addresses and pairing with only the code, Linux pen pressure and pinch zoom). Releases happen by themselves when a new version is merged.*
+*Last updated: 2026-12-03. Latest version: 0.8.3 (daily notes, templates, an optional calendar, and a fix for the 3DS connection). Releases happen by themselves when a new version is merged.*
 
 - **Done:**
   - a block editor with math, code, tables and footnotes, arrows as you type, and tabs on computers;
+  - daily notes, templates, and a calendar you can switch on;
   - drawing with a pen on a canvas and over the text, with animations in steps, and copy and paste with the loop;
   - PDFs to read and write on;
   - search, tags, links and page history;
   - sync between your own devices, with no account or cloud, paired by typing a code, and an optional home server;
   - sharing pages with people nearby;
   - a 3DS app that reads your notes: the same folders, pages, pictures, drawings and animations, synced from your computer after pairing with a QR code, and updated from inside the app.
-- **Working on next (0.9.0):** writing on the 3DS, over the text and on the canvas, synced back; on computers and Android, tag colours and tools, archive and bookmarks.
-- **Not tried on a real device yet:** most of what came after 0.6.7. The 3DS app has been tried with 0.7.10; sync with the 3DS (0.8.0), updating it (0.8.1) and the 0.8.2 changes have not. The Linux pen's eraser and rear button (0.8.1) work on the canvas.
+- **Working on next (0.8.4):** archive, tag colours, renaming and merging tags, tag suggestions.
+- **Not tried on a real device yet:** most of what came after 0.6.7, and all of 0.8.3. Updating the 3DS app from inside it and its pairing camera have been tried; syncing the 3DS has not worked yet and 0.8.3 is meant to fix it.
 
 The details, version by version, are in [PROGRESS.md](PROGRESS.md).
 
 ## What is planned
 
-- **0.9.0:** writing on the 3DS, over the text and on the canvas, synced back; on computers and Android, tag colours and tools, archive and bookmarks.
-- **0.10.0:** reminders and date settings.
+- **0.8.4 to 0.8.7:** archive and tag tools; a theme maker; a home screen, statistics and a graph view; importers from other apps.
+- **0.9.0:** writing on the 3DS, over the text and on the canvas, synced back; reminders, calendar import, flashcards and quizzes.
 - **1.0.0:** notes, drawing and sync working well on phone, tablet, laptop and desktop.
-- **Later:** a calendar, templates, flashcards, importers from other apps, and an optional study assistant (off by default, and completely absent until you turn it on). The public release is 2.0.0, after a security review.
+- **Later:** an optional study assistant (off by default, and completely absent until you turn it on). The public release is 2.0.0, after a security review.
 
 The reasons behind choices are in [DECISIONS.md](DECISIONS.md).
 
