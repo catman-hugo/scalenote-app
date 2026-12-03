@@ -36,7 +36,7 @@ const REMOVED_FILE: &str = ".scalenote/offline-removed.txt";
 const RULES_HEADER: &str = "scalenote-offline 1";
 const REMOVED_HEADER: &str = "scalenote-offline-removed 1";
 /// The settings file of the notes is always kept: folders would lose their colours otherwise.
-const SETTINGS_FILE: &str = ".scalenote/folder-icons.json";
+pub(super) const SETTINGS_FILE: &str = ".scalenote/folder-icons.json";
 /// No person makes more choices than this; a longer list (from a damaged file or another device) is refused.
 pub const MAX_RULES: usize = 10_000;
 const MAX_RULES_BYTES: u64 = 4 * 1024 * 1024;
@@ -224,7 +224,7 @@ impl KeepRules {
         Ok(())
     }
 
-    fn choices_text(&self) -> String {
+    pub(super) fn choices_text(&self) -> String {
         let mut out = format!("{RULES_HEADER}\n");
         for (path, kinds) in &self.choices {
             out.push_str(&format!("{} {path}\n", kinds.to_letters()));
@@ -233,7 +233,7 @@ impl KeepRules {
     }
 
     /// Reads choices written by `choices_text`. Anything unexpected is refused as a whole.
-    fn from_choices_text(text: &str) -> Result<KeepRules> {
+    pub(super) fn from_choices_text(text: &str) -> Result<KeepRules> {
         let mut lines = text.lines();
         if lines.next() != Some(RULES_HEADER) {
             return Err(SyncError::Damaged("offline choices"));
@@ -274,7 +274,7 @@ impl KeepRules {
 
     /// The attachments kept because of links: for every page here that this device keeps, the
     /// files in `attachments/` it links to whose kind its choice includes.
-    fn linked_attachments(&self, root: &Path, local: &Manifest) -> BTreeSet<String> {
+    pub(super) fn linked_attachments(&self, root: &Path, local: &Manifest) -> BTreeSet<String> {
         let mut linked = BTreeSet::new();
         if self.keeps_everything() {
             return linked;

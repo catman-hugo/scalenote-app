@@ -10,7 +10,7 @@ Every sentence the app shows is in `include/texts.h`. Code from other projects (
 
 ## The notes on the SD card
 
-The 3DS reads a notes folder at `sdmc:/3ds/ScaleNote/vault/`. It has the same folders and files as the notes folder on the laptop, or the part of it kept on the 3DS. Sync fills this folder from 0.8.0 on. Until then it can be copied there by hand.
+The 3DS reads a notes folder at `sdmc:/3ds/ScaleNote/vault/`. It has the same folders and files as the notes folder on the laptop, or the part of it kept on the 3DS. Sync fills this folder (0.8.0): press SELECT on the folder list, X to pair with the computer's QR code, then A to sync. The pages it gets are chosen on the computer, in Settings, Sync. Notes can also be copied there by hand; sync never removes those. The 3DS keeps its key and the computer's address in `sdmc:/3ds/ScaleNote/sync/`, outside the notes.
 
 Each release has a sample, `ScaleNote_<version>_3ds-sample-notes.zip` (from `sample/` here). Unzip it into `3ds/ScaleNote/` on the SD card, so that the `vault` folder ends up in `3ds/ScaleNote/vault/`.
 
@@ -42,7 +42,7 @@ Something past a limit is left out or shown as a short message. The rest of the 
 **In the list** (bottom screen):
 - D-pad up and down choose, and L and R move a screen at a time.
 - A or a tap opens a folder or page, and B goes back up a folder.
-- SELECT shows About, and START quits.
+- SELECT on the folder list opens Sync (A: sync, X: pair, Y: About); on a page it shows About. START quits.
 
 **On a page**, which runs from the top screen on to the bottom screen:
 - Scroll with the circle pad, D-pad up and down, the C-stick, or a drag on the bottom screen.

@@ -167,6 +167,12 @@ impl Manifest {
         Ok(Self::walk(root, false)?.manifest.files.into_keys().collect())
     }
 
+    /// Every file with its size and time but no hash (an empty one), for choosing which files to
+    /// hash at all (reader.rs).
+    pub fn unhashed(root: &Path) -> Result<Manifest> {
+        Ok(Self::walk(root, false)?.manifest)
+    }
+
     /// The walk behind `scan` and `names`. Without `hash`, the files get an empty hash.
     fn walk(root: &Path, hash: bool) -> Result<Scan> {
         let mut manifest = Manifest::default();

@@ -8,6 +8,7 @@
 
 #include <3ds.h>
 #include <citro2d.h>
+#include <malloc.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +19,9 @@
 #include "layout.h"
 #include "markdown.h"
 #include "picture.h"
+#include "../vendor/monocypher.h"
+#include "qrscan.h"
+#include "sync.h"
 #include "text.h"
 #include "texts.h"
 #include "vault.h"
@@ -59,7 +63,7 @@ static const float SIZES[] = {0.42f, 0.5f, 0.6f, 0.72f, 0.86f};
 #define SIZE_COUNT (int)(sizeof SIZES / sizeof SIZES[0])
 #define SIZE_NORMAL 1
 
-typedef enum { MODE_LIST, MODE_PAGE, MODE_VIEW, MODE_ABOUT } Mode;
+typedef enum { MODE_LIST, MODE_PAGE, MODE_VIEW, MODE_ABOUT, MODE_SYNC, MODE_SCAN } Mode;
 
 // What is known about a picture, drawing region or animation block of the open page.
 typedef struct {
@@ -93,6 +97,11 @@ typedef struct {
     int view_block;          // a media block, or -1 for the whole drawing
     float view_x, view_y, view_zoom;
     Picture view_picture;    // a sharper copy of a picture, for looking closer
+    // Sync (0.8.0).
+    Pairing pairing;
+    bool paired;
+    char sync_message[200];
+    C3D_RenderTarget *top, *bottom;
     // Text.
     C2D_TextBuf text_buffer, measure_buffer;
     unsigned long frame;
@@ -720,8 +729,8 @@ static bool touching, dragged;
 
 static Mode list_input(const Input* in) {
     if (in->pressed & KEY_SELECT) {
-        back_from_about = MODE_LIST;
-        return MODE_ABOUT;
+        app.sync_message[0] = '\0';
+        return MODE_SYNC;
     }
     if ((in->pressed & KEY_B) && app.folder[0]) list_up();
     if (app.count == 0) return MODE_LIST;
@@ -853,6 +862,228 @@ static Mode view_input(const Input* in) {
     return MODE_VIEW;
 }
 
+
+// ---- sync ----
+
+#define CAMERA_WIDTH 400
+#define CAMERA_HEIGHT 240
+#define SOC_SIZE 0x100000
+
+// The network is started the first time it is needed, and stopped when the app ends.
+static u32* soc_buffer;
+
+static bool network_start(void) {
+    if (soc_buffer) return true;
+    soc_buffer = memalign(0x1000, SOC_SIZE);
+    if (soc_buffer && R_SUCCEEDED(socInit(soc_buffer, SOC_SIZE))) return true;
+    free(soc_buffer);
+    soc_buffer = NULL;
+    return false;
+}
+
+static void network_stop(void) {
+    if (!soc_buffer) return;
+    socExit();
+    free(soc_buffer);
+    soc_buffer = NULL;
+}
+
+static const char* sync_problem(SyncResult result) {
+    switch (result) {
+        case SYNC_OK: return "";
+        case SYNC_NOT_PAIRED: return S_SYNC_NOT_PAIRED_ERROR;
+        case SYNC_BAD_CODE: return S_SYNC_BAD_CODE;
+        case SYNC_NO_CONNECTION: return S_SYNC_NO_CONNECTION;
+        case SYNC_REFUSED: return S_SYNC_REFUSED;
+        case SYNC_WRONG_DEVICE: return S_SYNC_WRONG_DEVICE;
+        case SYNC_BUSY: return S_SYNC_BUSY;
+        case SYNC_DAMAGED: return S_SYNC_DAMAGED;
+        case SYNC_NO_SPACE: return S_SYNC_NO_SPACE;
+        case SYNC_NO_RANDOM: return S_SYNC_NO_RANDOM;
+    }
+    return S_SYNC_DAMAGED;
+}
+
+// One frame with a line of what is happening, drawn while the sync waits for the network (it
+// runs between frames, so the screens would otherwise stay still).
+static void show_busy(const char* line) {
+    C2D_TextBufClear(app.text_buffer);
+    C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+    C2D_TargetClear(app.top, COLOUR_BG);
+    C2D_SceneBegin(app.top);
+    draw_text(S_SYNC_TITLE, TOP_WIDTH / 2, 40.0f, 0.8f, COLOUR_ACCENT, C2D_AlignCenter);
+    draw_wrapped(line, MARGIN * 2, 100.0f, 0.55f, COLOUR_TEXT, TOP_WIDTH - 4 * MARGIN);
+    C2D_TargetClear(app.bottom, COLOUR_BG);
+    C2D_SceneBegin(app.bottom);
+    C3D_FrameEnd(0);
+}
+
+static void show_progress(void* user, const SyncProgress* progress, const char* path) {
+    (void)user;
+    (void)path;
+    // Every few files, and the last one: drawing a frame per file would slow a big sync down.
+    if (progress->done % 8 != 0 && progress->done != progress->total) return;
+    char line[64];
+    snprintf(line, sizeof line, S_SYNCING, progress->done, progress->total);
+    show_busy(line);
+}
+
+static void sync_now(void) {
+    char line[120];
+    snprintf(line, sizeof line, S_SYNC_CONNECTING, app.pairing.name[0] ? app.pairing.name : app.pairing.address);
+    show_busy(line);
+    SyncProgress progress;
+    SyncResult result = network_start() ? sync_run(&app.pairing, VAULT_ROOT, show_progress, NULL, &progress) : SYNC_NO_CONNECTION;
+    if (result != SYNC_OK) {
+        snprintf(app.sync_message, sizeof app.sync_message, "%s", sync_problem(result));
+    } else if (progress.fetched + progress.removed == 0) {
+        snprintf(app.sync_message, sizeof app.sync_message, "%s", S_SYNC_SAME);
+    } else {
+        snprintf(app.sync_message, sizeof app.sync_message, S_SYNC_DONE, progress.fetched, progress.removed);
+    }
+    // Folders, pages and folder colours may have changed: read them again from the top.
+    looks_free(app.looks);
+    app.looks = looks_load(VAULT_ROOT);
+    list_load("");
+}
+
+static void draw_sync_top(void) {
+    draw_text(S_SYNC_TITLE, TOP_WIDTH / 2, 30.0f, 0.8f, COLOUR_ACCENT, C2D_AlignCenter);
+    char line[120];
+    if (app.paired) {
+        snprintf(line, sizeof line, S_SYNC_PAIRED, app.pairing.name[0] ? app.pairing.name : app.pairing.address);
+        draw_wrapped(line, MARGIN * 2, 76.0f, 0.6f, COLOUR_TEXT, TOP_WIDTH - 4 * MARGIN);
+        draw_wrapped(S_SYNC_CHOOSE, MARGIN * 2, 110.0f, 0.5f, COLOUR_SOFT, TOP_WIDTH - 4 * MARGIN);
+    } else {
+        draw_wrapped(S_SYNC_NOT_PAIRED, MARGIN * 2, 76.0f, 0.6f, COLOUR_TEXT, TOP_WIDTH - 4 * MARGIN);
+        draw_wrapped(S_SYNC_HOW, MARGIN * 2, 110.0f, 0.5f, COLOUR_SOFT, TOP_WIDTH - 4 * MARGIN);
+    }
+    if (app.sync_message[0]) draw_wrapped(app.sync_message, MARGIN * 2, 172.0f, 0.5f, COLOUR_ACCENT, TOP_WIDTH - 4 * MARGIN);
+}
+
+static void draw_sync_bottom(void) {
+    draw_wrapped(app.paired ? S_SYNC_KEYS : S_SYNC_KEYS_UNPAIRED, MARGIN, MARGIN, 0.5f, COLOUR_TEXT, BOTTOM_WIDTH - 2 * MARGIN);
+}
+
+// ---- pairing: the camera ----
+
+typedef struct {
+    bool on;
+    u32 transfer;
+    u16* frame;
+    QrScanner* scanner;
+    Picture picture;
+    char failed[80];
+} Camera;
+
+static Camera camera;
+
+static void camera_stop(void) {
+    if (camera.on) {
+        CAMU_StopCapture(PORT_CAM1);
+        CAMU_Activate(SELECT_NONE);
+        camExit();
+    }
+    camera.on = false;
+    picture_free(&camera.picture);
+    qrscan_free(camera.scanner);
+    camera.scanner = NULL;
+    free(camera.frame);
+    camera.frame = NULL;
+}
+
+// The outer camera at the top screen's size, in RGB565, as libctru's camera service gives it.
+static bool camera_start(void) {
+    memset(&camera, 0, sizeof camera);
+    camera.frame = malloc(CAMERA_WIDTH * CAMERA_HEIGHT * sizeof *camera.frame);
+    camera.scanner = qrscan_new(CAMERA_WIDTH, CAMERA_HEIGHT);
+    if (!camera.frame || !camera.scanner || R_FAILED(camInit())) {
+        camera_stop();
+        return false;
+    }
+    camera.on = true;
+    bool ok = R_SUCCEEDED(CAMU_SetSize(SELECT_OUT1, SIZE_CTR_TOP_LCD, CONTEXT_A)) &&
+              R_SUCCEEDED(CAMU_SetOutputFormat(SELECT_OUT1, OUTPUT_RGB_565, CONTEXT_A)) &&
+              R_SUCCEEDED(CAMU_SetNoiseFilter(SELECT_OUT1, true)) &&
+              R_SUCCEEDED(CAMU_SetAutoExposure(SELECT_OUT1, true)) &&
+              R_SUCCEEDED(CAMU_SetAutoWhiteBalance(SELECT_OUT1, true)) &&
+              R_SUCCEEDED(CAMU_SetTrimming(PORT_CAM1, false)) &&
+              R_SUCCEEDED(CAMU_GetMaxBytes(&camera.transfer, CAMERA_WIDTH, CAMERA_HEIGHT)) &&
+              R_SUCCEEDED(CAMU_SetTransferBytes(PORT_CAM1, camera.transfer, CAMERA_WIDTH, CAMERA_HEIGHT)) &&
+              R_SUCCEEDED(CAMU_Activate(SELECT_OUT1)) && R_SUCCEEDED(CAMU_ClearBuffer(PORT_CAM1)) &&
+              R_SUCCEEDED(CAMU_StartCapture(PORT_CAM1));
+    if (!ok) camera_stop();
+    return ok;
+}
+
+// Takes one picture, waiting at most a third of a second for it.
+static bool camera_take(void) {
+    Handle event = 0;
+    if (R_FAILED(CAMU_SetReceiving(&event, camera.frame, PORT_CAM1, CAMERA_WIDTH * CAMERA_HEIGHT * 2, (s16)camera.transfer))) return false;
+    bool ok = R_SUCCEEDED(svcWaitSynchronization(event, 333000000LL));
+    svcCloseHandle(event);
+    return ok;
+}
+
+static Mode scan_open(void) {
+    app.sync_message[0] = '\0';
+    if (!camera_start()) {
+        snprintf(app.sync_message, sizeof app.sync_message, "%s", S_SCAN_NO_CAMERA);
+        return MODE_SYNC;
+    }
+    return MODE_SCAN;
+}
+
+static Mode scan_input(const Input* in) {
+    if (in->pressed & KEY_B) {
+        camera_stop();
+        return MODE_SYNC;
+    }
+    if (!camera_take()) return MODE_SCAN;
+    Pixels pixels = {.pixels = camera.frame, .width = CAMERA_WIDTH, .height = CAMERA_HEIGHT};
+    picture_update(&pixels, &camera.picture);
+    // Reading a code takes a while on the 3DS: every third picture, so the preview stays smooth.
+    if (app.frame % 3 != 0) return MODE_SCAN;
+    char text[256];
+    size_t length;
+    qrscan_from_rgb565(camera.scanner, camera.frame);
+    if (!qrscan_find(camera.scanner, text, sizeof text, &length)) return MODE_SCAN;
+    camera_stop();
+    show_busy(S_PAIRING);
+    Pairing found;
+    SyncResult result = network_start() ? sync_pair(text, length, &found) : SYNC_NO_CONNECTION;
+    crypto_wipe(text, sizeof text);  // the code held the one-time secret
+    if (result == SYNC_OK) {
+        app.pairing = found;
+        app.paired = true;
+        snprintf(app.sync_message, sizeof app.sync_message, S_PAIRED, found.name[0] ? found.name : found.address);
+    } else {
+        snprintf(app.sync_message, sizeof app.sync_message, "%s", sync_problem(result));
+    }
+    return MODE_SYNC;
+}
+
+static void draw_scan_top(void) {
+    if (camera.picture.loaded) C2D_DrawImageAt(camera.picture.image, 0, 0, 0.0f, NULL, 1.0f, 1.0f);
+}
+
+static void draw_scan_bottom(void) {
+    draw_text(S_SCAN_TITLE, MARGIN, MARGIN, 0.6f, COLOUR_ACCENT, 0);
+    draw_wrapped(S_SCAN_HINT, MARGIN, 40.0f, 0.5f, COLOUR_TEXT, BOTTOM_WIDTH - 2 * MARGIN);
+    draw_text(S_SCAN_KEYS, MARGIN, 218.0f, 0.42f, COLOUR_SOFT, 0);
+}
+
+static Mode sync_input(const Input* in) {
+    if (in->pressed & KEY_B) return MODE_LIST;
+    if (in->pressed & KEY_Y) {
+        back_from_about = MODE_SYNC;
+        return MODE_ABOUT;
+    }
+    if (in->pressed & KEY_X) return scan_open();
+    if ((in->pressed & KEY_A) && app.paired) sync_now();
+    return MODE_SYNC;
+}
+
 // ---- start ----
 
 int main(void) {
@@ -862,6 +1093,11 @@ int main(void) {
     C2D_Prepare();
     C3D_RenderTarget* top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     C3D_RenderTarget* bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
+    app.top = top;
+    app.bottom = bottom;
+    // Random numbers for keys (sync.c); the network itself starts when it is first needed.
+    psInit();
+    app.paired = sync_load_pairing(&app.pairing);
     app.text_buffer = C2D_TextBufNew(16384);
     app.measure_buffer = C2D_TextBufNew(1024);
     app.entries = calloc(VAULT_MAX_ENTRIES, sizeof *app.entries);
@@ -883,6 +1119,8 @@ int main(void) {
             case MODE_ABOUT:
                 if (in.pressed & (KEY_B | KEY_SELECT)) mode = back_from_about;
                 break;
+            case MODE_SYNC: mode = sync_input(&in); break;
+            case MODE_SCAN: mode = scan_input(&in); break;
         }
 
         C2D_TextBufClear(app.text_buffer);
@@ -895,6 +1133,8 @@ int main(void) {
             case MODE_PAGE: draw_page_part(TOP_LEFT, app.scroll, true); break;
             case MODE_VIEW: draw_view_top(); break;
             case MODE_ABOUT: draw_about_top(); break;
+            case MODE_SYNC: draw_sync_top(); break;
+            case MODE_SCAN: draw_scan_top(); break;
         }
         C2D_TargetClear(bottom, COLOUR_BG);
         C2D_SceneBegin(bottom);
@@ -906,10 +1146,15 @@ int main(void) {
                 break;
             case MODE_VIEW: draw_view_bottom(); break;
             case MODE_ABOUT: draw_about_bottom(); break;
+            case MODE_SYNC: draw_sync_bottom(); break;
+            case MODE_SCAN: draw_scan_bottom(); break;
         }
         C3D_FrameEnd(0);
     }
 
+    camera_stop();
+    network_stop();
+    psExit();
     page_close();
     looks_free(app.looks);
     free(app.entries);

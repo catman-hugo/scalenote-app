@@ -26,7 +26,9 @@ use super::identity::{fingerprint, Identity, KEY_LEN};
 use super::pairing::{self, clean_code, CodeBook, KIND_REFUSED, KIND_START};
 use super::folders::FolderBook;
 use super::account::Account;
+use super::manifest::Manifest;
 use super::networks;
+use super::reader;
 use super::tailscale::{self, AddressBook};
 use super::trust::{Peer, TrustList};
 use super::{hex, Result, SyncError};
@@ -110,6 +112,8 @@ pub struct Event {
 struct State {
     trust: TrustList,
     codes: CodeBook,
+    /// The QR code for pairing a reader (a 3DS), while it is shown (reader.rs).
+    reader_offer: Option<reader::ReaderOffer>,
     pairing_open: bool,
     enabled: bool,
     name: String,
@@ -191,6 +195,8 @@ struct Shared {
     folders_path: PathBuf,
     tailscale_path: PathBuf,
     account_path: PathBuf,
+    /// The folder of the trust list, where each reader's choices are kept too (reader.rs).
+    dir: PathBuf,
     /// The port this device listens on now (0 while it does not), for the greeting.
     port: std::sync::atomic::AtomicU16,
     /// Where discovery notes go and are listened for (loopback only in tests).
@@ -230,6 +236,8 @@ pub struct Nearby {
 #[derive(Clone, Debug)]
 pub struct Status {
     pub enabled: bool,
+    /// Whether the QR code for pairing a 3DS is open.
+    pub reader_pairing: bool,
     pub listening_port: Option<u16>,
     pub fingerprint: String,
     pub paused: bool,
@@ -248,6 +256,9 @@ pub struct Status {
 pub struct PeerView {
     /// The key as hex; it identifies the device in `remove_peer`.
     pub id: String,
+    /// A device that only reads, such as the 3DS (reader.rs): it syncs by itself, and what it
+    /// gets is chosen here.
+    pub reader: bool,
     pub name: String,
     pub fingerprint: String,
     pub added: String,
@@ -342,8 +353,8 @@ impl Service {
         let tailscale = AddressBook::load(&tailscale_path);
         let account_path = dir.join(ACCOUNT_FILE);
         let account = Account::load(&account_path);
-        let state = State { trust, codes: CodeBook::default(), pairing_open: false, enabled, name: clean_name(name), events: Vec::new(), vault: None, paused: false, wifi_only: HashSet::new(), on_wifi: true, live: HashMap::new(), syncing: None, folders, tailscale, account, heard: HashMap::new(), invited_from: HashMap::new(), share_addresses: HashMap::new(), share_live: HashMap::new(), open_page: None, limiter: super::invite::Limiter::default() };
-        let service = Service { shared: Arc::new(Shared { bind_ip, first_port, strict_port, identity, trust_path, folders_path, tailscale_path, account_path, port: std::sync::atomic::AtomicU16::new(0), route: Mutex::new(initial_route(bind_ip)), state: Mutex::new(state), connections: AtomicUsize::new(0), session: Mutex::new(()), shares: Mutex::new(()) }), listener: Mutex::new(None), announcer: Mutex::new(None) };
+        let state = State { trust, codes: CodeBook::default(), reader_offer: None, pairing_open: false, enabled, name: clean_name(name), events: Vec::new(), vault: None, paused: false, wifi_only: HashSet::new(), on_wifi: true, live: HashMap::new(), syncing: None, folders, tailscale, account, heard: HashMap::new(), invited_from: HashMap::new(), share_addresses: HashMap::new(), share_live: HashMap::new(), open_page: None, limiter: super::invite::Limiter::default() };
+        let service = Service { shared: Arc::new(Shared { bind_ip, first_port, strict_port, identity, trust_path, folders_path, tailscale_path, account_path, dir: dir.to_path_buf(), port: std::sync::atomic::AtomicU16::new(0), route: Mutex::new(initial_route(bind_ip)), state: Mutex::new(state), connections: AtomicUsize::new(0), session: Mutex::new(()), shares: Mutex::new(()) }), listener: Mutex::new(None), announcer: Mutex::new(None) };
         service.refresh()?;
         Ok(service)
     }
@@ -525,6 +536,61 @@ impl Service {
         Ok(code)
     }
 
+    /// Shows a QR code for pairing a reader such as the 3DS (reader.rs): returns the code's text.
+    /// The address is this device's main one on the local network; the port is the one it
+    /// listens on, so listening starts first.
+    pub fn start_reader_pairing(&self) -> Result<String> {
+        let mut secret = [0u8; KEY_LEN];
+        getrandom::fill(&mut secret).map_err(|_| SyncError::Damaged("no random numbers available"))?;
+        {
+            let mut state = lock(&self.shared.state);
+            if !state.enabled {
+                return Err(SyncError::Refused("sync is off"));
+            }
+            state.reader_offer = Some(reader::ReaderOffer::new(secret, Instant::now()));
+        }
+        self.refresh()?;
+        let port = self.shared.port.load(Ordering::Relaxed);
+        // Tests listen on loopback only, so the code must lead there too.
+        let address = if self.shared.bind_ip == "127.0.0.1" { Some(self.shared.bind_ip.to_string()) } else { local_address_hint() };
+        let address = address.ok_or(SyncError::Refused("no network"))?;
+        if port == 0 {
+            return Err(SyncError::Refused("not listening"));
+        }
+        Ok(reader::qr_text(&address, port, self.shared.identity.public(), &secret))
+    }
+
+    /// Closes the QR code; its secret stops working at once.
+    pub fn stop_reader_pairing(&self) -> Result<()> {
+        lock(&self.shared.state).reader_offer = None;
+        self.refresh()
+    }
+
+    /// Whether the QR code is still open (it closes after a pairing, a few tries or five minutes).
+    pub fn reader_pairing_open(&self) -> bool {
+        lock(&self.shared.state).reader_offer.as_ref().is_some_and(|o| o.is_open(Instant::now()))
+    }
+
+    /// The folders and pages chosen for a reader, as `(path, chosen)` pairs to show.
+    pub fn reader_choices(&self, id: &str) -> Result<Vec<String>> {
+        let public = self.reader_key(id)?;
+        Ok(reader::load_choices(&self.shared.dir, &public).choices.into_keys().collect())
+    }
+
+    /// Chooses a folder or page for a reader, or leaves it out again.
+    pub fn choose_for_reader(&self, id: &str, path: &str, chosen: bool) -> Result<Vec<String>> {
+        let public = self.reader_key(id)?;
+        Ok(reader::choose(&self.shared.dir, &public, path, chosen)?.choices.into_keys().collect())
+    }
+
+    fn reader_key(&self, id: &str) -> Result<[u8; KEY_LEN]> {
+        let public = hex::decode::<KEY_LEN>(id).ok_or(SyncError::Refused("unknown device"))?;
+        if !lock(&self.shared.state).trust.contains(&public) || !reader::is_reader(&self.shared.dir, &public) {
+            return Err(SyncError::Refused("not a reader"));
+        }
+        Ok(public)
+    }
+
     /// Closes the pairing screen; the code stops working at once.
     pub fn stop_pairing(&self) -> Result<()> {
         {
@@ -574,6 +640,7 @@ impl Service {
                 if state.tailscale.forget(&key) {
                     let _ = state.tailscale.save(&self.shared.tailscale_path);
                 }
+                reader::remove_reader(&self.shared.dir, &key);
                 record(&mut state, EventKind::Removed, name.as_deref().unwrap_or(""));
                 true
             } else {
@@ -660,6 +727,10 @@ impl Service {
             return Err(SyncError::Refused("sync is paused"));
         }
         let peer = state.trust.peers().iter().find(|p| p.public == key).cloned().ok_or(SyncError::Refused("not a paired device"))?;
+        if reader::is_reader(&self.shared.dir, &key) {
+            // A 3DS does not listen: it starts each sync itself.
+            return Err(SyncError::Refused("a reader syncs by itself"));
+        }
         let root = state.vault.clone().ok_or(SyncError::Refused("no vault is open"))?;
         if !state.folders.allows(&peer.public, &root) {
             return Err(SyncError::Refused("paired with another folder"));
@@ -1016,6 +1087,7 @@ impl Service {
             .peers()
             .iter()
             .filter(|p| engine::has_history(&root, &p.public))
+            .filter(|p| !reader::is_reader(&self.shared.dir, &p.public))
             .filter(|p| state.folders.allows(&p.public, &root))
             .filter(|p| match state.live.get(&p.public) {
                 Some(live) => live.synced_signature != Some(signature) || live.synced_at.map_or(true, |at| at.elapsed() >= RESYNC_AFTER),
@@ -1049,6 +1121,7 @@ impl Service {
                     tailscale: state.tailscale.address_of(&p.public).map(|a| a.ip().to_string()).unwrap_or_default(),
                     folder: state.folders.folder_of(&p.public).and_then(|f| f.to_str()).unwrap_or("").to_string(),
                     other_folder: state.vault.as_ref().is_some_and(|root| !state.folders.allows(&p.public, root)),
+                    reader: reader::is_reader(&self.shared.dir, &p.public),
                 }
             })
             .collect();
@@ -1060,6 +1133,7 @@ impl Service {
             on_wifi: state.on_wifi,
             syncing: state.syncing.clone(),
             peers,
+            reader_pairing: state.reader_offer.as_ref().is_some_and(|o| o.is_open(now)),
             pairing_seconds_left: if state.pairing_open && state.codes.is_open(now) { state.codes.seconds_left(now) } else { None },
             events: state.events.clone(),
             tailscale: tailscale::own_address()
@@ -1098,7 +1172,26 @@ fn may_listen(shared: &Shared) -> bool {
     let state = lock(&shared.state);
     // A person with a name may be sent invitations and answers to them (0.6.4).
     let sharing = state.account.is_set();
-    should_listen(state.enabled, state.trust.peers().len() + usize::from(sharing), state.pairing_open && state.codes.is_open(Instant::now()))
+    let reader_open = state.reader_offer.as_ref().is_some_and(|o| o.is_open(Instant::now()));
+    should_listen(state.enabled, state.trust.peers().len() + usize::from(sharing), reader_open || (state.pairing_open && state.codes.is_open(Instant::now())))
+}
+
+/// A reader that scanned the QR code finishes its pairing: it sends its name, and is trusted as a
+/// reader with nothing chosen yet. The code closes at once, so it pairs one device only.
+fn pair_reader(shared: &Shared, channel: &mut Channel<TcpStream>, first: &[u8], remote: [u8; KEY_LEN]) -> Result<()> {
+    let name = lock(&shared.state).name.clone();
+    if first.first() != Some(&reader::KIND_READER_PAIR) || first.len() > 1 + 200 {
+        let _ = channel.send(&[KIND_REFUSED]);
+        return Err(SyncError::Refused("not a reader pairing"));
+    }
+    reader::add_reader(&shared.dir, &remote)?;
+    trust_peer(shared, Peer { name: reader::reader_name(&first[1..]), public: remote, added: today() })?;
+    // Closed only after the trust: with no paired device and no code for a moment, the listener
+    // would stop by itself, and the reader could not sync right after pairing.
+    lock(&shared.state).reader_offer = None;
+    let mut answer = vec![reader::KIND_READER_PAIRED];
+    answer.extend_from_slice(name.as_bytes());
+    channel.send(&answer)
 }
 
 fn trust_peer(shared: &Shared, peer: Peer) -> Result<()> {
@@ -1149,7 +1242,13 @@ fn serve_sync(shared: &Shared, channel: &mut Channel<TcpStream>, first: Vec<u8>,
         let _ = exchange::send_blob(channel, KIND_NO, &[], &[]);
         return Err(SyncError::Refused("sync is busy"));
     };
-    let result = engine_serve(channel, first, &root, allowed, shares, remote);
+    let result = if reader::is_reader(&shared.dir, remote) {
+        let choices = reader::load_choices(&shared.dir, remote);
+        let files = reader::allowed_files(&root, &choices, &Manifest::unhashed(&root)?);
+        exchange::serve(channel, first, &root, allowed, exchange::Scope::Reader(&files))
+    } else {
+        engine_serve(channel, first, &root, allowed, shares, remote)
+    };
     let mut state = lock(&shared.state);
     match &result {
         Ok(changed) => {
@@ -1289,9 +1388,14 @@ fn handle_connection(shared: &Shared, stream: TcpStream) -> Result<()> {
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
     let from_ip = stream.peer_addr().ok().map(|a| a.ip());
-    let mut channel = Channel::accept(stream, &shared.identity)?;
+    let secret = || lock(&shared.state).reader_offer.as_mut().and_then(|o| o.take_attempt(Instant::now()));
+    let (mut channel, with_secret) = Channel::accept_with(stream, &shared.identity, secret)?;
     let first = channel.recv()?;
     let remote = *channel.remote();
+    if with_secret {
+        return pair_reader(shared, &mut channel, &first, remote);
+    }
+    let is_reader = reader::is_reader(&shared.dir, &remote);
     let (trusted, name) = {
         let state = lock(&shared.state);
         (state.trust.contains(&remote), state.name.clone())
@@ -1329,6 +1433,11 @@ fn handle_connection(shared: &Shared, stream: TcpStream) -> Result<()> {
             channel.send(&answer)
         }
         Some(kind) if trusted && is_sync_kind(kind) => serve_sync(shared, &mut channel, first, &remote),
+        // A reader may say hello and sync (only reading, see serve_sync); nothing else.
+        Some(_) if is_reader => {
+            let _ = channel.send(&[KIND_REFUSED]);
+            Err(SyncError::Refused("not allowed for a reader"))
+        }
         // A search by one of this person's own devices (0.6.5); it needs no sync session.
         Some(super::remotesearch::KIND_SEARCH) if trusted => serve_search(shared, &mut channel, &first[1..]),
         // Anyone may send an invitation or an answer; sharing.rs decides whether it is taken.

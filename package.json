@@ -1,7 +1,7 @@
 {
   "name": "scalenote",
   "private": true,
-  "version": "0.7.11",
+  "version": "0.8.0",
   "license": "AGPL-3.0-or-later",
   "description": "ScaleNote: a local-first markdown note app.",
   "scripts": {
@@ -29,7 +29,8 @@
     "@tiptap/suggestion": "3.32.2",
     "katex": "0.18.11",
     "lowlight": "3.3.0",
-    "pdfjs-dist": "6.5.438"
+    "pdfjs-dist": "6.5.438",
+    "qrcode-generator": "2.0.4"
   },
   "type": "module"
 }

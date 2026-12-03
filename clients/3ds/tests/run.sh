@@ -21,3 +21,6 @@ build picture "$here/tests/picture_test.c" "$here/source/picture.c" "$here/sourc
 mkdir -p "$work/vault"
 build vault_test "-DVAULT_ROOT=\"$work/vault\"" "$here/tests/vault_test.c" "$here/source/vault.c" "$here/source/json.c" "$here/source/text.c"
 build sample "-DVAULT_ROOT=\"$here/sample/vault\"" "$here/tests/sample_test.c" "$here/source/vault.c" "$here/source/json.c" "$here/source/text.c" "$here/source/markdown.c" "$here/source/canvas.c" "$here/source/layout.c" "$here/source/picture.c" "$here/source/stb.c"
+build noise "-DNOISE_VECTORS=\"$here/tests/noise-vectors.txt\"" "$here/tests/noise_test.c" "$here/source/noise.c" "$here/source/sha256.c" "$here/source/monocypher.c"
+build sync "-DSYNC_ROOT=\"$work/sync\"" "$here/tests/sync_test.c" "$here/source/sync.c" "$here/source/link.c" "$here/source/platform.c" "$here/source/noise.c" "$here/source/sha256.c" "$here/source/monocypher.c" "$here/source/text.c"
+build qrscan "-DQR_SAMPLE=\"$here/tests/qr-sample.pgm\"" "-DSYNC_ROOT=\"$work/sync\"" "$here/tests/qrscan_test.c" "$here/source/qrscan.c" "$here/source/quirc.c" "$here/source/sync.c" "$here/source/link.c" "$here/source/platform.c" "$here/source/noise.c" "$here/source/sha256.c" "$here/source/monocypher.c" "$here/source/text.c"

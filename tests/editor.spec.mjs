@@ -9903,6 +9903,79 @@ await test("pairing: the Sync tab shows this device, shows a code with its addre
   assert.match(await page.textContent("#pairActivity"), /paired with alice-phone/);
 }, { settings: existingUser({ updates: false }) });
 
+await test("pairing a 3DS: a QR code shows, black on white and without its secret in the page, and closes when the 3DS pairs", async (page) => {
+  await page.waitForSelector("#newNote");
+  await openSettingsTab(page, "sync");
+  await page.click("#readerPairStart");
+  await page.waitForSelector("#readerPairBox:not([hidden])");
+  const qr = await page.evaluate(() => {
+    const canvas = document.querySelector("#readerQr");
+    const pixel = canvas.getContext("2d").getImageData(1, 1, 1, 1).data;
+    return { width: canvas.width, height: canvas.height, corner: [...pixel.slice(0, 3)], html: document.documentElement.outerHTML };
+  });
+  assert.ok(qr.width >= 200 && qr.width === qr.height, "a large square code");
+  assert.deepEqual(qr.corner, [255, 255, 255], "white around the code, also in a dark theme");
+  assert.ok(!qr.html.includes("cdcdcd") && !qr.html.includes("SN3DS1"), "the secret is never put in the page");
+  assert.match(await page.textContent("#readerPairBox"), /press SELECT/);
+  assert.equal(await page.isHidden("#readerPairStart"), true);
+  assert.equal(await page.evaluate(() => window.__pairReader("alice-3ds")), true);
+  await page.waitForFunction(() => document.querySelector("#readerPairMessage").textContent.includes("Paired with alice-3ds"), null, { timeout: 5000 });
+  assert.equal(await page.isHidden("#readerPairBox"), true);
+  assert.equal(await page.evaluate(() => document.querySelector("#readerQr").width), 0, "the code's pixels are gone");
+  // The 3DS row: no sync buttons (it syncs by itself), and what it gets.
+  const row = page.locator("#pairList .pair-peer", { hasText: "alice-3ds" });
+  await row.locator(".reader-summary").waitFor();
+  assert.match(await row.textContent(), /Nothing chosen yet/);
+  assert.equal(await row.locator("button", { hasText: /^Sync/ }).count(), 0);
+}, { settings: existingUser({ updates: false }) });
+
+await test("pairing a 3DS: closing the code or closing Settings stops it", async (page) => {
+  await page.waitForSelector("#newNote");
+  await openSettingsTab(page, "sync");
+  await page.click("#readerPairStart");
+  await page.waitForSelector("#readerPairBox:not([hidden])");
+  await page.click("#readerPairStop");
+  await page.waitForSelector("#readerPairBox", { state: "hidden" });
+  assert.equal(await page.evaluate(() => window.__readerStops), 1);
+  assert.match(await page.textContent("#readerPairMessage"), /closed/);
+  await page.click("#readerPairStart");
+  await page.waitForSelector("#readerPairBox:not([hidden])");
+  await page.click("#settings button.primary");
+  await page.waitForSelector("#settings", { state: "hidden" });
+  await page.waitForFunction(() => window.__readerStops === 2, null, { timeout: 5000 });
+  assert.equal(await page.evaluate(() => window.__pairReader()), false, "a 3DS can no longer pair");
+}, { settings: existingUser({ updates: false }) });
+
+await test("a 3DS gets the folders and pages ticked in its row, and a ticked folder brings what is in it", async (page) => {
+  await page.waitForSelector("#newNote");
+  await page.evaluate(() => {
+    window.__mock.folders.add("Year 1");
+    window.__mock.files.set("Year 1/Biology.md", "# Cells\n");
+  });
+  await openSettingsTab(page, "sync");
+  await page.click("#readerPairStart");
+  await page.waitForSelector("#readerPairBox:not([hidden])");
+  await page.evaluate(() => window.__pairReader("alice-3ds"));
+  const row = page.locator("#pairList .pair-peer", { hasText: "alice-3ds" });
+  await row.locator(".reader-choose").waitFor();
+  await row.locator(".reader-choose").click();
+  const folder = row.locator(".reader-row", { hasText: "Year 1" });
+  await folder.waitFor();
+  await folder.locator(".reader-expand").click();
+  const pageRow = row.locator(".reader-row", { hasText: "Biology" });
+  await pageRow.waitFor();
+  await folder.locator("input[type=checkbox]").check();
+  await page.waitForFunction(() => /1 folder or page chosen/.test(document.querySelector("#pairList").textContent));
+  assert.deepEqual(await page.evaluate(() => Object.values(window.__mock.readerChoices())), [["Year 1"]]);
+  // The page in a ticked folder comes along: shown ticked, and not to be unticked on its own.
+  assert.equal(await pageRow.locator("input").isChecked(), true);
+  assert.equal(await pageRow.locator("input").isDisabled(), true);
+  await folder.locator("input[type=checkbox]").uncheck();
+  await page.waitForFunction(() => /Nothing chosen yet/.test(document.querySelector("#pairList").textContent));
+  // The list stays open while the sync list is drawn again.
+  assert.equal(await row.locator(".reader-tree").isVisible(), true);
+}, { settings: existingUser({ updates: false }) });
+
 await test("pairing: a device making a hotspot shows its address there too, and with no address says so", async (page) => {
   await page.waitForSelector("#newNote");
   await page.evaluate(() => { window.__addresses = ["192.168.1.20", "192.168.43.1"]; });

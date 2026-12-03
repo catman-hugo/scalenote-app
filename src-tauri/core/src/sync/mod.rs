@@ -29,6 +29,7 @@ pub mod space;
 pub mod manifest;
 pub mod pairing;
 pub mod plan;
+pub mod reader;
 pub mod manager;
 pub mod service;
 pub mod tailscale;
@@ -121,6 +122,10 @@ mod tests;
 mod tests_discovery;
 #[cfg(test)]
 mod tests_pairing;
+#[cfg(test)]
+mod tests_noise3ds;
+#[cfg(test)]
+mod tests_reader;
 
 #[cfg(test)]
 mod tests_service;
