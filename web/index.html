@@ -50,6 +50,8 @@
           <button id="navBack" type="button" class="icon-button" disabled></button>
           <button id="navForward" type="button" class="icon-button" disabled></button>
           <input id="title" class="title" type="text" maxlength="100" autocomplete="off" hidden />
+          <!-- The name of a page that is not a note (the calendar): shown, never renamed. -->
+          <span id="viewTitle" class="title view-title" hidden></span>
           <!-- Before the buttons, so the words that appear here while saving push the title,
                not the buttons: a tap on a button must not land beside it. -->
           <span id="status" class="status" role="status"></span>
@@ -71,6 +73,7 @@
           <button id="updateLater" type="button" class="link-button"></button>
         </div>
         <p id="empty" class="empty"></p>
+        <div id="calendarPage" class="calendar-page" hidden></div>
         <div id="panes" class="panes">
           <div id="editor" class="editor" hidden></div>
           <div id="canvasHost" class="canvas-host" hidden></div>
@@ -87,7 +90,6 @@
     <dialog id="trash" class="dialog"></dialog>
     <dialog id="tags" class="dialog"></dialog>
     <dialog id="templateBox" class="dialog"></dialog>
-    <dialog id="calendarBox" class="calendar-page"></dialog>
     <dialog id="eventBox" class="dialog event-dialog"></dialog>
     <dialog id="historyBox" class="dialog"></dialog>
     <dialog id="palette" class="dialog"></dialog>

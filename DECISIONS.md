@@ -1103,3 +1103,52 @@ Context. On a real 3DS the connection was set up but the app sent nothing and ga
 Decision. Call `connect` again until it succeeds or reports "already connected", with the same time limit; try each send and receive and wait briefly when it would block.
 
 Cost. A short wait loop in place of `poll`. Not yet tried on a 3DS, and the exact cause on the device was not observed.
+
+## 2026-12-04: events stay files, but are not shown as pages
+
+Context. The owner did not want a Calendar folder in the sidebar, nor an event to be a whole page.
+
+Decision. Events stay one small file each in `Calendar/`, because sync, backups and earlier versions already carry those, and no change in Rust is needed. With the calendar on, the app leaves them and the folder out of the sidebar, search, tags, favourites and "Linked from". The event box is the only place to change one; location is a property and the description is the text under it. Own calendars are a short list in `Calendar/Calendars.md`.
+
+Alternatives. One data file for all events (rejected: two devices changing different events would conflict). A hidden folder (rejected: sync and backups skip names starting with a dot).
+
+Cost. The folder is still there for other programs, for a device with the calendar off and for the 3DS app. A page of the person's own that links to an event does not show in "Linked from" from the event's side.
+
+## 2026-12-04: repeating events are one file
+
+Decision. A repeating event is one file with `repeat`, an optional `until` and a list of left-out days (`skip`). The days are worked out for what is on screen. Changing only one day leaves it out of the series and makes a single event for it.
+
+Cost. No "this and the following ones", and no patterns beyond the six offered.
+
+## 2026-12-04: the calendar is a page, not a window over the app
+
+Context. The owner asked for the sidebar to stay and for the calendar to behave like any other page.
+
+Decision. It is drawn where a note is shown, and takes part in tabs and Back and Forward under the name `scalenote:calendar`, which no note can have since every note ends in `.md`. Its layout follows its own width (CSS container queries), not the window's.
+
+Alternatives. A window that does not cover the sidebar (rejected: no tab, no Back, and every shortcut would need an exception).
+
+## 2026-12-04: 0.8.4 is released again
+
+Decision (owner). The additions ship as 0.8.4, since only his test computer had it.
+
+Cost. The old release and tag have to be deleted first, and an installed first 0.8.4 will not see the new one.
+
+## 2026-12-04: light page colours are OneNote's own
+
+Context. The owner found the colours too strong to see the lines through.
+
+Decision. On light themes a page colour is the measured OneNote colour, no longer multiplied onto the theme. Dark themes are unchanged.
+
+Cost. A warm theme no longer tints the page colours.
+
+## 2026-12-04: old things are kept for a set time, 30 days at first
+
+Context. Pictures removed from pages stayed for ever. The owner wants them recoverable for a while, with a setting.
+
+Decision. One setting per device for history, trash and unused attachments. Unused attachments go to the Trash rather than being deleted. Ages are never counted from before the setting first applied.
+
+Alternatives. Deleting a picture when it is removed from a page (rejected: history and Undo need it). A button that clears at once (not asked).
+
+Cost. A removed picture can stay on disk for about twice the time: while a version still names it, then in the Trash. The one-year limit of page history still applies with "For ever".
+

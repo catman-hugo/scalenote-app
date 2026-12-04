@@ -40,3 +40,8 @@ export const RESETTABLE = {
 export function resetSettings(settings) {
   return { ...settings, ...RESETTABLE };
 }
+
+// How long old versions, deleted items and unused pictures are kept, in days. 0 is for ever.
+export const KEEP_CHOICES = [7, 30, 90, 365, 0];
+export const KEEP_DEFAULT = 30;
+export const cleanKeepDays = (value) => (KEEP_CHOICES.includes(value) ? value : KEEP_DEFAULT);

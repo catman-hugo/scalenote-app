@@ -95,7 +95,7 @@ function sameLines(lines, before, after, first, render) {
  *    (pagetext.js). It is given when the box is opened from the normal text; from the Markdown
  *    view it is left out and the text is shown as it is in the file.
  */
-export async function openHistory(dialog, { list, read, current, restore, onError, render }) {
+export async function openHistory(dialog, { list, read, current, restore, onError, render, header }) {
   const h = strings.history;
   const formatter = timeFormat();
   let versions = [];
@@ -276,10 +276,127 @@ export async function openHistory(dialog, { list, read, current, restore, onErro
   // The shown text is taken away again when the box closes, so nothing that looks like page
   // text is left behind where it cannot be seen.
   dialog.addEventListener("close", () => detail.replaceChildren(), { once: true });
-  dialog.replaceChildren(make("h2", "", h.title), make("p", "setting-hint", h.hint), listBox, detail, status, foot);
+  dialog.replaceChildren(make("h2", "", h.title), ...(header ? [header] : []), make("p", "setting-hint", h.hint), listBox, detail, status, foot);
   drawList();
   setBusy(false);
   if (!dialog.open) dialog.showModal();
   // With only one older version there is nothing to choose between, so it is opened at once.
   if (versions.length === 1) await choose(versions[0].id);
+}
+
+/** The "Page text / Drawing" switch at the top of the box, for a page that has a drawing. */
+export function historyKinds(current, choose) {
+  const h = strings.history;
+  const bar = make("div", "history-views history-kinds");
+  bar.setAttribute("role", "group");
+  bar.setAttribute("aria-label", h.kindLabel);
+  for (const [key, label] of [["page", h.kindPage], ["drawing", h.kindDrawing]]) {
+    const button = make("button", "history-view", label);
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(current === key));
+    button.addEventListener("click", () => {
+      if (current !== key) choose(key);
+    });
+    bar.append(button);
+  }
+  return bar;
+}
+
+/**
+ * The History box for the drawing of a page: older versions, a picture of the one chosen, and
+ * putting it back.
+ *  - `list()` and `read(id)` as in openHistory.
+ *  - `picture(text)` returns an element showing that version, or null when it cannot be read.
+ *  - `restore(text)` makes it the page's drawing again.
+ */
+export async function openDrawingHistory(dialog, { list, read, picture, restore, onError, header }) {
+  const h = strings.history;
+  const formatter = timeFormat();
+  let versions = [];
+  let chosen = null;
+  let asked = "";
+
+  const listBox = make("div", "history-list-box");
+  const detail = make("div", "history-detail history-drawing");
+  const status = make("p", "history-status");
+  status.setAttribute("role", "status");
+  const restoreButton = make("button", "", h.restoreDrawing);
+  restoreButton.type = "button";
+  restoreButton.hidden = true;
+  const close = make("button", "primary", h.close);
+  close.type = "button";
+  close.addEventListener("click", () => dialog.close());
+  const foot = make("div", "dialog-actions");
+  foot.append(restoreButton, close);
+
+  function drawList() {
+    listBox.replaceChildren();
+    if (!versions.length) {
+      if (!status.textContent) listBox.append(make("p", "history-empty", h.drawingEmpty));
+      return;
+    }
+    const ul = make("ul", "history-list");
+    ul.setAttribute("aria-label", h.listLabel);
+    for (const item of versions) {
+      const li = make("li");
+      const row = make("button", "history-row");
+      row.type = "button";
+      row.dataset.id = item.id;
+      row.setAttribute("aria-pressed", String(item.id === asked));
+      row.append(make("span", "", formatter.format(new Date(item.time * 1000))), make("span", "history-size", sizeText(item.size)));
+      row.addEventListener("click", () => choose(item.id));
+      li.append(row);
+      ul.append(li);
+    }
+    listBox.append(ul);
+  }
+
+  async function choose(id) {
+    asked = id;
+    chosen = null;
+    restoreButton.hidden = true;
+    status.textContent = "";
+    drawList();
+    detail.replaceChildren();
+    try {
+      const text = await read(id);
+      if (asked !== id) return; // another version was picked while this one was read
+      const shown = picture(text);
+      if (!shown) {
+        status.textContent = h.readFailed;
+        return;
+      }
+      chosen = text;
+      detail.append(shown);
+      restoreButton.hidden = false;
+      restoreButton.disabled = false;
+    } catch (error) {
+      status.textContent = onError(error) || h.readFailed;
+    }
+  }
+
+  restoreButton.addEventListener("click", async () => {
+    if (chosen === null) return;
+    restoreButton.disabled = true;
+    try {
+      await restore(chosen);
+      dialog.close();
+    } catch (error) {
+      status.textContent = onError(error) || h.restoreFailed;
+      restoreButton.disabled = false;
+    }
+  });
+
+  try {
+    versions = await list();
+  } catch (error) {
+    status.textContent = onError(error) || h.loadFailed;
+  }
+  dialog.classList.add("history-dialog");
+  dialog.classList.remove("history-as-page");
+  dialog.addEventListener("close", () => detail.replaceChildren(), { once: true });
+  dialog.replaceChildren(make("h2", "", h.title), ...(header ? [header] : []), make("p", "setting-hint", h.drawingHint), listBox, detail, status, foot);
+  drawList();
+  if (!dialog.open) dialog.showModal();
+  if (versions.length) await choose(versions[0].id);
 }
