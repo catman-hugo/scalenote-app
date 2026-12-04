@@ -12,6 +12,12 @@ Alternatives. What was not done, and why.
 Cost. What this gives up, and what it would take to undo it.
 ```
 
+## 2026-12-04: The calendar remake is 0.8.4, not a replaced 0.8.3
+Context. The owner asked to remake 0.8.3 after it had been released.
+Decision. Release it as 0.8.4. Later planned versions move up by one.
+Alternatives. Delete and republish 0.8.3. Devices already on 0.8.3 would not have been offered it as an update.
+Cost. The version numbers in earlier plans are off by one.
+
 ## 2026-12-03: The calendar has its own date and time controls, and an event's automatic colour is not stored
 Context. The system date and time fields looked different per device (US order and AM/PM in the Linux app). The owner wants an event to take its folder's colour, and to be able to override it.
 Decision. ScaleNote draws its own date picker and time lists, always 24-hour with weeks from Monday. An event page gets `color: <name>` only when a colour is chosen by hand; otherwise the colour is looked up from the linked folder or page each time.
