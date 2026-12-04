@@ -26,6 +26,9 @@ const paths = {
   calendar: "M2.5 3.5h11v10h-11zM2.5 6.5h11M5.5 2v3M10.5 2v3",
   // A page with lines already on it: a template.
   template: "M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3",
+  pin: "M8 14s-4.5-4.3-4.5-8a4.5 4.5 0 0 1 9 0c0 3.7-4.5 8-4.5 8zM8 4.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z",
+  repeat: "M3 7V6a2 2 0 0 1 2-2h7M10.5 2L13 4l-2.5 2M13 9v1a2 2 0 0 1-2 2H4M5.5 10L3 12l2.5 2",
+  lines: "M3 4h10M3 8h10M3 12h6",
   today: "M2.5 3.5h11v10h-11zM2.5 6.5h11M5.5 2v3M10.5 2v3M6 10l1.5 1.5L10.5 8.5",
   clock: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3.2l2.2 1.3",
   tag: "M2.5 2.5h5.5l6 6-5.5 5.5-6-6zM5.5 5.5h.01",
