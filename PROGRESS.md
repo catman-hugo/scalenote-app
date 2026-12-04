@@ -8,6 +8,8 @@ Last updated: 2026-12-04; 0.8.4 redone after the owner tried it (calendar as a p
 
 Owner, 2026-12-03, after seeing the released 0.8.3: "remake v0.8.3". The owner chose on 2026-12-04 to release it as 0.8.4; what was planned for 0.8.4 to 0.8.7 moves to 0.8.5 to 0.8.8. He then tried that release on Linux, asked for more, and wants it all in 0.8.4 (nobody else had it). Release notes `docs/release-notes/0.8.4.md`, security checklist `docs/security-checklist-0.8.4.md`. No 3DS change.
 
+Asked later on 2026-12-04, also in 0.8.4: page colours like OneNote's, a pixel box for line thickness, history for drawings, a "keep old things for" setting (30 days), and removing pictures nothing uses.
+
 **Before merging:** delete the v0.8.4 release and the v0.8.4 tag on GitHub, or nothing is published. A device already on the first 0.8.4 is not offered the update: install it by hand.
 
 - Daily notes and templates are now off until switched on, like the calendar, and their buttons are at the bottom of the sidebar.
@@ -24,6 +26,13 @@ Asked on 2026-12-04 after trying it:
 - Links in the event box open the page or folder.
 - The calendar is a page beside the sidebar, with a tab and Back and Forward.
 - Split view keeps the Find, pen and Markdown buttons (a tablet has no Ctrl+F). The pen and Markdown take the whole width and bring the split view back when closed.
+
+- Light themes use OneNote's page colours (measured from the owner's screenshots), lines on whole screen pixels. Dark colours unchanged.
+- Width menu: pixel box, any size from 0.5 to 100.
+- Drawing history (`history.rs`, `.drawing` copies); History has a "Page text / Drawing" switch.
+- `cleanup.rs`: 30 seconds after start and daily, removes versions and trash older than the setting and moves unused attachments to the Trash.
+
+**Not done:** attachments in a folder per page (asked 2026-12-04). It changes where files are, so every device needs the new version and existing links must be rewritten; waiting for the owner's answer.
 
 **Known limits:** the `Calendar` folder is still on disk (a file manager or Obsidian shows it); a device with the calendar switched off lists it as pages, and so does the 3DS app. No reminders, and an existing event cannot be dragged to move or resize it.
 

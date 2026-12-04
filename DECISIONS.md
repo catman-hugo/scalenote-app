@@ -1133,3 +1133,22 @@ Alternatives. A window that does not cover the sidebar (rejected: no tab, no Bac
 Decision (owner). The additions ship as 0.8.4, since only his test computer had it.
 
 Cost. The old release and tag have to be deleted first, and an installed first 0.8.4 will not see the new one.
+
+## 2026-12-04: light page colours are OneNote's own
+
+Context. The owner found the colours too strong to see the lines through.
+
+Decision. On light themes a page colour is the measured OneNote colour, no longer multiplied onto the theme. Dark themes are unchanged.
+
+Cost. A warm theme no longer tints the page colours.
+
+## 2026-12-04: old things are kept for a set time, 30 days at first
+
+Context. Pictures removed from pages stayed for ever. The owner wants them recoverable for a while, with a setting.
+
+Decision. One setting per device for history, trash and unused attachments. Unused attachments go to the Trash rather than being deleted. Ages are never counted from before the setting first applied.
+
+Alternatives. Deleting a picture when it is removed from a page (rejected: history and Undo need it). A button that clears at once (not asked).
+
+Cost. A removed picture can stay on disk for about twice the time: while a version still names it, then in the Trash. The one-year limit of page history still applies with "For ever".
+

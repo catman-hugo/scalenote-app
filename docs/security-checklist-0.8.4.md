@@ -14,5 +14,10 @@ Checked by the builder by reading and automatic tests. Not an outside review. Ev
 | A link in the event box only opens a page or folder that exists in the notes folder | Reading `web/eventbox.js` |
 | The calendar's tab is saved as a fixed name that no note can have; with the calendar off it does not open | Browser test; reading `web/main.js` |
 | Hiding event files from the lists changes nothing on disk, in sync or in backups | Reading the changes |
-| No change in Rust or in the 3DS app | Reading the changes |
-| Open risks | Not tried: the calendar and its event box in the packaged apps and on real devices |
+| A drawing history copy is only read by a name made of digits, under the page's own history folder, within the drawing size limit | Unit tests; reading `history.rs` |
+| Removing old things: only history copies, trash items and files directly in `attachments/` are touched; pages are never changed; links out of the vault are not followed | Unit tests; reading `cleanup.rs` |
+| An unused picture or PDF is moved to the Trash, never deleted at once; none is moved if anything that may name it cannot be read, or if this device holds only part of the files | Unit tests; reading `cleanup.rs` |
+| Nothing counts as old from before the setting first applied, and a file added in the last day is left alone | Unit tests |
+| A typed line thickness is held between 0.5 and 100; other text changes nothing | Unit tests |
+| No change in the 3DS app | Reading the changes |
+| Open risks | Not tried on real devices or in the packaged apps. A picture named only by a file kind that is not read (not a page, drawing, canvas or web page) would be moved to the Trash |
