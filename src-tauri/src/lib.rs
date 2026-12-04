@@ -5,8 +5,8 @@
 // interface turns the code into a sentence from the language file.
 
 #[cfg(target_os = "linux")]
-mod appmenu;
 mod penbridge;
+mod appmenu;
 mod lock;
 mod secure;
 mod selfupdate;
