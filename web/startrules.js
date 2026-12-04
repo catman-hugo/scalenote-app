@@ -32,6 +32,8 @@ export const RESETTABLE = {
   reopenLast: true,
   showWhatsNew: true,
   calendar: false,
+  dailyNotes: false,
+  templates: false,
 };
 
 /** A copy of `settings` with the resettable ones at their defaults and everything else untouched. */

@@ -1,58 +1,40 @@
-// The calendar page and the event editor (0.8.3). Loaded only when the calendar is opened.
+// The calendar page (0.8.3). Loaded only when the calendar is opened. A month view, and a week
+// view with the hours of the day: drag over them to make an event of that length. In a narrow
+// window the week is a list of days instead.
 
-import { addDays, addMonths, cleanTime, monthWeeks, parseDate, weekOf } from "./calendarrules.js";
+import { addDays, addMonths, DEFAULT_LENGTH, draggedTimes, eventColour, layoutDay, minutesOf, monthWeeks, SNAP, timeAt, weekOf } from "./calendarrules.js";
+import { baseName, button, iconButton, make, resolveLink, say } from "./caldom.js";
+import { openEventBox } from "./eventbox.js";
+import { COLOUR_HEX } from "./foldericons.js";
 import { isoDate } from "./daynotes.js";
-import { createResolver } from "./wikilinkrules.js";
 import { icon } from "./icons.js";
 import { strings } from "./strings.js";
 
 // How many event titles a day of the month view shows before "+2".
 const PER_DAY = 2;
+// The height of one hour on the week grid, in pixels (the style sheet uses the same number).
+const HOUR = 48;
+// The week grid opens scrolled to 07:00, a little above it so that its label is whole.
+const FIRST_SCROLL = 7 * HOUR - 12;
+const NARROW = "(max-width: 700px)";
 
-function make(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function button(text, onClick, className) {
-  const node = make("button", className, text);
-  node.type = "button";
-  node.addEventListener("click", onClick);
-  return node;
-}
-
-function iconButton(name, label, onClick) {
-  const node = button("", onClick, "icon-button");
-  node.append(icon(name));
-  node.setAttribute("aria-label", label);
-  node.title = label;
-  return node;
-}
-
-const say = (date, options) => parseDate(date).toLocaleDateString(strings.calendar.locale, options);
 const longDay = (date) => say(date, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const timeText = (event) => (event.start ? (event.end ? `${event.start}–${event.end}` : event.start) : strings.calendar.allDay);
-
-// The page a link line points at, or null.
-function resolveLink(pages, from, link) {
-  const page = link.split(/[|#]/)[0].trim();
-  return page ? createResolver(pages).resolve(page, from) : null;
-}
 
 /**
  * Opens the calendar page in `dialog` (it fills the window; a dialog so Escape and the phone's back
  * gesture leave it); `editor` is the dialog for one event. `api`:
- * load() -> { events, truncated }, pages() and folders() -> paths, save(event, title, fields),
- * remove(event), openPage(path), openFolder(path), openDaily(date), failed(error) -> sentence.
- * `state` remembers the view and the chosen day while the app runs.
+ * load() -> { events, truncated }, pages() and folders() -> paths, colourOf(path) -> name or "",
+ * save(event, title, fields), remove(event), openPage(path), openFolder(path),
+ * openDaily(date) or null when daily notes are off, failed(error) -> sentence.
+ * `state` remembers the view, the chosen day and the scroll position while the app runs.
  */
 export async function openCalendar(dialog, editor, api, state) {
   const t = strings.calendar;
   const today = isoDate(new Date());
   state.day ||= today;
   state.view ||= "month";
+  const narrow = window.matchMedia(NARROW);
   let events = [];
   let truncated = false;
   let problem = "";
@@ -69,8 +51,28 @@ export async function openCalendar(dialog, editor, api, state) {
 
   const leave = (go) => {
     dialog.close();
-    go();
+    go?.();
   };
+
+  const linkedPaths = (event) => event.links.map((link) => resolveLink(api.pages(), event.path, link)).filter(Boolean);
+  const paint = (node, event) => {
+    const colour = eventColour(event, linkedPaths(event), api.colourOf);
+    if (colour) node.style.setProperty("--event", COLOUR_HEX[colour]);
+    return node;
+  };
+
+  function edit(event, draft, anchor) {
+    openEventBox(editor, api, {
+      event,
+      draft: draft || { date: state.day, start: "", end: "" },
+      anchor,
+      leave,
+      done: async (date) => {
+        if (date) state.day = date;
+        await reload();
+      },
+    });
+  }
 
   function move(step) {
     state.day = state.view === "month" ? addMonths(state.day, step) : addDays(state.day, step * 7);
@@ -83,6 +85,8 @@ export async function openCalendar(dialog, editor, api, state) {
     dialog.querySelector(`[data-date="${date}"]`)?.focus();
   }
 
+  // ---- month, and the week as a list on narrow screens ----
+
   function dayCell(date, onDay) {
     const cell = button("", () => pick(date), "cal-day");
     cell.dataset.date = date;
@@ -94,7 +98,7 @@ export async function openCalendar(dialog, editor, api, state) {
     const number = state.view === "month" ? String(Number(date.slice(8))) : say(date, { weekday: "short", day: "numeric" });
     cell.append(make("span", "cal-number", number));
     const shown = state.view === "month" ? onDay.slice(0, PER_DAY) : onDay;
-    for (const event of shown) cell.append(make("span", "cal-chip", state.view === "week" && event.start ? `${event.start} ${event.title}` : event.title));
+    for (const event of shown) cell.append(paint(make("span", "cal-chip", event.start ? `${event.start} ${event.title}` : event.title), event));
     if (onDay.length > shown.length) cell.append(make("span", "cal-more", `+${onDay.length - shown.length}`));
     return cell;
   }
@@ -108,15 +112,12 @@ export async function openCalendar(dialog, editor, api, state) {
   }
 
   function eventRow(event) {
-    const row = make("li", "cal-event");
-    const main = button("", () => edit(event), "cal-event-main");
+    const row = paint(make("li", "cal-event"), event);
+    const main = button("", () => edit(event, null, row.getBoundingClientRect()), "cal-event-main");
     main.append(make("span", "cal-time", timeText(event)), make("span", "cal-title", event.title));
     row.append(main);
     const links = make("div", "cal-links");
-    for (const link of event.links) {
-      const path = resolveLink(api.pages(), event.path, link);
-      if (path) links.append(button(path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, ""), () => leave(() => api.openPage(path)), "cal-link"));
-    }
+    for (const path of linkedPaths(event)) links.append(button(baseName(path), () => leave(() => api.openPage(path)), "cal-link"));
     if (event.folder && api.folders().includes(event.folder)) {
       const folder = button("", () => leave(() => api.openFolder(event.folder)), "cal-link");
       folder.append(icon("folder"), make("span", "", event.folder));
@@ -135,20 +136,150 @@ export async function openCalendar(dialog, editor, api, state) {
       panel.append(list);
     } else panel.append(make("p", "hint", t.noEvents));
     const actions = make("div", "cal-day-actions");
-    actions.append(
-      button(t.addEvent, () => edit(null), "primary"),
-      button(t.dailyNote, () => leave(() => api.openDaily(state.day))),
-    );
+    actions.append(button(t.addEvent, (e) => edit(null, null, e.currentTarget.getBoundingClientRect())));
+    if (api.openDaily) actions.append(button(t.dailyNote, () => leave(() => api.openDaily(state.day))));
     panel.append(actions);
     return panel;
   }
+
+  // ---- the week with hours ----
+
+  function block(item) {
+    const { event, from, to, lane, lanes } = item;
+    const node = paint(button("", (e) => edit(event, null, e.currentTarget.getBoundingClientRect()), "wk-event"), event);
+    node.style.top = `${(from / 60) * HOUR}px`;
+    node.style.height = `${((to - from) / 60) * HOUR - 2}px`;
+    node.style.left = `${(lane / lanes) * 100}%`;
+    node.style.width = `calc(${100 / lanes}% - 3px)`;
+    node.setAttribute("aria-label", `${event.title}, ${timeText(event)}`);
+    node.append(make("span", "wk-event-title", event.title), make("span", "wk-event-time", timeText(event)));
+    // Pressing an event must not start a drag for a new one.
+    node.addEventListener("pointerdown", (e) => e.stopPropagation());
+    node.addEventListener("click", (e) => e.stopPropagation());
+    return node;
+  }
+
+  // Dragging down a day column marks a time; letting go opens the box for it. A finger scrolls
+  // the page instead, and a tap makes an event of an hour.
+  function draggable(column, date) {
+    let begin = null;
+    let ghost = null;
+    let touched = false;
+    const minutes = (e) => ((e.clientY - column.getBoundingClientRect().top) / HOUR) * 60;
+    const mark = (times) => {
+      ghost ||= column.appendChild(make("div", "wk-ghost"));
+      ghost.style.top = `${(minutesOf(times.start) / 60) * HOUR}px`;
+      ghost.style.height = `${((minutesOf(times.end) - minutesOf(times.start)) / 60) * HOUR}px`;
+      ghost.textContent = `${times.start}–${times.end}`;
+    };
+    const finish = (times) => {
+      state.day = date;
+      mark(times);
+      const kept = ghost;
+      editor.addEventListener("close", () => kept.remove(), { once: true });
+      ghost = null;
+      edit(null, { date, ...times }, kept.getBoundingClientRect());
+    };
+    const hour = (e) => {
+      const first = Math.max(0, Math.min(24 * 60 - DEFAULT_LENGTH, Math.floor(minutes(e) / (2 * SNAP)) * 2 * SNAP));
+      return { start: timeAt(first), end: timeAt(first + DEFAULT_LENGTH) };
+    };
+    column.addEventListener("pointerdown", (e) => {
+      touched = e.pointerType === "touch";
+      if (touched || e.button !== 0) return;
+      e.preventDefault();
+      begin = { y: minutes(e), clientY: e.clientY };
+      column.setPointerCapture(e.pointerId);
+      mark(draggedTimes(begin.y, begin.y));
+    });
+    column.addEventListener("pointermove", (e) => {
+      if (begin) mark(draggedTimes(begin.y, minutes(e)));
+    });
+    column.addEventListener("pointerup", (e) => {
+      if (!begin) return;
+      // A click without a drag is an hour.
+      const times = Math.abs(e.clientY - begin.clientY) < 5 ? hour(e) : draggedTimes(begin.y, minutes(e));
+      begin = null;
+      finish(times);
+    });
+    column.addEventListener("pointercancel", () => {
+      begin = null;
+      ghost?.remove();
+      ghost = null;
+    });
+    column.addEventListener("click", (e) => {
+      if (touched) finish(hour(e));
+    });
+  }
+
+  function weekGrid(byDate) {
+    const days = weekOf(state.day);
+    const box = make("div", "wk");
+    const heads = make("div", "wk-row wk-heads");
+    const whole = make("div", "wk-row wk-allday");
+    heads.append(make("span"));
+    whole.append(make("span", "wk-label", t.allDay));
+    for (const date of days) {
+      const head = button("", () => pick(date), "wk-head");
+      head.dataset.date = date;
+      head.setAttribute("aria-label", longDay(date));
+      head.setAttribute("aria-pressed", String(date === state.day));
+      if (date === today) head.classList.add("is-today");
+      head.append(make("span", "wk-weekday", say(date, { weekday: "short" })), make("span", "wk-number", String(Number(date.slice(8)))));
+      heads.append(head);
+      const cell = make("div", "wk-allday-cell");
+      cell.dataset.allday = date;
+      cell.addEventListener("click", (e) => {
+        if (e.target === cell) edit(null, { date, start: "", end: "" }, cell.getBoundingClientRect());
+      });
+      for (const event of (byDate.get(date) || []).filter((item) => !item.start)) {
+        cell.append(paint(button(event.title, (e) => edit(event, null, e.currentTarget.getBoundingClientRect()), "wk-chip"), event));
+      }
+      whole.append(cell);
+    }
+    const scroll = make("div", "wk-scroll");
+    const body = make("div", "wk-row wk-hours");
+    const labels = make("div", "wk-labels");
+    for (let hour = 0; hour < 24; hour++) labels.append(make("span", "", hour ? timeAt(hour * 60) : ""));
+    body.append(labels);
+    for (const date of days) {
+      const column = make("div", "wk-column");
+      column.dataset.column = date;
+      if (date === today) {
+        column.classList.add("is-today");
+        const now = new Date();
+        const line = make("div", "wk-now");
+        line.style.top = `${(now.getHours() + now.getMinutes() / 60) * HOUR}px`;
+        column.append(line);
+      }
+      for (const item of layoutDay(byDate.get(date) || [])) column.append(block(item));
+      draggable(column, date);
+      body.append(column);
+    }
+    scroll.append(body);
+    scroll.addEventListener("scroll", () => (state.scroll = scroll.scrollTop));
+    box.append(heads, whole, scroll);
+    return box;
+  }
+
+  // ---- the page ----
 
   function draw() {
     const byDate = new Map();
     for (const event of events) byDate.set(event.date, [...(byDate.get(event.date) || []), event]);
     const week = weekOf(state.day);
     const heading = state.view === "month" ? say(state.day, { month: "long", year: "numeric" }) : `${say(week[0], { day: "numeric", month: "short" })} – ${say(week[6], { day: "numeric", month: "short", year: "numeric" })}`;
-    const bar = make("div", "cal-bar");
+    const hours = state.view === "week" && !narrow.matches;
+
+    const head = make("div", "cal-head");
+    const back = button("", () => dialog.close(), "cal-back");
+    back.append(icon("arrowLeft"), make("span", "", t.back));
+    const turns = make("div", "cal-turns");
+    turns.append(
+      button(t.today, () => pick(today)),
+      iconButton("arrowLeft", state.view === "month" ? t.previousMonth : t.previousWeek, () => move(-1)),
+      iconButton("arrowRight", state.view === "month" ? t.nextMonth : t.nextWeek, () => move(1)),
+    );
     const switcher = make("div", "mode-switch");
     for (const view of ["month", "week"]) {
       const option = button(t[view], () => {
@@ -161,189 +292,39 @@ export async function openCalendar(dialog, editor, api, state) {
     }
     switcher.setAttribute("role", "radiogroup");
     switcher.setAttribute("aria-label", t.view);
-    bar.append(
-      iconButton("arrowLeft", state.view === "month" ? t.previousMonth : t.previousWeek, () => move(-1)),
-      iconButton("arrowRight", state.view === "month" ? t.nextMonth : t.nextWeek, () => move(1)),
-      button(t.today, () => pick(today)),
-      switcher,
-    );
-    const back = button("", () => dialog.close(), "cal-back");
-    back.append(icon("arrowLeft"), make("span", "", t.back));
-    const head = make("div", "cal-head");
-    head.append(back, make("h2", "", heading));
-    const parts = [head, bar];
+    const tools = make("div", "cal-tools");
+    tools.append(switcher);
+    // The week with hours has no panel for the chosen day, so its buttons are up here.
+    if (hours) {
+      if (api.openDaily) tools.append(button(t.dailyNote, () => leave(() => api.openDaily(state.day))));
+      tools.append(button(t.addEvent, (e) => edit(null, null, e.currentTarget.getBoundingClientRect()), "primary"));
+    }
+    head.append(back, make("h2", "", heading), turns, tools);
+
+    const parts = [head];
     if (problem) parts.push(Object.assign(make("p", "tags-error", problem), { role: "alert" }));
     if (truncated) parts.push(make("p", "hint", t.truncated));
-    const body = make("div", "cal-body");
-    body.append(grid(byDate), dayPanel(byDate.get(state.day) || []));
-    parts.push(body);
-    // Redrawing must not throw the keyboard back to the top of the box.
+    if (hours) parts.push(weekGrid(byDate));
+    else {
+      const body = make("div", "cal-body");
+      body.append(grid(byDate), dayPanel(byDate.get(state.day) || []));
+      parts.push(body);
+    }
+    // Redrawing must not throw the keyboard back to the top of the page.
     const focused = dialog.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") || document.activeElement.textContent : null;
+    const scrolled = state.scroll ?? FIRST_SCROLL;
     dialog.replaceChildren(...parts);
+    const scroll = dialog.querySelector(".wk-scroll");
+    if (scroll) scroll.scrollTop = scrolled;
     if (focused) [...dialog.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent) === focused)?.focus();
   }
 
-  function edit(event) {
-    openEventEditor(editor, api, event, state.day, async (date) => {
-      if (date) state.day = date;
-      await reload();
-    });
-  }
-
+  const resized = () => draw();
+  narrow.addEventListener("change", resized);
+  dialog.addEventListener("close", () => narrow.removeEventListener("change", resized), { once: true });
   draw();
   dialog.showModal();
+  const scroll = dialog.querySelector(".wk-scroll");
+  if (scroll) scroll.scrollTop = state.scroll ?? FIRST_SCROLL;
   await reload();
-}
-
-function field(labelText, control) {
-  const label = make("label", "dialog-field");
-  label.append(make("span", "", labelText), control);
-  return label;
-}
-
-function input(type, value, placeholder) {
-  const node = make("input");
-  node.type = type;
-  node.value = value;
-  if (placeholder) node.placeholder = placeholder;
-  return node;
-}
-
-// The box for one event; `event` is null for a new one on `day`. `done(date)` redraws the calendar.
-function openEventEditor(dialog, api, event, day, done) {
-  const t = strings.calendar;
-  const pages = api.pages();
-  let links = event ? [...event.links] : [];
-  let busy = false;
-
-  const title = input("text", event ? event.title : "", t.eventName);
-  title.maxLength = 100;
-  const date = input("date", event ? event.date : day, t.datePlaceholder);
-  const start = input("time", event ? event.start : "", t.timePlaceholder);
-  const end = input("time", event ? event.end : "", t.timePlaceholder);
-  title.id = "eventTitle";
-  date.id = "eventDate";
-  start.id = "eventStart";
-  end.id = "eventEnd";
-  const folder = make("select");
-  folder.id = "eventFolder";
-  const names = ["", ...api.folders()];
-  // A folder that was renamed elsewhere stays chosen until the person changes it.
-  if (event?.folder && !names.includes(event.folder)) names.push(event.folder);
-  for (const name of names) {
-    const option = make("option", "", name || t.noFolder);
-    option.value = name;
-    folder.append(option);
-  }
-  folder.value = event?.folder || "";
-
-  const linked = make("ul", "cal-linked");
-  const drawLinks = () => {
-    linked.replaceChildren(
-      ...links.map((link) => {
-        const row = make("li");
-        row.append(
-          make("span", "", link),
-          iconButton("close", t.removeLink.replace("{page}", link), () => {
-            links = links.filter((other) => other !== link);
-            drawLinks();
-          }),
-        );
-        return row;
-      }),
-    );
-  };
-  const add = input("text", "", t.linkPlaceholder);
-  add.id = "eventLink";
-  add.setAttribute("list", "eventPages");
-  const choices = make("datalist");
-  choices.id = "eventPages";
-  for (const path of pages.slice(0, 2000)) choices.append(Object.assign(make("option"), { value: path.replace(/\.md$/i, "") }));
-  const wrong = make("p", "dialog-error");
-  wrong.setAttribute("role", "alert");
-  wrong.hidden = true;
-  const complain = (text) => {
-    wrong.textContent = text;
-    wrong.hidden = false;
-  };
-  const addLink = () => {
-    const typed = add.value.trim();
-    if (!typed) return true;
-    const path = resolveLink(pages, event?.path || "", typed);
-    if (!path) {
-      complain(t.noSuchPage);
-      return false;
-    }
-    const name = path.replace(/\.md$/i, "");
-    if (!links.includes(name) && !/[[\]]/.test(name)) links.push(name);
-    add.value = "";
-    wrong.hidden = true;
-    drawLinks();
-    return true;
-  };
-  const addRow = make("div", "cal-add-link");
-  addRow.append(add, button(t.link, addLink));
-
-  const run = async (work, after) => {
-    if (busy) return;
-    busy = true;
-    try {
-      await work();
-      dialog.close();
-      await done(after);
-    } catch (error) {
-      complain(api.failed(error));
-    } finally {
-      busy = false;
-    }
-  };
-
-  const form = make("form");
-  form.noValidate = true;
-  form.addEventListener("submit", (submitted) => {
-    submitted.preventDefault();
-    if (!addLink()) return;
-    const when = date.value.trim();
-    const from = cleanTime(start.value);
-    const to = cleanTime(end.value);
-    if (!parseDate(when)) return complain(t.badDate);
-    if (from === null || to === null) return complain(t.badTime);
-    if (to && !from) return complain(t.endNeedsStart);
-    if (to && to < from) return complain(t.endBeforeStart);
-    run(() => api.save(event, title.value.trim(), { date: when, start: from, end: to, folder: folder.value, links }), when);
-  });
-
-  const times = make("div", "cal-times");
-  times.append(field(t.start, start), field(t.end, end));
-  const actions = make("div", "dialog-actions");
-  if (event) {
-    actions.append(
-      button(t.openPage, () => {
-        dialog.close();
-        dialog.dispatchEvent(new Event("leave-calendar"));
-        api.openPage(event.path);
-      }),
-      button(t.delete, () => run(() => api.remove(event))),
-    );
-  }
-  const ok = make("button", "primary", t.save);
-  ok.type = "submit";
-  actions.append(button(t.cancel, () => dialog.close()), ok);
-  form.append(
-    make("h2", "", event ? t.editEvent : t.newEvent),
-    field(t.eventName, title),
-    field(t.date, date),
-    times,
-    make("p", "hint", t.timeHint),
-    field(t.folder, folder),
-    field(t.linkedPages, addRow),
-    choices,
-    linked,
-    wrong,
-    actions,
-  );
-  drawLinks();
-  dialog.replaceChildren(form);
-  dialog.showModal();
-  if (!event) title.focus();
 }

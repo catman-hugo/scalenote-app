@@ -69,8 +69,6 @@ import { watchVault } from "./vaultwatch.js";
 import { cleanTabs, closeTab, dropTabs, newTab, noTabs, remapTabs, showTab, tabAlong } from "./tabrules.js";
 import { drawTabs } from "./tabs.js";
 import { strings } from "./strings.js";
-import { dailyNote, isoDate, newPage, templatesIn } from "./daynotes.js";
-import { openTemplates } from "./templatebox.js";
 
 const SAVE_DELAY_MS = 600;
 const BACKLINK_DELAY_MS = 300;
@@ -98,7 +96,7 @@ const app = {
   // The pages with a tab in this folder (tabrules.js), and the page that was last put on show.
   tabs: noTabs(),
   tabShown: null,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false },
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false },
   entries: [],
   // What this device keeps offline: { choices, notHere } (offlinerules.js). Empty where the
   // backend has no such list (the browser) or before the first answer.
@@ -238,8 +236,10 @@ async function loadSettings() {
       smartTyping: parsed.smartTyping !== false,
       // The tabs of each folder.
       tabs: Object.fromEntries(Object.entries(parsed.tabs && typeof parsed.tabs === "object" ? parsed.tabs : {}).slice(0, 20).map(([vault, tabs]) => [vault, cleanTabs(tabs)])),
-      // The calendar. Off unless turned on.
+      // The calendar, daily notes and templates. Each off unless turned on.
       calendar: parsed.calendar === true,
+      dailyNotes: parsed.dailyNotes === true,
+      templates: parsed.templates === true,
       // Shapes snap to a grid unless turned off.
       snapShapes: parsed.snapShapes !== false,
       // Ink on a picture keeps the colours of a light page in a dark theme. Off unless turned on.
@@ -549,19 +549,24 @@ function writingRows() {
   row.className = "setting-row";
   row.append(textElement("span", s.smartTyping, "setting-label"), box);
 
-  const calendar = document.createElement("input");
-  calendar.type = "checkbox";
-  calendar.id = "calendarOn";
-  calendar.checked = app.settings.calendar;
-  calendar.addEventListener("change", () => {
-    app.settings.calendar = calendar.checked;
-    paintCalendarButton();
-    saveSettings();
+  // The three extra tools: each adds its own button at the bottom of the page list.
+  const optional = [["calendar", "calendarOn", strings.calendar.setting], ["dailyNotes", "dailyOn", strings.daily.setting], ["templates", "templatesOn", strings.templates.setting]];
+  const rows = optional.map(([key, id, label]) => {
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.id = id;
+    check.checked = app.settings[key];
+    check.addEventListener("change", () => {
+      app.settings[key] = check.checked;
+      paintToolButtons();
+      saveSettings();
+    });
+    const line = document.createElement("label");
+    line.className = "setting-row";
+    line.append(textElement("span", label, "setting-label"), check);
+    return line;
   });
-  const calendarRow = document.createElement("label");
-  calendarRow.className = "setting-row";
-  calendarRow.append(textElement("span", strings.calendar.setting, "setting-label"), calendar);
-  return [row, calendarRow];
+  return [row, ...rows];
 }
 
 function updateSettingsRows() {
@@ -1154,7 +1159,7 @@ function deviceSettingsRows() {
     clearTimeout(armed);
     armed = null;
     app.settings = resetSettings(app.settings);
-      paintCalendarButton();
+      paintToolButtons();
     applyLook();
     repaintCanvasBlocks();
     await saveSettings();
@@ -2577,14 +2582,14 @@ function openSearch() {
   const commands = [
     { label: c.newNote, run: createNote },
     { label: c.fromClipboard, run: newPageFromClipboard },
-    { label: c.daily, run: () => openDailyNote() },
-    { label: c.template, run: openTemplatesDialog },
     { label: c.newFolder, run: createFolder },
     { label: c.settings, run: () => el("openSettings").click() },
     { label: c.trash, run: openTrashDialog },
     { label: c.tags, run: () => openTagsDialog() },
     { label: c.sidebar, run: toggleSidebar },
   ];
+  if (app.settings.dailyNotes) commands.push({ label: c.daily, run: () => openDailyNote() });
+  if (app.settings.templates) commands.push({ label: c.template, run: openTemplatesDialog });
   if (app.settings.calendar) commands.push({ label: c.calendar, run: showCalendar });
   if (app.current) commands.push({ label: c.favorite, run: toggleFavorite }, { label: c.history, run: openHistoryDialog }, { label: strings.ink.command, run: startInk }, { label: c.canvas, run: toggleCanvas }, { label: c.split, run: toggleSplit }, { label: c.source, run: toggleSource });
   if (app.current && !isAndroid) commands.push({ label: c.exportPage, run: exportCurrentPage }, { label: c.printPage, run: printCurrentPage });
@@ -3531,11 +3536,14 @@ async function showMade(path) {
 
 let openingDaily = false;
 
-async function openDailyNote(iso = isoDate(new Date())) {
+async function openDailyNote(day) {
   // Two quick presses must not make "2026-03-15" and "2026-03-15 2".
-  if (openingDaily) return;
+  if (openingDaily || !app.settings.dailyNotes) return;
   openingDaily = true;
   try {
+    // Fetched only when used, like the calendar.
+    const { dailyNote, isoDate } = await import("./daynotes.js");
+    const iso = day || isoDate(new Date());
     if (app.autosave) await app.autosave.flush();
     // The list is asked again: a sync may just have brought today's note.
     const { entries } = await backend.tree();
@@ -3550,21 +3558,31 @@ async function openDailyNote(iso = isoDate(new Date())) {
   }
 }
 
-function openTemplatesDialog() {
+async function openTemplatesDialog() {
+  if (!app.settings.templates) return;
   // Read now: the folder the page will go in is the one chosen when the box was opened.
   const parent = creationFolder();
-  openTemplates(el("templateBox"), templatesIn(app.entries), async (template, title) => {
-    try {
-      if (app.autosave) await app.autosave.flush();
-      await showMade(await newPage(backend, { parent, title: title || strings.newNoteTitle, template, now: new Date() }));
-    } catch (error) {
-      logProblem("new page from template failed", error);
-      showBanner(strings.templates.failed);
-    }
-  });
+  try {
+    const [{ newPage, templatesIn }, { openTemplates }] = await Promise.all([import("./daynotes.js"), import("./templatebox.js")]);
+    if (el("templateBox").open) return;
+    openTemplates(el("templateBox"), templatesIn(app.entries), async (template, title) => {
+      try {
+        if (app.autosave) await app.autosave.flush();
+        await showMade(await newPage(backend, { parent, title: title || strings.newNoteTitle, template, now: new Date() }));
+      } catch (error) {
+        logProblem("new page from template failed", error);
+        showBanner(strings.templates.failed);
+      }
+    });
+  } catch (error) {
+    logProblem("templates failed", error);
+    showBanner(strings.templates.failed);
+  }
 }
 
-function paintCalendarButton() {
+function paintToolButtons() {
+  el("openDaily").hidden = !app.settings.dailyNotes;
+  el("openTemplates").hidden = !app.settings.templates;
   el("openCalendar").hidden = !app.settings.calendar;
 }
 
@@ -3579,9 +3597,7 @@ async function showCalendar() {
   try {
     if (app.autosave) await app.autosave.flush();
     const [{ openCalendar }, store] = await Promise.all([import("./calendarview.js"), import("./calendarstore.js")]);
-    const editor = el("eventBox");
-    editor.addEventListener("leave-calendar", () => dialog.close(), { once: true });
-    await openCalendar(dialog, editor, calendarApi(store), calendarState);
+    await openCalendar(dialog, el("eventBox"), calendarApi(store), calendarState);
   } catch (error) {
     logProblem("calendar failed", error);
     showBanner(strings.calendar.failed);
@@ -3603,6 +3619,11 @@ function calendarApi(store) {
     },
     pages: notePaths,
     folders: folderPaths,
+    // The colour chosen for a folder or page in the list, or "".
+    colourOf: (path) => {
+      const look = has(app.folderIcons.icons, path) ? app.folderIcons.icons[path] : null;
+      return look && look.colour !== "none" ? look.colour : "";
+    },
     save: (event, title, fields) =>
       change(async () => {
         const name = title || (event ? event.title : strings.calendar.untitled);
@@ -3626,7 +3647,7 @@ function calendarApi(store) {
       drawTree();
       document.body.classList.add("sidebar-open");
     },
-    openDaily: openDailyNote,
+    openDaily: app.settings.dailyNotes ? openDailyNote : null,
     failed: (error) => {
       logProblem("calendar action failed", error);
       if (error instanceof Error && error.message === "cannot change") return strings.calendar.cannotChange;
@@ -3951,7 +3972,7 @@ async function start() {
   });
 
   await loadSettings();
-  paintCalendarButton();
+  paintToolButtons();
   applyLook();
   // In Auto with a chosen card the attribute depends on the system setting, so repaint when it flips.
   followSystem(() => applyLook());

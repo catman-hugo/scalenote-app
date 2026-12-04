@@ -23,10 +23,6 @@
           <button id="newNote" type="button"></button>
           <button id="newFolder" type="button"></button>
         </div>
-        <div class="side-actions side-more">
-          <button id="openDaily" type="button"></button>
-          <button id="openTemplates" type="button" aria-haspopup="dialog"></button>
-        </div>
         <div id="favorites" class="favorites" hidden></div>
         <nav id="tree" class="tree" aria-label="Notes"></nav>
         <div id="syncBar" class="sync-bar" hidden>
@@ -34,7 +30,11 @@
           <button id="conflictsButton" type="button" class="conflicts-button" hidden></button>
         </div>
         <div class="side-foot">
-          <button id="openCalendar" type="button" hidden></button>
+          <div class="side-tools">
+            <button id="openDaily" type="button" hidden></button>
+            <button id="openTemplates" type="button" aria-haspopup="dialog" hidden></button>
+            <button id="openCalendar" type="button" hidden></button>
+          </div>
           <button id="openSettings" type="button"></button>
           <button id="openTags" type="button" aria-haspopup="dialog"></button>
           <button id="openTrash" type="button" aria-haspopup="dialog"></button>
