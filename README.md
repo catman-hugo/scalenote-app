@@ -17,6 +17,7 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
   - sync between your own devices, with no account or cloud, paired by typing a code, and an optional home server;
   - sharing pages with people nearby;
   - a 3DS app that reads your notes: the same folders, pages, pictures, drawings and animations, synced from your computer after pairing with a QR code, and updated from inside the app.
+- **Built for 0.8.5, not released yet:** the AppImage can add itself to the app menu, the publisher name ScaleNote on Windows, a download guide on each release page, and updates of the `.deb` through the system's update program once its key is set up.
 - **Working on next (0.8.5):** archive, tag colours, renaming and merging tags, tag suggestions.
 - **Not tried on a real device yet:** most of what came after 0.6.7, and all of 0.8.3 and 0.8.4. Updating the 3DS app from inside it and its pairing camera have been tried; syncing the 3DS has not worked yet and 0.8.3 is meant to fix it.
 
@@ -37,17 +38,24 @@ ScaleNote is a personal side project. **Most of the code is written by AI tools 
 
 ## Installing
 
-Download the file for your system from the newest release on the [Releases page](../../releases), under Assets:
+Download from the newest release on the [Releases page](../../releases), under Assets. If unsure, take the recommended file.
 
-| System | File | How to install |
-|---|---|---|
-| Windows 10 and 11 | `.exe` or `.msi` | Open it and follow the installer. Windows may warn about an unknown publisher, because test builds are not signed yet. |
-| Windows, no install | `-portable.zip` | Unzip it and run `scalenote.exe`. |
-| Linux Mint, Ubuntu, Debian | `.deb` | Open it with the software installer, or run `sudo apt install ./file.deb`. |
-| Fedora | `.rpm` | Open it with the software installer, or run `sudo dnf install ./file.rpm`. |
-| Any Linux | `.AppImage` | Allow running it as a program in its Properties, then open it. |
-| Android | `.apk` | Open it on the device and allow installing from this source. |
-| 3DS with homebrew | `.3dsx` or `.cia` | Put the `.3dsx` in `3ds/` on the SD card for the Homebrew Launcher, or install the `.cia` with a CIA installer. Your notes go in `3ds/ScaleNote/vault/` on the SD card, in the same folders as on your laptop. |
+| System | File | What it means | How to install |
+|---|---|---|---|
+| Windows 10 and 11 | `-setup.exe` (**recommended**) | Installs for your account only. No administrator rights to install or update. | Open it and follow the installer. |
+| Windows | `.msi` | Installs for everyone on the computer. Every update asks for an administrator. Meant for managed computers. | Open it and follow the installer. |
+| Windows, no install | `-portable.zip` | Nothing is installed; does not update itself. | Unzip it and run `scalenote.exe`. |
+| Any Linux | `.AppImage` (**recommended**) | One file. Updates itself with no password. | Allow running it as a program in its Properties, then open it. It offers to add itself to the app menu. |
+| Linux Mint, Ubuntu, Debian | `.deb` | Installed system-wide; updating asks for your password. | Open it with the software installer. |
+| Fedora | `.rpm` | As the `.deb`. | Open it with the software installer. |
+| Android | `.apk` | | Open it on the device and allow installing from this source. |
+| 3DS with homebrew | `.3dsx` or `.cia` | `.3dsx` runs from the Homebrew Launcher; `.cia` installs to the Home Menu. | Put the `.3dsx` in `3ds/` on the SD card, or install the `.cia` with a CIA installer. Notes go in `3ds/ScaleNote/vault/`. |
+
+Windows may warn about an unknown publisher, because the Windows files are not code-signed.
+
+To change kind (for example from `.msi` to `-setup.exe`, or `.deb` to `.AppImage`): back up your notes, uninstall the old one without removing app data, then install the new one.
+
+On Linux, an AppImage may need FUSE 2. How the `.deb` can get updates through the system's update program is in [docs/linux-updates.md](docs/linux-updates.md).
 
 The [setup guide](docs/setup-guide.md) covers syncing your devices, a home server, the app lock and backups.
 
