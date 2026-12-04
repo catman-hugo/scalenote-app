@@ -169,6 +169,12 @@ export const backend = {
   // Copies the page as it is now into its history, before an older version is put back.
   historyKeepNow: (path) => call("history_keep_now", { path }),
   historyClear: () => call("history_clear"),
+  // The same for the drawing of a page.
+  drawingHistoryList: (path) => call("drawing_history_list", { path }),
+  drawingHistoryRead: (path, id) => call("drawing_history_read", { path, id }),
+  drawingHistoryKeepNow: (path) => call("drawing_history_keep_now", { path }),
+  // Removes what is older than `keepDays` days, counted no earlier than `since` (ms).
+  cleanUp: (keepDays, since) => call("clean_up", { keepDays, since }),
   log: (level, message) => call("log_line", { level, message }).catch(() => {}),
   logTail: () => call("log_tail"),
   getSettings: () => call("get_settings"),

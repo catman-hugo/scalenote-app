@@ -2,7 +2,7 @@
 // view with the hours of the day: drag over them to make an event of that length. In a narrow
 // window the week is a list of days instead.
 
-import { addDays, addMonths, DEFAULT_LENGTH, draggedTimes, eventColour, layoutDay, minutesOf, monthWeeks, SNAP, timeAt, weekOf } from "./calendarrules.js";
+import { addDays, addMonths, applyChange, DEFAULT_LENGTH, draggedTimes, eventColour, layoutDay, minutesOf, monthWeeks, occurrences, SNAP, timeAt, weekOf } from "./calendarrules.js";
 import { baseName, button, iconButton, make, resolveLink, say } from "./caldom.js";
 import { openEventBox } from "./eventbox.js";
 import { COLOUR_HEX } from "./foldericons.js";
@@ -16,32 +16,66 @@ const PER_DAY = 2;
 const HOUR = 48;
 // The week grid opens scrolled to 07:00, a little above it so that its label is whole.
 const FIRST_SCROLL = 7 * HOUR - 12;
-const NARROW = "(max-width: 700px)";
+// Below this width of the page (not of the window: the sidebar takes its share) the month shows
+// marks instead of titles and the week is a list. style.css uses the same number.
+const NARROW = 560;
 
 const longDay = (date) => say(date, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const timeText = (event) => (event.start ? (event.end ? `${event.start}–${event.end}` : event.start) : strings.calendar.allDay);
 
 /**
- * Opens the calendar page in `dialog` (it fills the window; a dialog so Escape and the phone's back
- * gesture leave it); `editor` is the dialog for one event. `api`:
- * load() -> { events, truncated }, pages() and folders() -> paths, colourOf(path) -> name or "",
- * save(event, title, fields), remove(event), openPage(path), openFolder(path),
+ * Shows the calendar in `page`, the part of the window where a note is shown, and returns
+ * `{ reload(), close() }`; `editor` is the dialog for one event. `api`:
+ * load() -> { events, truncated, calendars }, saveCalendars(list), pages() and folders() -> paths, colourOf(path) -> name or "",
+ * save(event, title, fields, only), remove(event, only), openPage(path), openFolder(path),
  * openDaily(date) or null when daily notes are off, failed(error) -> sentence.
  * `state` remembers the view, the chosen day and the scroll position while the app runs.
  */
-export async function openCalendar(dialog, editor, api, state) {
+export function openCalendar(page, editor, api, state) {
   const t = strings.calendar;
   const today = isoDate(new Date());
   state.day ||= today;
   state.view ||= "month";
-  const narrow = window.matchMedia(NARROW);
+  let closed = false;
+  const isNarrow = () => {
+    const style = getComputedStyle(page);
+    return page.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) <= NARROW;
+  };
+  let narrow = false;
   let events = [];
   let truncated = false;
   let problem = "";
+  let calendars = [];
+  // The change being made in the box, shown as it would be saved: { event, fields, only }.
+  let pending = null;
+  // The entry of the pending change, marked on screen.
+  let changing = null;
+
+  // The events as they would be after the pending change.
+  function afterChange() {
+    changing = null;
+    if (!pending) return events;
+    const { event, fields, only } = pending;
+    const { series, single } = applyChange(event, fields, only);
+    const old = event?.series || event;
+    const list = events.filter((item) => item !== old);
+    const path = event?.path || "";
+    if (series) {
+      // Only this day: the series keeps its own title, and lacks that day.
+      const kept = { ...old, ...series, path, title: single ? old.title : fields.title };
+      if (!single) changing = kept;
+      list.push(kept);
+    }
+    if (single) {
+      changing = { ...single, title: fields.title, path };
+      list.push(changing);
+    }
+    return list;
+  }
 
   async function reload() {
     try {
-      ({ events, truncated } = await api.load());
+      ({ events, truncated, calendars } = await api.load());
       problem = "";
     } catch (error) {
       problem = api.failed(error);
@@ -49,30 +83,57 @@ export async function openCalendar(dialog, editor, api, state) {
     draw();
   }
 
-  const leave = (go) => {
-    dialog.close();
-    go?.();
-  };
+  // Opening another page closes the calendar by itself (main.js), so leaving is just going there.
+  const leave = (go) => go?.();
 
   const linkedPaths = (event) => event.links.map((link) => resolveLink(api.pages(), event.path, link)).filter(Boolean);
   const paint = (node, event) => {
-    const colour = eventColour(event, linkedPaths(event), api.colourOf);
+    const calendar = calendars.find((item) => item.name === event.calendar);
+    const colour = eventColour(event, linkedPaths(event), api.colourOf, calendar?.colour);
     if (colour) node.style.setProperty("--event", COLOUR_HEX[colour]);
     return node;
   };
 
   function edit(event, draft, anchor) {
+    const dayBefore = state.day;
+    const opener = page.contains(document.activeElement) ? labelOf(document.activeElement) : null;
     openEventBox(editor, api, {
       event,
       draft: draft || { date: state.day, start: "", end: "" },
       anchor,
+      calendars,
       leave,
       done: async (date) => {
+        pending = null;
         if (date) state.day = date;
         await reload();
       },
+      preview: (fields, only) => {
+        if (!fields) {
+          if (!pending) return null;
+          pending = null;
+          state.day = dayBefore;
+          draw();
+          focusButton(opener);
+          return null;
+        }
+        pending = { event, fields, only };
+        // Another day chosen: the calendar goes there, so it can be seen.
+        state.day = fields.date;
+        draw();
+        return page.querySelector("[data-preview]")?.getBoundingClientRect() || null;
+      },
     });
   }
+
+  const labelOf = (node) => node.getAttribute("aria-label") || node.textContent;
+  const focusButton = (label) => {
+    if (label) [...page.querySelectorAll("button")].find((b) => labelOf(b) === label)?.focus();
+  };
+  const markPending = (node, event) => {
+    if (changing && (event === changing || event.series === changing)) node.dataset.preview = "";
+    return node;
+  };
 
   function move(step) {
     state.day = state.view === "month" ? addMonths(state.day, step) : addDays(state.day, step * 7);
@@ -82,7 +143,7 @@ export async function openCalendar(dialog, editor, api, state) {
   function pick(date) {
     state.day = date;
     draw();
-    dialog.querySelector(`[data-date="${date}"]`)?.focus();
+    page.querySelector(`[data-date="${date}"]`)?.focus();
   }
 
   // ---- month, and the week as a list on narrow screens ----
@@ -98,7 +159,10 @@ export async function openCalendar(dialog, editor, api, state) {
     const number = state.view === "month" ? String(Number(date.slice(8))) : say(date, { weekday: "short", day: "numeric" });
     cell.append(make("span", "cal-number", number));
     const shown = state.view === "month" ? onDay.slice(0, PER_DAY) : onDay;
-    for (const event of shown) cell.append(paint(make("span", "cal-chip", event.start ? `${event.start} ${event.title}` : event.title), event));
+    // The event being changed is never one of the hidden ones.
+    const edited = onDay.find((event) => changing && (event === changing || event.series === changing));
+    if (edited && !shown.includes(edited)) shown[shown.length - 1] = edited;
+    for (const event of shown) cell.append(markPending(paint(make("span", "cal-chip", event.start ? `${event.start} ${event.title}` : event.title), event), event));
     if (onDay.length > shown.length) cell.append(make("span", "cal-more", `+${onDay.length - shown.length}`));
     return cell;
   }
@@ -112,9 +176,10 @@ export async function openCalendar(dialog, editor, api, state) {
   }
 
   function eventRow(event) {
-    const row = paint(make("li", "cal-event"), event);
+    const row = markPending(paint(make("li", "cal-event"), event), event);
     const main = button("", () => edit(event, null, row.getBoundingClientRect()), "cal-event-main");
     main.append(make("span", "cal-time", timeText(event)), make("span", "cal-title", event.title));
+    if (event.location) main.append(make("span", "cal-where", event.location));
     row.append(main);
     const links = make("div", "cal-links");
     for (const path of linkedPaths(event)) links.append(button(baseName(path), () => leave(() => api.openPage(path)), "cal-link"));
@@ -153,10 +218,11 @@ export async function openCalendar(dialog, editor, api, state) {
     node.style.width = `calc(${100 / lanes}% - 3px)`;
     node.setAttribute("aria-label", `${event.title}, ${timeText(event)}`);
     node.append(make("span", "wk-event-title", event.title), make("span", "wk-event-time", timeText(event)));
+    if (event.location) node.append(make("span", "wk-event-time", event.location));
     // Pressing an event must not start a drag for a new one.
     node.addEventListener("pointerdown", (e) => e.stopPropagation());
     node.addEventListener("click", (e) => e.stopPropagation());
-    return node;
+    return markPending(node, event);
   }
 
   // Dragging down a day column marks a time; letting go opens the box for it. A finger scrolls
@@ -233,7 +299,7 @@ export async function openCalendar(dialog, editor, api, state) {
         if (e.target === cell) edit(null, { date, start: "", end: "" }, cell.getBoundingClientRect());
       });
       for (const event of (byDate.get(date) || []).filter((item) => !item.start)) {
-        cell.append(paint(button(event.title, (e) => edit(event, null, e.currentTarget.getBoundingClientRect()), "wk-chip"), event));
+        cell.append(markPending(paint(button(event.title, (e) => edit(event, null, e.currentTarget.getBoundingClientRect()), "wk-chip"), event), event));
       }
       whole.append(cell);
     }
@@ -265,15 +331,18 @@ export async function openCalendar(dialog, editor, api, state) {
   // ---- the page ----
 
   function draw() {
+    // A box saving after the person went to another page has nothing to draw.
+    if (closed) return;
     const byDate = new Map();
-    for (const event of events) byDate.set(event.date, [...(byDate.get(event.date) || []), event]);
+    // Only the days on screen are worked out: a repeating event has no last day.
+    const days = state.view === "month" ? monthWeeks(state.day).flat() : weekOf(state.day);
+    for (const event of occurrences(afterChange(), days[0], days.at(-1))) byDate.set(event.date, [...(byDate.get(event.date) || []), event]);
     const week = weekOf(state.day);
     const heading = state.view === "month" ? say(state.day, { month: "long", year: "numeric" }) : `${say(week[0], { day: "numeric", month: "short" })} – ${say(week[6], { day: "numeric", month: "short", year: "numeric" })}`;
-    const hours = state.view === "week" && !narrow.matches;
+    narrow = isNarrow();
+    const hours = state.view === "week" && !narrow;
 
     const head = make("div", "cal-head");
-    const back = button("", () => dialog.close(), "cal-back");
-    back.append(icon("arrowLeft"), make("span", "", t.back));
     const turns = make("div", "cal-turns");
     turns.append(
       button(t.today, () => pick(today)),
@@ -299,7 +368,7 @@ export async function openCalendar(dialog, editor, api, state) {
       if (api.openDaily) tools.append(button(t.dailyNote, () => leave(() => api.openDaily(state.day))));
       tools.append(button(t.addEvent, (e) => edit(null, null, e.currentTarget.getBoundingClientRect()), "primary"));
     }
-    head.append(back, make("h2", "", heading), turns, tools);
+    head.append(make("h2", "", heading), turns, tools);
 
     const parts = [head];
     if (problem) parts.push(Object.assign(make("p", "tags-error", problem), { role: "alert" }));
@@ -311,20 +380,27 @@ export async function openCalendar(dialog, editor, api, state) {
       parts.push(body);
     }
     // Redrawing must not throw the keyboard back to the top of the page.
-    const focused = dialog.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") || document.activeElement.textContent : null;
+    const focused = page.contains(document.activeElement) ? labelOf(document.activeElement) : null;
     const scrolled = state.scroll ?? FIRST_SCROLL;
-    dialog.replaceChildren(...parts);
-    const scroll = dialog.querySelector(".wk-scroll");
+    page.replaceChildren(...parts);
+    const scroll = page.querySelector(".wk-scroll");
     if (scroll) scroll.scrollTop = scrolled;
-    if (focused) [...dialog.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent) === focused)?.focus();
+    focusButton(focused);
   }
 
-  const resized = () => draw();
-  narrow.addEventListener("change", resized);
-  dialog.addEventListener("close", () => narrow.removeEventListener("change", resized), { once: true });
+  const watcher = new ResizeObserver(() => {
+    if (isNarrow() !== narrow) draw();
+  });
   draw();
-  dialog.showModal();
-  const scroll = dialog.querySelector(".wk-scroll");
-  if (scroll) scroll.scrollTop = state.scroll ?? FIRST_SCROLL;
-  await reload();
+  watcher.observe(page);
+  void reload();
+
+  return {
+    reload,
+    close() {
+      closed = true;
+      watcher.disconnect();
+      page.replaceChildren();
+    },
+  };
 }

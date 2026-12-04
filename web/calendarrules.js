@@ -8,6 +8,11 @@
 //   end: "10:00"         (optional)
 //   folder: Biology      (optional: a linked folder)
 //   color: green         (optional: only when chosen by hand, see eventColour)
+//   calendar: "Subjects" (optional: which of the person's calendars it is in)
+//   location: "Room 1"   (optional)
+//   repeat: weekly       (optional, with until: and skip: for the days left out)
+//   title: "Lecture"     (optional: only when the file name could not be the title)
+// Text below the properties that is not a link line is the event's description.
 //
 // Linked pages are normal [[links]], one per line as "- [[Page]]", so they follow renames and
 // show up under "Linked from" on the page. Times are plain clock times with no time zone: a
@@ -85,9 +90,17 @@ export function parseEvent(path, text) {
   const start = readProperty(front, "start");
   const end = readProperty(front, "end");
   const color = readProperty(front, "color");
+  const repeat = readProperty(front, "repeat");
+  const until = readProperty(front, "until");
   return {
     path,
-    title: path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, ""),
+    title: readProperty(front, "title") || path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, ""),
+    calendar: readProperty(front, "calendar") || "",
+    location: readProperty(front, "location") || "",
+    notes: notesOf(body),
+    repeat: REPEATS.includes(repeat) ? repeat : "",
+    until: parseDate(until) ? until : "",
+    skip: (readProperty(front, "skip") || "").split(",").map((day) => day.trim()).filter((day) => parseDate(day)),
     date,
     start: isTime(start) ? start : "",
     end: isTime(start) && isTime(end) ? end : "",
@@ -95,6 +108,11 @@ export function parseEvent(path, text) {
     color: COLOURS.includes(color) ? color : "",
     links: linkedPages(body),
   };
+}
+
+/** The description: everything below the properties that is not a link line. */
+export function notesOf(body) {
+  return body.split(/\r?\n/).filter((line) => !LINK_LINE.test(line)).join("\n").trim();
 }
 
 /** Whole days first, then by start time, then by title. */
@@ -122,12 +140,17 @@ function withLinks(body, links, newline) {
   return out;
 }
 
+// One line, safe between double quotes in a page's properties.
+const oneLine = (text) => text.replace(/["\\]/g, "'").replace(/[\r\n]+/g, " ").trim();
+const quoted = (text) => (oneLine(text) ? `"${oneLine(text)}"` : "");
+
 /**
- * The page's text with the event's date, times, folder, colour and links set. `text` is "" for a new
- * event. Returns null when the page's properties cannot be changed without touching other
- * things (see propertyrules.js).
+ * The page's text with the event's fields set. `text` is "" for a new event. A field left
+ * undefined is not touched. Returns null when the page's properties cannot be changed without
+ * touching other things (see propertyrules.js).
  */
-export function writeEvent(text, { date, start, end, folder, color, links }) {
+export function writeEvent(text, fields) {
+  const { date, start, end, folder, color, links } = fields;
   const split = splitFrontmatter(text);
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
   // A page without properties gets a block; whatever it said stays below it.
@@ -136,13 +159,116 @@ export function writeEvent(text, { date, start, end, folder, color, links }) {
     if (front === null) return;
     front = value ? withProperty(front, key, value) : withoutProperty(front, key);
   };
+  const optional = (name, key, value) => {
+    if (fields[name] !== undefined) set(key, value(fields[name]));
+  };
   set("date", date);
   set("start", start ? `"${start}"` : "");
   set("end", start && end ? `"${end}"` : "");
   // A folder name is written quoted, so a name with ":" or "#" stays one value.
   set("folder", folder ? `"${folder.replace(/["\r\n]/g, "")}"` : "");
   set("color", COLOURS.includes(color) ? color : "");
-  return front === null ? null : front + withLinks(split.body, links, newline);
+  optional("title", "title", quoted);
+  optional("calendar", "calendar", quoted);
+  optional("location", "location", quoted);
+  optional("repeat", "repeat", (value) => (REPEATS.includes(value) ? value : ""));
+  optional("until", "until", (value) => (fields.repeat && parseDate(value) ? value : ""));
+  optional("skip", "skip", (days) => (fields.repeat && days.length ? `"${days.join(", ")}"` : ""));
+  if (front === null) return null;
+  let body = withLinks(split.body, links, newline);
+  // The description is only rewritten when it was changed, so its exact bytes otherwise stay.
+  const notes = fields.notes?.replace(/\r\n/g, "\n").trim();
+  if (notes !== undefined && notes !== notesOf(split.body)) {
+    const lines = links.map((link) => `- [[${link}]]`);
+    body = [...lines, ...(lines.length && notes ? [""] : []), ...(notes ? notes.split("\n") : [])].map((line) => line + newline).join("");
+  }
+  return front + body;
+}
+
+// ---- repeating events ----
+
+export const REPEATS = ["daily", "weekdays", "weekly", "fortnightly", "monthly", "yearly"];
+
+const daysBetween = (from, to) => Math.round((parseDate(to) - parseDate(from)) / 86400000);
+
+/** Whether an event falls on `day`. A month without the 31st (or 29 February) is passed over. */
+export function occursOn({ date, repeat, until, skip = [] }, day) {
+  if (day < date || skip.includes(day)) return false;
+  if (day === date) return true;
+  if (!repeat || (until && day > until)) return false;
+  const apart = daysBetween(date, day);
+  if (repeat === "daily") return true;
+  if (repeat === "weekdays") return parseDate(day).getDay() % 6 !== 0;
+  if (repeat === "weekly") return apart % 7 === 0;
+  if (repeat === "fortnightly") return apart % 14 === 0;
+  if (repeat === "monthly") return day.slice(8) === date.slice(8);
+  return day.slice(5) === date.slice(5);
+}
+
+/**
+ * The events to show from `from` to `to`. Each time a repeating event happens is its own entry,
+ * with that day as its date and the event itself as `series`.
+ */
+export function occurrences(events, from, to) {
+  const out = [];
+  for (const event of events) {
+    if (!event.repeat) {
+      if (event.date >= from && event.date <= to) out.push(event);
+      continue;
+    }
+    for (let day = event.date > from ? event.date : from; day <= to; day = addDays(day, 1)) {
+      if (occursOn(event, day)) out.push({ ...event, date: day, series: event });
+    }
+  }
+  return sortEvents(out);
+}
+
+/**
+ * What a change to an event means for its file or files. `event` is what was opened (null for a
+ * new one), `fields` what the box holds, `only` whether just this day of a repeating event is
+ * meant. Returns { series, single }: the new fields of the event that is there (or null), and of
+ * a new event to make beside it (or null).
+ */
+export function applyChange(event, fields, only) {
+  if (!event) return { series: null, single: fields };
+  const series = event.series;
+  if (!series) return { series: fields, single: null };
+  if (only) {
+    return {
+      series: { ...series, skip: [...series.skip, event.date] },
+      single: { ...fields, repeat: "", until: "", skip: [] },
+    };
+  }
+  // Every time: moving this one by some days moves them all by as much.
+  const moved = daysBetween(event.date, fields.date);
+  return { series: { ...fields, date: addDays(series.date, moved), skip: series.skip.map((day) => addDays(day, moved)) }, single: null };
+}
+
+// ---- the person's calendars ----
+
+// The list is a hidden page among the events, so it syncs with them. One "- name: colour" a line.
+export const CALENDARS_PAGE = `${CALENDAR_FOLDER}/Calendars.md`;
+export const MAX_CALENDARS = 50;
+const CALENDARS_HEAD = "---\nscalenote: calendars\n---\n\n";
+const CALENDAR_LINE = /^- (.{1,60}?)(?:: ([a-zA-Z]+))?[ \t]*\r?$/;
+
+export const isCalendarsText = (text) => readProperty(splitFrontmatter(text).front, "scalenote") === "calendars";
+
+export function parseCalendars(text) {
+  if (!isCalendarsText(text)) return [];
+  const found = new Map();
+  for (const line of splitFrontmatter(text).body.split("\n")) {
+    const match = CALENDAR_LINE.exec(line);
+    if (match && found.size < MAX_CALENDARS) found.set(match[1], COLOURS.includes(match[2]) ? match[2] : "");
+  }
+  return [...found].map(([name, colour]) => ({ name, colour }));
+}
+
+/** A name that can be written in the list and read back the same. "" when nothing is left. */
+export const calendarName = (typed) => oneLine(typed).replace(/:/g, " ").replace(/\s+/g, " ").slice(0, 60).trim();
+
+export function writeCalendars(list) {
+  return CALENDARS_HEAD + list.map(({ name, colour }) => `- ${name}${colour ? `: ${colour}` : ""}\n`).join("");
 }
 
 /** "9:05" or "9.05" as "09:05"; "" for nothing; null for anything else. */
@@ -157,17 +283,17 @@ export function cleanTime(text) {
 
 /**
  * The colour an event is shown in: the one chosen by hand, else that of the linked folder, else
- * that of the first linked page that has one, else "" (the app's own accent colour). Because
+ * that of the first linked page that has one, else that of its calendar, else "" (the accent). Because
  * nothing is stored for the automatic choice, recolouring a folder recolours its events.
  * `colourOf(path)` gives the colour set on a folder or page; `linked` are the linked page paths.
  */
-export function eventColour({ color, folder }, linked, colourOf) {
+export function eventColour({ color, folder }, linked, colourOf, calendarColour = "") {
   if (color) return color;
   for (const path of [folder, ...linked]) {
     const found = path ? colourOf(path) : "";
     if (found && found !== "none") return found;
   }
-  return "";
+  return calendarColour;
 }
 
 // ---- times on the week grid ----

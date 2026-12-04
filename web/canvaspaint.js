@@ -190,7 +190,7 @@ export function createPainter(ctx, env) {
 
   // The lines of the paper, in drawing space, only the part that is on the screen. Lines closer
   // together than a few pixels would only turn the sheet into a smear, so they are left out when
-  // zoomed far out. A line is one screen pixel wide at any zoom.
+  // zoomed far out. A line has the same width at any zoom.
   const MIN_PAPER_PIXELS = 6;
   function paper(name, view, screen) {
     const layout = paperLayout(name);
@@ -201,31 +201,27 @@ export function createPainter(ctx, env) {
     const top = -y / scale;
     const bottom = (screen.height - y) / scale;
     const inks = paperInks(env.pageFill);
+    // The lines are filled in screen pixels, on whole pixels. Drawn as thin strokes they fell
+    // between two pixels on screens scaled to 125% or so, and each came out as a faint smear.
+    const matrix = ctx.getTransform();
+    const ratio = matrix.a / scale;
+    const thick = Math.max(1, Math.round(1.3 * ratio));
+    const size = { width: ctx.canvas.width, height: ctx.canvas.height };
+    const across = (at) => ctx.fillRect(0, Math.round(at * matrix.d + matrix.f - thick / 2), size.width, thick);
+    const down = (at) => ctx.fillRect(Math.round(at * matrix.a + matrix.e - thick / 2), 0, thick, size.height);
     ctx.save();
-    ctx.lineWidth = 1 / scale;
-    ctx.strokeStyle = inks.line;
-    ctx.beginPath();
-    for (let at = Math.ceil(top / layout.step) * layout.step; at <= bottom; at += layout.step) {
-      ctx.moveTo(left, at);
-      ctx.lineTo(right, at);
-    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = inks.line;
+    for (let at = Math.ceil(top / layout.step) * layout.step; at <= bottom; at += layout.step) across(at);
     if (layout.kind === "grid") {
-      for (let at = Math.ceil(left / layout.step) * layout.step; at <= right; at += layout.step) {
-        ctx.moveTo(at, top);
-        ctx.lineTo(at, bottom);
-      }
+      for (let at = Math.ceil(left / layout.step) * layout.step; at <= right; at += layout.step) down(at);
     }
-    ctx.stroke();
     if (layout.kind === "rule" && MARGIN_X >= left && MARGIN_X <= right) {
-      ctx.strokeStyle = inks.margin;
-      ctx.beginPath();
-      ctx.moveTo(MARGIN_X, top);
-      ctx.lineTo(MARGIN_X, bottom);
-      ctx.stroke();
+      ctx.fillStyle = inks.margin;
+      down(MARGIN_X);
     }
     ctx.restore();
   }
-
 
   // The outline and name of each frame (a region a canvas block in the text shows), for the full sheet.
   function frames(list, scale) {

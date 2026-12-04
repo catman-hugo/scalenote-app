@@ -24,7 +24,7 @@ import { applyFolds, foldFlags } from "./togglefold.js";
 import { placeOf, scrollFor } from "./pageplace.js";
 import { createPageText } from "./pagetext.js";
 import { createNavHistory } from "./navhistory.js";
-import { cleanLastPage, resetSettings } from "./startrules.js";
+import { cleanKeepDays, cleanLastPage, resetSettings, KEEP_CHOICES, KEEP_DEFAULT } from "./startrules.js";
 import { rewriteLinks } from "./renamelinks.js";
 import { createBacklinks } from "./backlinks.js";
 import { createCover } from "./cover.js";
@@ -39,12 +39,12 @@ import { openContextMenu } from "./contextmenu.js";
 import { openPalette, SEARCH_LIMIT } from "./palette.js";
 import { openTrash } from "./trashdialog.js";
 import { openTags } from "./tagsdialog.js";
-import { openHistory } from "./historydialog.js";
+import { historyKinds, openDrawingHistory, openHistory } from "./historydialog.js";
 import { createCanvasView } from "./canvasview.js";
 import { createInkLayer } from "./inklayer.js";
 import { createPageFind } from "./pagefind.js";
 import { ANIMATION_LIMITS, FRAME_LIMITS, makeFrameId, nextFrameRect, parseCanvas, serializeCanvas } from "./canvasrules.js";
-import { drawingPicture, paintForPaper, repaintCanvasBlocks as repaintRegionBlocks } from "./canvasblock.js";
+import { drawingPicture, drawingPreview, paintForPaper, repaintCanvasBlocks as repaintRegionBlocks } from "./canvasblock.js";
 import { printAnimationBlocks, repaintAnimationBlocks } from "./animblock.js";
 import { newAnimation, takenIds } from "./animrules.js";
 import { parseFps } from "./animfence.js";
@@ -96,8 +96,15 @@ const app = {
   // The pages with a tab in this folder (tabrules.js), and the page that was last put on show.
   tabs: noTabs(),
   tabShown: null,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false },
+  // The calendar while it is the page on show (calendarview.js), otherwise null.
+  calendar: null,
+  // The page that was in split view before its Markdown or the pen over its text was opened.
+  backToSplit: null,
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, keepDays: KEEP_DEFAULT, keepSince: 0 },
   entries: [],
+  // Everything in the folder, and what of it belongs to the calendar and is not shown as pages.
+  allEntries: [],
+  calendarHidden: new Set(),
   // What this device keeps offline: { choices, notHere } (offlinerules.js). Empty where the
   // backend has no such list (the browser) or before the first answer.
   offline: { choices: [], notHere: [] },
@@ -246,6 +253,9 @@ async function loadSettings() {
       pictureInk: parsed.pictureInk === true,
       onionSkin: parsed.onionSkin === true,
       canvasEdge: CANVAS_EDGES.includes(parsed.canvasEdge) ? parsed.canvasEdge : "open",
+      // How long old versions, deleted items and unused pictures stay (see cleanUpOld).
+      keepDays: cleanKeepDays(parsed.keepDays),
+      keepSince: Number.isFinite(parsed.keepSince) && parsed.keepSince > 0 ? parsed.keepSince : 0,
       // The notes box after an update is shown unless turned off.
       showWhatsNew: parsed.showWhatsNew !== false,
       // The AppImage asks once whether it should be in the app menu.
@@ -391,6 +401,7 @@ function rememberForPage(path, patch) {
 
 // After a view was chosen by hand (the View menu or its shortcuts), the page remembers it.
 async function chooseView(run) {
+  app.backToSplit = null;
   await run();
   if (app.current) rememberForPage(app.current.path, { view: app.mode === "canvas" || app.mode === "split" ? app.mode : "text" });
 }
@@ -562,6 +573,10 @@ function writingRows() {
       app.settings[key] = check.checked;
       paintToolButtons();
       saveSettings();
+      if (key === "calendar") {
+          void refreshTree();
+          if (!app.settings.calendar) void closeTabOf(CALENDAR_TAB);
+        }
     });
     const line = document.createElement("label");
     line.className = "setting-row";
@@ -1328,6 +1343,52 @@ function securityCards() {
   return box;
 }
 
+// Removes what is older than the setting says. Quietly: a failure is only logged. Nothing
+// counts as older than the first time this ran, so an update never clears years at once.
+async function cleanUpOld() {
+  if (!app.settings.vaultPath || app.locked || !app.settings.keepDays) return;
+  try {
+    if (!app.settings.keepSince) {
+      app.settings.keepSince = Date.now();
+      await saveSettings();
+    }
+    await backend.cleanUp(app.settings.keepDays, app.settings.keepSince);
+  } catch (error) {
+    logProblem("cleaning up old things failed", error);
+  }
+}
+
+// A while after starting, so opening the app is not slowed down, then once a day while open. A
+// changed setting is used from the next run, which leaves time to change it back.
+const CLEAN_FIRST_MS = 30_000;
+const CLEAN_EVERY_MS = 24 * 60 * 60 * 1000;
+function scheduleCleanUp() {
+  setTimeout(cleanUpOld, CLEAN_FIRST_MS);
+  setInterval(cleanUpOld, CLEAN_EVERY_MS);
+}
+
+function keepRow() {
+  const s = strings.settings;
+  const select = document.createElement("select");
+  select.id = "keepDays";
+  for (const days of KEEP_CHOICES) {
+    const option = document.createElement("option");
+    option.value = String(days);
+    option.textContent = s.keepOptions[days];
+    select.append(option);
+  }
+  select.value = String(app.settings.keepDays);
+  select.setAttribute("aria-label", s.keepLabel);
+  select.addEventListener("change", () => {
+    app.settings.keepDays = cleanKeepDays(Number(select.value));
+    saveSettings();
+  });
+  const row = document.createElement("label");
+  row.className = "setting-row";
+  row.append(textElement("span", s.keepLabel, "setting-label"), select);
+  return [textElement("h3", s.keepHeading, "setting-heading"), row, textElement("p", s.keepHint, "setting-hint")];
+}
+
 function historySettingsRows() {
   const s = strings.settings;
   const result = textElement("p", "", "setting-hint");
@@ -1737,10 +1798,29 @@ async function chooseVault() {
   }
 }
 
+// Events are not pages to the person: with the calendar on, they and their folder are left out
+// of the list, search, favourites, tags and link suggestions. The files stay, and sync as before.
+async function hideCalendarPages(entries) {
+  let hidden = new Set();
+  if (app.settings.calendar) {
+    try {
+      const store = await import("./calendarstore.js");
+      hidden = await store.calendarPaths(backend, entries);
+    } catch (error) {
+      logProblem("reading the calendar failed", error);
+    }
+  }
+  app.allEntries = entries;
+  app.calendarHidden = hidden;
+  app.entries = entries.filter((entry) => !hidden.has(entry.path));
+}
+
+const withoutCalendar = (list) => list.filter((item) => !app.calendarHidden.has(item.path));
+
 async function refreshTree() {
   try {
     const tree = await backend.tree();
-    app.entries = tree.entries;
+    await hideCalendarPages(tree.entries);
     if (tree.truncated) showBanner(strings.sidebar.truncated);
     // A tab goes with its page (deleted, or moved by another device). A cut-off list says
     // nothing about what is gone.
@@ -1749,6 +1829,7 @@ async function refreshTree() {
     logProblem("list failed", error);
     showBanner(errorText(error));
     app.entries = [];
+    app.allEntries = [];
   }
   await loadOffline();
   await loadShares();
@@ -1924,7 +2005,7 @@ async function refreshAfterOutsideChange(force) {
   } catch {
     return;
   }
-  const namesChanged = !sameEntries(app.entries, tree.entries);
+  const namesChanged = !sameEntries(app.allEntries, tree.entries);
   if (force || namesChanged) {
     await refreshTree();
     app.lastIndexRefresh = Date.now();
@@ -1933,6 +2014,8 @@ async function refreshAfterOutsideChange(force) {
     refreshIndex();
   }
   await reloadOpenPage();
+  // Events may have changed on another device. Not while one is being edited: its box holds it.
+  if (app.calendar && !el("eventBox").open) await app.calendar.reload();
 }
 
 async function reloadOpenPage() {
@@ -2054,7 +2137,7 @@ async function refreshIndex() {
   try {
     const index = await backend.pageIndex();
     if (run !== app.indexRun) return;
-    app.favorites = new Set(favoritePaths(index.pages));
+    app.favorites = new Set(favoritePaths(withoutCalendar(index.pages)));
   } catch (error) {
     logProblem("page index failed", error);
     return;
@@ -2130,7 +2213,10 @@ function toggleFavorite() {
 async function openTagsDialog(select) {
   if (app.autosave) await app.autosave.flush();
   return openTags(el("tags"), {
-    load: () => backend.pageIndex(),
+    load: async () => {
+      const index = await backend.pageIndex();
+      return { ...index, pages: withoutCalendar(index.pages) };
+    },
     open: (path) => openNote(path),
     onError: (error) => {
       logProblem("tags failed", error);
@@ -2143,12 +2229,40 @@ async function openTagsDialog(select) {
 // ---------- page history ----------
 
 // The History box for the open page. The page is saved first, so the newest older version is
-// the text from before the last save.
-async function openHistoryDialog() {
+// the text from before the last save. A page with a drawing can switch between the history of
+// its text and of its drawing; the canvas view starts on the drawing.
+async function openHistoryDialog(kind) {
   if (!app.current) return;
   if (app.autosave) await app.autosave.flush();
+  if (app.canvasView) app.canvasView.finish();
+  if (app.canvasSave) await app.canvasSave.flush();
   const path = app.current.path;
+  let drawing = false;
+  try {
+    drawing = (await backend.readCanvas(path)) !== null;
+  } catch (error) {
+    logProblem("looking for a drawing failed", error);
+  }
+  const shown = !drawing ? "page" : typeof kind === "string" ? kind : app.mode === "canvas" ? "drawing" : "page";
+  const header = drawing ? historyKinds(shown, openHistoryDialog) : null;
+  if (shown === "drawing") {
+    return openDrawingHistory(el("historyBox"), {
+      header,
+      list: () => backend.drawingHistoryList(path),
+      read: (id) => backend.drawingHistoryRead(path, id),
+      picture: (text) => {
+        const read = parseCanvas(text);
+        return read.canvas ? drawingPreview(read.canvas, Math.min(640, window.innerWidth - 64)) : null;
+      },
+      restore: (text) => putBackDrawing(path, text),
+      onError: (error) => {
+        logProblem("drawing history failed", error);
+        return strings.history.drawingFailed;
+      },
+    });
+  }
   return openHistory(el("historyBox"), {
+    header,
     list: () => backend.historyList(path),
     read: (id) => backend.historyRead(path, id),
     current: async () => (await backend.readNote(path)).text,
@@ -2177,6 +2291,25 @@ async function putBackVersion(path, text, base) {
   app.lastSavedText = null;
   await openNote(path);
   showToast(strings.history.restored);
+}
+
+// Makes an older drawing the page's drawing again. The one there now goes into the history
+// first, so this can be undone the same way.
+async function putBackDrawing(path, text) {
+  const now = await backend.readCanvas(path);
+  await backend.drawingHistoryKeepNow(path);
+  const version = await backend.writeCanvas(path, text, now ? now.version : null);
+  if (app.current && app.current.path === path) {
+    const read = parseCanvas(text);
+    if (app.canvasView && (drawingOpen() || app.inkPath === path)) {
+      if (app.canvasSave) app.canvasSave.cancel();
+      app.canvasVersion = version;
+      app.canvasView.show(read.canvas || null, read.problem || "");
+      if (app.ink) app.ink.redraw();
+      repaintCanvasBlocks();
+    } else await loadInk(path, false);
+  }
+  showToast(strings.history.drawingRestored);
 }
 
 // Export: one page and its pictures go to a folder Rust picks (beside the notes folder). The
@@ -2327,7 +2460,7 @@ function loadBacklinks(path) {
   app.backlinkTimer = setTimeout(async () => {
     try {
       const result = await backend.backlinks(path);
-      if (run === app.backlinkRun && app.current && app.current.path === path) app.backlinks.show(result);
+      if (run === app.backlinkRun && app.current && app.current.path === path) app.backlinks.show({ ...result, items: withoutCalendar(result.items) });
     } catch (error) {
       logProblem("backlinks failed", error);
       if (run === app.backlinkRun) app.backlinks.fail();
@@ -2659,12 +2792,15 @@ function openSearch() {
   if (app.settings.dailyNotes) commands.push({ label: c.daily, run: () => openDailyNote() });
   if (app.settings.templates) commands.push({ label: c.template, run: openTemplatesDialog });
   if (app.settings.calendar) commands.push({ label: c.calendar, run: showCalendar });
-  if (app.current) commands.push({ label: c.favorite, run: toggleFavorite }, { label: c.history, run: openHistoryDialog }, { label: strings.ink.command, run: startInk }, { label: c.canvas, run: toggleCanvas }, { label: c.split, run: toggleSplit }, { label: c.source, run: toggleSource });
+  if (app.current) commands.push({ label: c.favorite, run: toggleFavorite }, { label: c.history, run: () => openHistoryDialog() }, { label: strings.ink.command, run: () => (app.ink?.active ? null : pressInk()) }, { label: c.canvas, run: toggleCanvas }, { label: c.split, run: toggleSplit }, { label: c.source, run: pressMarkdown });
   if (app.current && !isAndroid) commands.push({ label: c.exportPage, run: exportCurrentPage }, { label: c.printPage, run: printCurrentPage });
   openPalette(el("palette"), {
     recent: () => app.recent.filter((p) => p !== (app.current && app.current.path)),
     commands,
-    search: (query) => backend.search(query, SEARCH_LIMIT),
+    search: async (query) => {
+      const found = await backend.search(query, SEARCH_LIMIT);
+      return { ...found, hits: withoutCalendar(found.hits) };
+    },
     searchElsewhere: (query) => backend.searchElsewhere(query),
     // A page that is not here (found by its title, or by another device) is brought first.
     openPage: (path, away) => (away || app.offline.notHere.includes(path) ? openMissing(path) : openNote(path)),
@@ -2728,7 +2864,7 @@ function rememberLastPage(path) {
 async function reopenLastPage() {
   const last = app.settings.lastPage;
   if (!app.settings.reopenLast || !last || last.vault !== app.settings.vaultPath) return;
-  if (!app.entries.some((entry) => entry.kind === "note" && entry.path === last.path)) return;
+  if (last.path !== CALENDAR_TAB && !app.entries.some((entry) => entry.kind === "note" && entry.path === last.path)) return;
   await openNote(last.path);
 }
 
@@ -2786,8 +2922,8 @@ function setTabs(tabs) {
 function paintTabs() {
   drawTabs(el("tabbar"), {
     list: app.tabs.list,
-    current: app.current?.path ?? null,
-    title: noteTitle,
+    current: shownPath(),
+    title: (path) => (path === CALENDAR_TAB ? strings.calendar.button : noteTitle(path)),
     open: openNote,
     close: closeTabOf,
   });
@@ -2795,7 +2931,8 @@ function paintTabs() {
 
 function pruneTabs() {
   const there = new Set(notePaths());
-  setTabs(dropTabs(app.tabs, (path) => path !== app.current?.path && !there.has(path)));
+  const calendar = (path) => path === CALENDAR_TAB && app.settings.calendar;
+  setTabs(dropTabs(app.tabs, (path) => path !== shownPath() && !calendar(path) && !there.has(path)));
 }
 
 // A narrow screen has no room for a row of tabs, so none is offered there (style.css hides it).
@@ -2808,7 +2945,7 @@ async function openInNewTab(path) {
 }
 
 async function closeTabOf(path) {
-  const open = app.current?.path === path;
+  const open = shownPath() === path;
   setTabs(closeTab(app.tabs, path));
   if (!open) return;
   app.tabShown = null;
@@ -2825,8 +2962,8 @@ function tabShortcut(event) {
   if (!closing && event.key !== "Tab") return;
   event.preventDefault();
   event.stopPropagation();
-  if (event.repeat || !app.current) return;
-  if (closing) closeTabOf(app.current.path);
+  if (event.repeat || !shownPath()) return;
+  if (closing) closeTabOf(shownPath());
   else openNote(tabAlong(app.tabs, event.shiftKey ? -1 : 1));
 }
 
@@ -2836,6 +2973,11 @@ async function showNoNote() {
   await closeCurrentNote();
   tellOpenPage(null);
   el("empty").hidden = false;
+  hideNoteParts();
+}
+
+// Everything that belongs to a note: its text, drawing and the buttons above it.
+function hideNoteParts() {
   el("editor").hidden = true;
   el("source").hidden = true;
   el("sourceToggle").hidden = true;
@@ -2930,6 +3072,7 @@ function restorePlace(path) {
 }
 
 async function closeCurrentNote() {
+  hideCalendar();
   rememberPlace();
   if (app.find) app.find.close({ quiet: true });
   await leaveInk();
@@ -2948,7 +3091,9 @@ function tellOpenPage(path) {
 }
 
 async function openNote(path) {
+  if (path === CALENDAR_TAB) return showCalendarPage();
   if (app.current && app.current.path === path) return;
+  app.backToSplit = null;
   await closeCurrentNote();
   hideBanner();
   try {
@@ -2999,6 +3144,7 @@ function showNote(path, note) {
     parse: (md) => app.editor.markdown.parse(md),
     serialize: (json) => app.editor.markdown.serialize(json),
   });
+  hideCalendar();
   app.current = { path, version: note.version, parts };
   setTabs(showTab(app.tabs, path, app.tabShown));
   app.tabShown = path;
@@ -3373,6 +3519,44 @@ async function leaveInk() {
   app.inkPath = null;
 }
 
+// ---------- Markdown and the pen, also from the split view ----------
+
+// Both are offered in the split view too, because the text is on show there. They need the whole
+// width (and the pen over the text uses the same drawing as the canvas beside it), so the split
+// view makes way and comes back when they are closed.
+async function pressMarkdown() {
+  if (!app.current) return;
+  const path = app.current.path;
+  if (app.mode === "split") {
+    await leaveCanvas();
+    await toggleSource();
+    app.backToSplit = path;
+    return;
+  }
+  const back = app.mode === "source" && app.backToSplit === path;
+  if (!back) app.backToSplit = null;
+  await toggleSource();
+  if (back) await returnToSplit();
+}
+
+async function pressInk() {
+  if (!app.current || !app.ink) return;
+  const path = app.current.path;
+  if (app.ink.active) {
+    await stopInk();
+    if (app.backToSplit === path) await returnToSplit();
+    return;
+  }
+  const split = app.mode === "split";
+  await startInk();
+  app.backToSplit = split && app.ink.active ? path : null;
+}
+
+async function returnToSplit() {
+  app.backToSplit = null;
+  if (app.current && app.mode === "editor") await enterCanvas("split");
+}
+
 // ---------- markdown source view ----------
 
 // A text box turns every line ending into "\n" inside. A note with Windows line endings
@@ -3424,13 +3608,13 @@ function applyMode() {
   view.setAttribute("aria-label", strings.canvas.viewLabel);
   const inking = Boolean(app.ink && app.ink.active);
   const inkButton = el("inkButton");
-  inkButton.hidden = !app.current || source || canvas || split;
+  inkButton.hidden = !app.current || source || canvas;
   inkButton.replaceChildren(icon("pen"));
   inkButton.setAttribute("aria-label", strings.ink.buttonLabel);
   inkButton.title = strings.ink.button;
   inkButton.setAttribute("aria-pressed", String(inking));
-  el("sourceToggle").hidden = !app.current || canvas || split || inking;
-  el("findButton").hidden = !app.current || source || canvas || split;
+  el("sourceToggle").hidden = !app.current || canvas || inking;
+  el("findButton").hidden = !app.current || source || canvas;
   const toggle = el("sourceToggle");
   const sourceLabel = document.createElement("span");
   sourceLabel.className = "btn-label";
@@ -3657,19 +3841,55 @@ function paintToolButtons() {
 const folderPaths = () => app.entries.filter((entry) => entry.kind === "folder").map((entry) => entry.path);
 const calendarState = {};
 
-// The calendar's code is only fetched when it is used, so a switched-off calendar costs nothing.
-async function showCalendar() {
-  if (!app.settings.calendar) return;
-  const dialog = el("calendarBox");
-  if (dialog.open) return;
+// The calendar's place in tabs and in Back and Forward. Every note ends in ".md", so no note can
+// ever have this name.
+const CALENDAR_TAB = "scalenote:calendar";
+
+// What the main part of the window shows: a note's path, the calendar, or null.
+const shownPath = () => app.current?.path ?? (app.calendar ? CALENDAR_TAB : null);
+
+const showCalendar = () => openNote(CALENDAR_TAB);
+
+// The calendar is a page like any other: it takes the note's place, so the sidebar stays, and it
+// has a tab and a step in Back and Forward. Its code is only fetched when it is used, so a
+// switched-off calendar costs nothing.
+async function showCalendarPage() {
+  if (!app.settings.calendar || app.calendar) return;
   try {
-    if (app.autosave) await app.autosave.flush();
     const [{ openCalendar }, store] = await Promise.all([import("./calendarview.js"), import("./calendarstore.js")]);
-    await openCalendar(dialog, el("eventBox"), calendarApi(store), calendarState);
+    await closeCurrentNote();
+    // Another press, or another page, got here first.
+    if (app.calendar || app.current) return;
+    hideBanner();
+    hideNoteParts();
+    tellOpenPage(null);
+    el("empty").hidden = true;
+    el("panes").hidden = true;
+    el("viewTitle").hidden = false;
+    el("calendarPage").hidden = false;
+    app.calendar = openCalendar(el("calendarPage"), el("eventBox"), calendarApi(store), calendarState);
+    setTabs(showTab(app.tabs, CALENDAR_TAB, app.tabShown));
+    app.tabShown = CALENDAR_TAB;
+    recordVisit(CALENDAR_TAB);
+    rememberLastPage(CALENDAR_TAB);
+    el("openCalendar").setAttribute("aria-current", "page");
+    drawTree();
   } catch (error) {
     logProblem("calendar failed", error);
     showBanner(strings.calendar.failed);
   }
+  closeSidebarOnPhone();
+}
+
+// Takes the calendar off the screen, before a note (or nothing) is shown in its place.
+function hideCalendar() {
+  if (!app.calendar) return;
+  app.calendar.close();
+  app.calendar = null;
+  el("calendarPage").hidden = true;
+  el("viewTitle").hidden = true;
+  el("panes").hidden = false;
+  el("openCalendar").removeAttribute("aria-current");
 }
 
 function calendarApi(store) {
@@ -3683,7 +3903,14 @@ function calendarApi(store) {
   return {
     load: async () => {
       const { entries } = await backend.tree();
-      return store.loadEvents(backend, entries, app.offline.notHere);
+      const loaded = await store.loadEvents(backend, entries, app.offline.notHere);
+      return { ...loaded, calendars: await store.loadCalendars(backend, entries) };
+    },
+    saveCalendars: async (list) => {
+      const { entries } = await backend.tree();
+      const saved = await store.saveCalendars(backend, entries, list);
+      await refreshTree();
+      return saved;
     },
     pages: notePaths,
     folders: folderPaths,
@@ -3692,22 +3919,25 @@ function calendarApi(store) {
       const look = has(app.folderIcons.icons, path) ? app.folderIcons.icons[path] : null;
       return look && look.colour !== "none" ? look.colour : "";
     },
-    save: (event, title, fields) =>
+    save: (event, title, fields, only) =>
       change(async () => {
         const name = title || (event ? event.title : strings.calendar.untitled);
-        if (!event) return store.createEvent(backend, app.entries, name, fields);
-        if (!(await store.updateEvent(backend, event.path, fields))) throw new Error("cannot change");
-        if (name === event.title) return;
         // The title is the file name, so changing it is a rename, links and all.
-        await reloadOpenPage();
-        const plan = await planLinkUpdates(event.path);
-        const path = await backend.rename(event.path, name);
-        remapPaths(event.path, path);
-        if (app.current) el("title").value = noteTitle(app.current.path);
-        await refreshTree();
-        await applyLinkUpdates(plan, event.path, path);
+        const rename = async (from, to) => {
+          await reloadOpenPage();
+          const plan = await planLinkUpdates(from);
+          const path = await backend.rename(from, to);
+          remapPaths(from, path);
+          if (app.current) el("title").value = noteTitle(app.current.path);
+          await refreshTree();
+          await applyLinkUpdates(plan, from, path);
+        };
+        const { entries } = await backend.tree();
+        if (!(await store.saveEvent(backend, entries, event, name, fields, only, rename))) throw new Error("cannot change");
       }),
-    remove: (event) => trashEntry({ path: event.path, name: `${event.title}.md` }),
+    // Deleting one day of a repeating event leaves that day out; otherwise the file goes to the trash.
+    remove: (event, only) =>
+      only ? change(() => store.skipDay(backend, event)) : trashEntry({ path: event.path, name: `${event.title}.md` }),
     openPage: (path) => (app.offline.notHere.includes(path) ? openMissing(path) : openNote(path)),
     openFolder: (path) => {
       for (let dir = path; dir; dir = parentOf(dir)) app.expanded.add(dir);
@@ -3729,7 +3959,7 @@ async function carryEventFolders(oldPath, newPath) {
   if (!app.settings.calendar || /\.md$/i.test(oldPath)) return;
   try {
     const store = await import("./calendarstore.js");
-    await store.carryFolder(backend, app.entries, oldPath, newPath);
+    await store.carryFolder(backend, app.allEntries, oldPath, newPath);
   } catch (error) {
     logProblem("updating event folders failed", error);
   }
@@ -3810,7 +4040,7 @@ function fillStaticText() {
         updates: updateSettingsRows(),
         sync: syncSettingsRows(),
         privacy: privacySettingsRows(),
-        files: [...offlineSettingsRows(), ...captureSettingsRows(), ...historySettingsRows(), ...obsidianRows(), ...backupRows()],
+        files: [...offlineSettingsRows(), ...captureSettingsRows(), ...keepRow(), ...historySettingsRows(), ...obsidianRows(), ...backupRows()],
         storage: storageRows({
           backend,
           logProblem,
@@ -3826,6 +4056,7 @@ function fillStaticText() {
     );
   });
   el("empty").textContent = strings.editor.noNoteOpen;
+  el("viewTitle").textContent = strings.calendar.button;
   el("title").setAttribute("aria-label", strings.editor.titleLabel);
   el("toggle").replaceChildren(icon("menu"));
   for (const [id, name, text] of [["navBack", "arrowLeft", strings.navigation.back], ["navForward", "arrowRight", strings.navigation.forward], ["findButton", "search", strings.navigation.find]]) {
@@ -3924,8 +4155,8 @@ function wireEvents() {
   el("navForward").addEventListener("click", () => whenSettled(() => app.nav.canForward() && history.forward()));
   el("findButton").addEventListener("click", () => app.find && app.find.open(""));
   window.addEventListener("popstate", goThroughHistory);
-  el("historyButton").addEventListener("click", openHistoryDialog);
-  el("inkButton").addEventListener("click", () => (app.ink && app.ink.active ? stopInk() : startInk()));
+  el("historyButton").addEventListener("click", () => openHistoryDialog());
+  el("inkButton").addEventListener("click", pressInk);
   document.addEventListener("keydown", searchShortcut, true);
   document.addEventListener("keydown", folderShortcut, true);
   document.addEventListener("keydown", zoomShortcut, true);
@@ -3938,12 +4169,23 @@ function wireEvents() {
   el("newFolder").addEventListener("click", createFolder);
   el("openDaily").addEventListener("click", () => openDailyNote());
   el("openTemplates").addEventListener("click", openTemplatesDialog);
-  el("openCalendar").addEventListener("click", showCalendar);
+  el("openCalendar").addEventListener("click", (event) => ((event.ctrlKey || event.metaKey) && roomForTabs() ? openInNewTab(CALENDAR_TAB) : showCalendar()));
+  el("openCalendar").addEventListener("mousedown", (event) => {
+    if (event.button === 1) event.preventDefault();
+  });
+  el("openCalendar").addEventListener("auxclick", (event) => {
+    if (event.button === 1 && roomForTabs()) openInNewTab(CALENDAR_TAB);
+  });
+  el("openCalendar").addEventListener("contextmenu", (event) => {
+    if (!roomForTabs()) return;
+    event.preventDefault();
+    openContextMenu(event.clientX, event.clientY, [{ label: strings.contextMenu.newTab, run: () => openInNewTab(CALENDAR_TAB) }], { returnFocus: el("openCalendar") });
+  });
   el("vaultButton").addEventListener("click", showFolderMenu);
   // Settings and What's new can be closed by clicking outside the box (or Escape, or Close).
   // The first-run screens cannot: they need an answer.
   // The phone's back gesture closes these the way Escape does. The first-run screens are left out.
-  for (const id of ["settings", "whatsnew", "trash", "tags", "historyBox", "palette", "pdfBox", "templateBox", "calendarBox", "eventBox"]) closeOnBack(el(id));
+  for (const id of ["settings", "whatsnew", "trash", "tags", "historyBox", "palette", "pdfBox", "templateBox", "eventBox"]) closeOnBack(el(id));
   for (const id of ["settings", "whatsnew", "trash", "tags", "palette", "templateBox"]) {
     const dialog = el(id);
     dialog.addEventListener("click", (event) => {
@@ -3956,7 +4198,7 @@ function wireEvents() {
     });
   }
   el("toggle").addEventListener("click", toggleSidebar);
-  el("sourceToggle").addEventListener("click", toggleSource);
+  el("sourceToggle").addEventListener("click", pressMarkdown);
   el("viewButton").addEventListener("click", openViewMenu);
   el("source").addEventListener("input", () => app.autosave.touch());
   el("scrim").addEventListener("click", toggleSidebar);
@@ -4066,6 +4308,7 @@ async function start() {
   // With the app lock on, nothing of the pages is opened before it is unlocked (Rust refuses it).
   await unlockAtStart();
   const freshInstall = !app.settings.disclosureAccepted;
+  scheduleCleanUp();
   if (freshInstall) {
     await showDisclosure();
     app.settings.disclosureAccepted = true;

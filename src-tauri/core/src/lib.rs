@@ -8,6 +8,7 @@
 pub mod atomic;
 pub mod attachments;
 pub mod canvas;
+pub mod cleanup;
 pub mod foldericons;
 pub mod applock;
 pub mod backup;
@@ -32,6 +33,7 @@ pub mod vault;
 pub use links::Backlink;
 pub use search::SearchHit;
 pub use history::HistoryEntry;
+pub use cleanup::CleanReport;
 pub use tags::{PageIndex, PageInfo};
 pub use trash::TrashItem;
 pub use vault::{Entry, EntryKind, NoteContent, NoteVersion, Tree, Vault, VaultError};

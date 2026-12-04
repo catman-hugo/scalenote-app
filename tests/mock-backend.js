@@ -12,6 +12,13 @@
   const folderIcons = { text: window.__seedFolderIcons || null };
   const canvases = new Map(); // path of the page -> text of its drawing
   const history = new Map(); // path -> [{ id, time (seconds), text }]
+  const drawingHistory = new Map(); // the same for drawings, oldest first
+  const cleanUps = []; // what clean_up was asked
+  const keepDrawing = (path) => {
+    const list = drawingHistory.get(path) || [];
+    list.push({ id: String(Date.now() * 100 + list.length), time: Math.floor(Date.now() / 1000), text: canvases.get(path) });
+    drawingHistory.set(path, list);
+  };
   let trashSeq = 0;
   const syncDevice = { name: "this-device", enabled: true };
   // Stand-in for the pairing service. The real rules (codes, attempts, keys) are tested in Rust
@@ -138,6 +145,7 @@
       if (!files.has(path)) fail("not_found");
       if (canvases.has(path)) { if (expected !== hash(canvases.get(path))) fail("conflict"); }
       else if (expected) fail("conflict");
+      if (canvases.has(path)) keepDrawing(path);
       canvases.set(path, text); return hash(text);
     },
     // The folder icon file (.scalenote/folder-icons.json in the real vault).
@@ -163,7 +171,16 @@
       list.push({ id: String(Date.now() + list.length), time: Math.floor(Date.now() / 1000), text: files.get(path) });
       history.set(path, list);
     },
-    history_clear: () => { history.clear(); },
+    history_clear: () => { history.clear(); drawingHistory.clear(); },
+    // Every replaced drawing is kept here; the real five-minute rule is tested in Rust.
+    drawing_history_list: ({ path }) => [...(drawingHistory.get(path) || [])].reverse().map(({ id, time, text }) => ({ id, time, size: text.length })),
+    drawing_history_read: ({ path, id }) => {
+      const copy = (drawingHistory.get(path) || []).find((c) => c.id === id);
+      if (!copy) fail("not_found");
+      return copy.text;
+    },
+    drawing_history_keep_now: ({ path }) => { if (canvases.has(path)) keepDrawing(path); },
+    clean_up: ({ keepDays, since }) => { cleanUps.push({ keepDays, since }); },
     // A stand-in for the Rust picture commands: same limits and the same error codes.
     save_attachment: ({ name, data }) => {
       if (data.length > 90000000) fail("too_large");
@@ -659,6 +676,7 @@
     },
   };
   window.__mock = {
+    drawingHistory, cleanUps,
     offline,
     incoming,
     share: (item) => pushIncoming(item),

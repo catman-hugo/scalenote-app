@@ -2,7 +2,7 @@
 
 Status key: not started, in progress, built (tried only where the builder can run it), tested (tried by the owner on a real device), reviewed (a human has read the code).
 
-Last updated: 2026-12-04; 0.8.4 (a remade calendar, daily notes and templates opt-in) built, not tried on a real device; 0.8.3 (daily notes, templates, an optional calendar, the 3DS connection fix) built, not tried on a real device; 0.8.2 (tabs, smart typing, hidden addresses and code-only pairing, Linux pen pressure and pinch, two small 3DS changes) built, not tried on a real device; 0.8.1 (the 3DS app updates itself) built, not tried on a 3DS, its Linux eraser and rear button tried by the owner and working on the canvas; 0.8.0 (sync with the 3DS: pairing by QR code, chosen pages, read-only) built, not tried on a 3DS; 0.7.11 (3DS crash on a zoomed drawing fixed, faster opening, a text/drawing button, smoother drawings, a finer line width) built; 0.7.10 (the 3DS shows the notes folder again) tried by the owner on a 3DS; 0.7.9 (copy and paste with the loop, eraser size, releases with their notes) built; 0.7.8 (the 3DS app reads the notes folder itself, the licence, round colour dots) built, the 3DS part not tried on a 3DS; before that 0.7.2, 0.7.3, 0.7.4, 0.7.5, 0.7.6, 0.7.7 (one version per feature: 0.7.2 the Fedora check and math (`$x^2$` and `$$` blocks), 0.7.3 code blocks with a language, colours and folding, 0.7.4 footnotes, 0.7.5 headings that fold, 0.7.6 tables with moving, sorting, alignment and formulas, 0.7.7 the first 3DS app, reading pages copied to its SD card) built, not tried on a real device; 0.7.1 (fixes after trying 0.7.0) built, not tried on a real device (smooth drawing with animations, the line in the text while drawing, Markdown view, double-tap dots, grip cursor, no step count in a video, fast conflict copies on a phone; the Android app as a release build instead of a debug build); 0.7.0 released, not tried on a real device (animations in pages); 0.6.9 merged (fixes after testing 0.6.8: the sync list on both devices, Find in page, ink on slides, the page place, the page list and Settings; not tried on real devices yet); 0.6.8 released (the last hardening version of the 0.6 line: Sync now waits, pen keys, readable dark pen colours, "Keep on this device", security check of the line; not tried on real devices yet); 0.6.7 released (folders sync, ink over the text shows after a sync; tried by the owner on a computer, a tablet and a phone); 0.6.6 released (sharing into ScaleNote and quick capture; not tried on real devices yet); 0.6.5 built (storage and search); 0.6.4 released (sharing with other people); 0.6.3 released (fixes and requests after testing 0.6.1); 0.6.1 released (sync over a hotspot or cable); 0.6.0 built (partial sync in the core, no new screens); 0.6 plan written (`docs/v0.6-plan.md`); 0.5.9 built (canvas edges setting, for a tester); 0.5.8 released (Settings cleanup, per-page options, Tailscale sync, faster phone PDF import, canvas region grip); 0.5.7 released.
+Last updated: 2026-12-04; 0.8.4 redone after the owner tried it (calendar as a page, repeats, own calendars, live preview), to be released again, the new parts not tried on a real device; 0.8.3 (daily notes, templates, an optional calendar, the 3DS connection fix) built, not tried on a real device; 0.8.2 (tabs, smart typing, hidden addresses and code-only pairing, Linux pen pressure and pinch, two small 3DS changes) built, not tried on a real device; 0.8.1 (the 3DS app updates itself) built, not tried on a 3DS, its Linux eraser and rear button tried by the owner and working on the canvas; 0.8.0 (sync with the 3DS: pairing by QR code, chosen pages, read-only) built, not tried on a 3DS; 0.7.11 (3DS crash on a zoomed drawing fixed, faster opening, a text/drawing button, smoother drawings, a finer line width) built; 0.7.10 (the 3DS shows the notes folder again) tried by the owner on a 3DS; 0.7.9 (copy and paste with the loop, eraser size, releases with their notes) built; 0.7.8 (the 3DS app reads the notes folder itself, the licence, round colour dots) built, the 3DS part not tried on a 3DS; before that 0.7.2, 0.7.3, 0.7.4, 0.7.5, 0.7.6, 0.7.7 (one version per feature: 0.7.2 the Fedora check and math (`$x^2$` and `$$` blocks), 0.7.3 code blocks with a language, colours and folding, 0.7.4 footnotes, 0.7.5 headings that fold, 0.7.6 tables with moving, sorting, alignment and formulas, 0.7.7 the first 3DS app, reading pages copied to its SD card) built, not tried on a real device; 0.7.1 (fixes after trying 0.7.0) built, not tried on a real device (smooth drawing with animations, the line in the text while drawing, Markdown view, double-tap dots, grip cursor, no step count in a video, fast conflict copies on a phone; the Android app as a release build instead of a debug build); 0.7.0 released, not tried on a real device (animations in pages); 0.6.9 merged (fixes after testing 0.6.8: the sync list on both devices, Find in page, ink on slides, the page place, the page list and Settings; not tried on real devices yet); 0.6.8 released (the last hardening version of the 0.6 line: Sync now waits, pen keys, readable dark pen colours, "Keep on this device", security check of the line; not tried on real devices yet); 0.6.7 released (folders sync, ink over the text shows after a sync; tried by the owner on a computer, a tablet and a phone); 0.6.6 released (sharing into ScaleNote and quick capture; not tried on real devices yet); 0.6.5 built (storage and search); 0.6.4 released (sharing with other people); 0.6.3 released (fixes and requests after testing 0.6.1); 0.6.1 released (sync over a hotspot or cable); 0.6.0 built (partial sync in the core, no new screens); 0.6 plan written (`docs/v0.6-plan.md`); 0.5.9 built (canvas edges setting, for a tester); 0.5.8 released (Settings cleanup, per-page options, Tailscale sync, faster phone PDF import, canvas region grip); 0.5.7 released.
 
 ## For 0.8.5: easier installs and updates (built, not released, not tried on a real device)
 
@@ -16,17 +16,41 @@ Owner, 2026-12-04. Branch `feature/easier-installs`. The version number is not r
 - **Not tried:** the real packaged AppImage menu entry, installing the real `.deb` with the source, the system's update program, the release workflow steps, the publisher name on Windows (also whether an installed copy updates cleanly over it).
 - **To check before 0.8.5:** the security checklist for the app menu commands and the update source.
 
-## 0.8.4: built, not tried on a real device
+## 0.8.4: redone, to be released again
 
-Owner, 2026-12-03, after seeing the released 0.8.3: "remake v0.8.3". Branch `feature/v0.8.3-calendar-remake`. The owner chose on 2026-12-04 to release it as 0.8.4; what was planned for 0.8.4 to 0.8.7 moves to 0.8.5 to 0.8.8. Release notes `docs/release-notes/0.8.4.md`, security checklist `docs/security-checklist-0.8.4.md`. No 3DS change.
+Owner, 2026-12-03, after seeing the released 0.8.3: "remake v0.8.3". The owner chose on 2026-12-04 to release it as 0.8.4; what was planned for 0.8.4 to 0.8.7 moves to 0.8.5 to 0.8.8. He then tried that release on Linux, asked for more, and wants it all in 0.8.4 (nobody else had it). Release notes `docs/release-notes/0.8.4.md`, security checklist `docs/security-checklist-0.8.4.md`. No 3DS change.
+
+Asked later on 2026-12-04, also in 0.8.4: page colours like OneNote's, a pixel box for line thickness, history for drawings, a "keep old things for" setting (30 days), and removing pictures nothing uses.
+
+**Before merging:** delete the v0.8.4 release and the v0.8.4 tag on GitHub, or nothing is published. A device already on the first 0.8.4 is not offered the update: install it by hand.
 
 - Daily notes and templates are now off until switched on, like the calendar, and their buttons are at the bottom of the sidebar.
-- Week view with hours in wide windows (`web/calendarview.js`): drag to make an event; a finger scrolls, and a tap makes one hour. Narrow windows keep the list of days.
-- New event box (`web/eventbox.js`) with its own date, time, link and colour controls instead of the system's.
-- Event colour: from the linked folder, else the first linked page with a colour; stored as `color:` only when chosen by hand.
-- **Not in it:** repeating events (all of the owner's examples have them), reminders, dragging an existing event to move or resize it.
+- Week view with hours in a wide page: drag to make an event; a finger scrolls, and a tap makes one hour. A narrow page keeps the list of days.
+- New event box (`web/eventbox.js`) with its own date, time, link and colour controls.
+- Event colour: chosen by hand, else the linked folder, else the linked page, else the event's calendar.
+
+Asked on 2026-12-04 after trying it:
+
+- Changes to an event show on the calendar before saving.
+- No Calendar folder in the sidebar; an event has a location and a description instead of being a page to write in.
+- Repeating events, changed or deleted for one day or every time.
+- Own calendars (the "Event" menu at the top of the box).
+- Links in the event box open the page or folder.
+- The calendar is a page beside the sidebar, with a tab and Back and Forward.
+- Split view keeps the Find, pen and Markdown buttons (a tablet has no Ctrl+F). The pen and Markdown take the whole width and bring the split view back when closed.
+
+- Light themes use OneNote's page colours (measured from the owner's screenshots), lines on whole screen pixels. Dark colours unchanged.
+- Width menu: pixel box, any size from 0.5 to 100.
+- Drawing history (`history.rs`, `.drawing` copies); History has a "Page text / Drawing" switch.
+- `cleanup.rs`: 30 seconds after start and daily, removes versions and trash older than the setting and moves unused attachments to the Trash.
+
+**Not done:** attachments in a folder per page (asked 2026-12-04). It changes where files are, so every device needs the new version and existing links must be rewritten; waiting for the owner's answer.
+
+**Known limits:** the `Calendar` folder is still on disk (a file manager or Obsidian shows it); a device with the calendar switched off lists it as pages, and so does the 3DS app. No reminders, and an existing event cannot be dragged to move or resize it.
+
 - **Tested here:** unit and browser tests, screenshots in light and dark, wide and narrow.
-- **Not tried:** any of it in the packaged apps or on a real device; dragging with a mouse on Linux and a tap on Android in particular.
+- **Tried by the owner on Linux:** the first 0.8.4 build, which led to the list above.
+- **Not tried:** the new parts in the packaged apps or on a real device; a mouse drag on Linux, a tap and the back gesture on Android in particular.
 
 ## 0.8.3: released, not tried on a real device
 

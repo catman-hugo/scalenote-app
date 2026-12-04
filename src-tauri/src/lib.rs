@@ -220,7 +220,13 @@ fn write_canvas(
         Some(text) => Some(version_from_text(&text)?),
         None => None,
     };
-    with_vault(&state, "save canvas", |vault| vault.write_canvas(&path, &text, expected).map(version_to_text))
+    with_vault(&state, "save canvas", |vault| {
+        let version = vault.write_canvas(&path, &text, expected).map(version_to_text);
+        if let Some(problem) = vault.take_history_problem() {
+            state.logger.log(Level::Warn, &format!("could not keep an older drawing: {problem}"));
+        }
+        version
+    })
 }
 
 /// The folder icon file (see `scalenote_core::foldericons`), or nothing when none has been chosen.
@@ -674,6 +680,37 @@ fn history_read(path: String, id: String, state: State<AppState>) -> Result<Stri
 #[tauri::command]
 fn history_keep_now(path: String, state: State<AppState>) -> Result<(), String> {
     with_vault(&state, "history keep", |vault| vault.history_keep_now(&path))
+}
+
+#[tauri::command]
+fn drawing_history_list(path: String, state: State<AppState>) -> Result<Vec<HistoryReply>, String> {
+    with_vault(&state, "drawing history list", |vault| {
+        Ok(vault.drawing_history_list(&path)?.into_iter().map(|e| HistoryReply { id: e.id, time: e.time, size: e.size }).collect())
+    })
+}
+
+#[tauri::command]
+fn drawing_history_read(path: String, id: String, state: State<AppState>) -> Result<String, String> {
+    with_vault(&state, "drawing history read", |vault| vault.drawing_history_read(&path, &id))
+}
+
+#[tauri::command]
+fn drawing_history_keep_now(path: String, state: State<AppState>) -> Result<(), String> {
+    with_vault(&state, "drawing history keep", |vault| vault.drawing_history_keep_now(&path))
+}
+
+/// Removes what is older than the person keeps (see `scalenote_core::cleanup`). `async` so the
+/// window stays usable while the vault is read.
+#[tauri::command(async)]
+fn clean_up(keep_days: u32, since: u64, state: State<AppState>) -> Result<(), String> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    with_vault(&state, "clean up", |vault| {
+        let report = vault.clean_up(keep_days, since, now)?;
+        if report != Default::default() {
+            state.logger.log(Level::Info, &format!("cleaned up: {} old versions, {} from the trash, {} unused files moved to the trash", report.versions, report.deleted, report.unused));
+        }
+        Ok(())
+    })
 }
 
 /// Deletes the history of every page. Pages are not touched.
@@ -1725,6 +1762,10 @@ pub fn run() {
             history_list,
             history_read,
             history_keep_now,
+            drawing_history_list,
+            drawing_history_read,
+            drawing_history_keep_now,
+            clean_up,
             history_clear,
             log_line,
             log_tail,

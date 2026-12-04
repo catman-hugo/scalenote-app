@@ -15,7 +15,7 @@ import { nativePen, onPinch, penPressure, tipOnly } from "./penbridge.js";
 import { toggledTool } from "./penkeys.js";
 import { holdTouches } from "./touchhold.js";
 import {
-  DEFAULT_PEN_WIDTH, DrawingHistory, LIMITS, MARGIN_X, NOTE, PAGE_COLOURS, PAPERS, PEN_COLOURS, PEN_WIDTHS, SHAPES, nearestWidthStop, snapToGrid,
+  DEFAULT_PEN_WIDTH, DrawingHistory, HIGHLIGHT_FACTOR, parseWidth, widthText, LIMITS, MARGIN_X, NOTE, PAGE_COLOURS, PAPERS, PEN_COLOURS, PEN_WIDTHS, SHAPES, nearestWidthStop, snapToGrid,
   arrowHead, boundsOf, boxOf, canAddItem, canMove, drawnWidth, ellipseOutline, emptyCanvas, tidyStroke,
   itemsInLoop, itemsTouched, moveAnchor, moveItem, noteTextHeight, pageFill, paperInks, paperLayout, snappedShift, widthAt, wrapText,
   frameHit,
@@ -287,6 +287,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     const erasing = state.tool === "eraser";
     const mark = make("span", erasing ? "canvas-eraser-size" : "canvas-line");
     mark.dataset.size = String(erasing ? eraserStop() : nearestWidthStop(state.width));
+    if (!erasing) mark.style.height = `${Math.min(12, Math.max(1, state.width))}px`;
     return mark;
   });
   widthButton.addEventListener("click", () => toggleMenu("width"));
@@ -305,7 +306,33 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
       drawToolbar();
     } else setWidth(PEN_WIDTHS[Number(widthSlider.value)], true);
   });
-  makeMenu("width", t.width, widthButton, [widthPreview, widthSlider]);
+  // The width in pixels, under the slider: it says how wide each stop is, and any other width
+  // can be typed in. The line is as wide as that at 100% zoom.
+  const widthBox = make("input", "canvas-width-box");
+  widthBox.type = "text";
+  widthBox.inputMode = "decimal";
+  widthBox.autocomplete = "off";
+  widthBox.maxLength = 8;
+  widthBox.setAttribute("aria-label", t.widthPixels);
+  const widthRow = make("label", "canvas-width-row");
+  widthRow.append(widthBox, make("span", "canvas-width-unit", t.pixelUnit));
+  const widthFactor = () => (state.tool === "highlighter" ? HIGHLIGHT_FACTOR : 1);
+  // Taken while typing, so the line above shows it at once. Half-typed or empty text changes nothing.
+  widthBox.addEventListener("input", () => {
+    const width = parseWidth(widthBox.value, widthFactor());
+    if (width !== null) setWidth(width, true);
+  });
+  // Leaving the box (or Enter) shows the width that is really in use.
+  const showWidth = () => (widthBox.value = widthText(state.width, widthFactor()));
+  widthBox.addEventListener("change", showWidth);
+  widthBox.addEventListener("blur", showWidth);
+  widthBox.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    closeMenu();
+    widthButton.focus();
+  });
+  makeMenu("width", t.width, widthButton, [widthPreview, widthSlider, widthRow]);
   menus.width.panel.classList.add("canvas-menu-slider");
   toolbar.append(colourButton, widthButton, make("span", "canvas-gap"));
 
@@ -438,6 +465,10 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     widthButton.title = erasing ? t.eraserSize : t.width;
     widthPreview.className = erasing ? "canvas-eraser-size" : "canvas-line";
     widthPreview.dataset.size = String(stop);
+    widthPreview.style.height = erasing ? "" : `${Math.min(24, Math.max(1, state.width * widthFactor()))}px`;
+    widthRow.hidden = erasing;
+    // Not while it is being typed in: "3." must not turn back into "3" under the fingers.
+    if (document.activeElement !== widthBox) showWidth();
     shapeButton.setAttribute("aria-pressed", String(SHAPES.includes(state.tool)));
     for (const [name, button] of Object.entries(paperButtons)) button.setAttribute("aria-pressed", String(state.canvas.paper === name));
     for (const [name, button] of Object.entries(pageButtons)) button.setAttribute("aria-pressed", String(state.canvas.page === name));
@@ -447,6 +478,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     }
     refreshPageSwatches();
     widthSlider.disabled = state.readOnly;
+    widthBox.disabled = state.readOnly;
     for (const button of [...Object.values(paperButtons), ...Object.values(pageButtons)]) button.disabled = state.readOnly;
     fingerButton.setAttribute("aria-pressed", String(state.fingerDraws));
     fingerButton.disabled = state.readOnly;

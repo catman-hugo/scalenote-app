@@ -58,6 +58,20 @@ export function nearestWidthStop(width) {
   });
   return best;
 }
+
+// A width typed into the box under the slider can be anything between the stops, and a bit past
+// both ends. `factor` is how much wider the tool in hand draws than the stored width (a
+// highlighter is wider), so the box always shows and takes what is really drawn.
+export const WIDTH_LIMITS = { min: 0.5, max: 100 };
+export function parseWidth(text, factor = 1) {
+  // A comma is taken as well as a point: that is how decimals are written in many countries.
+  const match = /^\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:px)?\s*$/i.exec(String(text));
+  if (!match) return null;
+  const width = Number(match[1].replace(",", ".")) / factor;
+  if (!(width > 0)) return null;
+  return Math.min(WIDTH_LIMITS.max, Math.max(WIDTH_LIMITS.min, Math.round(width * 100) / 100));
+}
+export const widthText = (width, factor = 1) => String(Math.round(width * factor * 100) / 100);
 export const SHAPES = ["line", "arrow", "rect", "ellipse"];
 // A highlighter line is this many times as wide as the pen line of the same width setting.
 export const HIGHLIGHT_FACTOR = 4;
@@ -90,9 +104,9 @@ export function paperLayout(paper) {
 
 // The 16 page colours, in the order of the picker (four rows of four, like OneNote's). A page
 // colour is stored by name and turned into a real colour here, for the theme that is showing:
-// on a light page background the tint is multiplied onto it (so a warm theme stays warm), on a
-// dark one it is mixed into it, so the same page looks right in every theme and on every
-// device. The tints were read from OneNote's light and dark page colours.
+// on a light theme it is exactly OneNote's colour (very pale, so the ruled lines stay easy to
+// see; tinting it with the theme made it darker and hid them), on a dark one a dark tint is
+// mixed into the theme's background. The light values were measured from OneNote.
 export const PAGE_COLOURS = [
   "none",
   "sky", "aqua", "mint", "rose",
@@ -101,10 +115,10 @@ export const PAGE_COLOURS = [
   "lilac", "orchid", "cream", "peach",
 ];
 const LIGHT_TINTS = [
-  "#e8eefa", "#e6f3ee", "#e8f4e8", "#fbe8e8",
-  "#e8eaf8", "#e6f4f6", "#eaf4e4", "#fceef0",
-  "#eceaf8", "#f3f4f6", "#eef3e0", "#f4eae4",
-  "#f4e8f4", "#f8e8f4", "#fbf6da", "#fbf0e2",
+  "#ecf3fa", "#eef8f6", "#f1f9f3", "#fceeee",
+  "#eef1f9", "#f0f8fa", "#f2f9ed", "#fdf5f5",
+  "#f2f1f9", "#f5f7f9", "#f5f9eb", "#f6ede6",
+  "#f9f1f8", "#fdeff7", "#fef8e6", "#fcf3ea",
 ];
 // How much of the dark tint replaces the theme's own dark background.
 const DARK_MIX = 0.75;
@@ -166,10 +180,7 @@ export function pageFill(name, background) {
   const at = PAGE_COLOURS.indexOf(name);
   const base = toRgb(background);
   if (at < 1 || !base) return background;
-  if (isLightColour(base)) {
-    const tint = toRgb(LIGHT_TINTS[at - 1]);
-    return toHex(base.map((v, i) => (v * tint[i]) / 255));
-  }
+  if (isLightColour(base)) return LIGHT_TINTS[at - 1];
   // Mixed in rather than screened: screening a dark tint onto a dark grey page made the colours
   // too bright and muddy (peach turned brown), where OneNote's dark pages stay nearly black.
   const tint = toRgb(DARK_TINTS[at - 1]);
@@ -178,7 +189,7 @@ export function pageFill(name, background) {
 
 /** The colours of the paper lines and the margin line on a page of this colour. */
 export function paperInks(fill) {
-  return isLightBackground(fill) ? { line: "#c9e0f0", margin: "#e0605a" } : { line: "#1f4a75", margin: "#8a2a2a" };
+  return isLightBackground(fill) ? { line: "#caebfd", margin: "#ff5050" } : { line: "#1f4a75", margin: "#8a2a2a" };
 }
 
 export const emptyCanvas = () => ({ items: [], paper: "none", page: "none", ink: [], frames: [], animations: [] });
