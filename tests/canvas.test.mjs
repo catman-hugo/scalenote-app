@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DrawingHistory, LIMITS, NOTE, arrowHead, boundsOf, canAddItem, canMove, emptyCanvas, itemTouched, itemsInLoop, itemsTouched,
-  MARGIN_X, PAGE_COLOURS, PAPERS, isLightBackground, moveAnchor, moveItem, noteTextHeight, pageFill, paperInks, paperLayout, parseCanvas, pointInLoop, serializeCanvas, snappedShift, strokeTouched, widthAt, wrapText, SHAPE_GRID, snapToGrid, figureOf, tidyStroke, strokeRuns, PEN_WIDTHS, DEFAULT_PEN_WIDTH, nearestWidthStop, HIGHLIGHT_SLACK, makeFrameId, nextFrameRect, frameHit, draggedFrame, FRAME_LIMITS } from "../web/canvasrules.js";
+  MARGIN_X, PAGE_COLOURS, PAPERS, isLightBackground, moveAnchor, moveItem, noteTextHeight, pageFill, paperInks, paperLayout, parseCanvas, pointInLoop, serializeCanvas, snappedShift, strokeTouched, widthAt, wrapText, SHAPE_GRID, snapToGrid, figureOf, tidyStroke, strokeRuns, PEN_WIDTHS, DEFAULT_PEN_WIDTH, nearestWidthStop, HIGHLIGHT_SLACK, makeFrameId, parseWidth, widthText, nextFrameRect, frameHit, draggedFrame, FRAME_LIMITS } from "../web/canvasrules.js";
 
 const stroke = (points, color = "ink", width = 4, tool = "pen") => ({ tool, color, width, points });
 const shape = (kind, a, b, color = "ink", width = 4) => ({ tool: "shape", kind, color, width, a, b });
@@ -325,18 +325,17 @@ test("papers have four spacings that are multiples of the shape grid, and the ma
   assert.equal(paperLayout("grid-3").kind, "grid");
 });
 
-test("page colours are tinted by the theme: multiplied on a light background, mixed into a dark one", () => {
+test("page colours: OneNote's own on a light theme, mixed into the background on a dark one", () => {
   assert.equal(PAGE_COLOURS.length, 17, "none and the sixteen colours");
   assert.equal(pageFill("none", "#f9f7f4"), "#f9f7f4");
   assert.equal(pageFill("not-a-colour", "#f9f7f4"), "#f9f7f4");
   assert.equal(pageFill("sky", "not a colour"), "not a colour", "a background that cannot be read is left alone");
   const light = pageFill("sky", "#ffffff");
-  assert.equal(light, "#e8eefa", "on white the light tint is the colour itself");
+  assert.equal(light, "#ecf3fa", "OneNote's blue");
   assert.equal(pageFill("sky", "#000000"), "#081424", "on black it is three quarters of the dark tint");
   assert.equal(pageFill("sky", "#181818"), "#0e1a2a", "and the rest is the theme's own dark");
-  const warm = pageFill("sky", "#f5f0e8");
-  assert.notEqual(warm, light, "a warm theme keeps some of its warmth");
-  assert.ok(parseInt(warm.slice(1, 3), 16) > parseInt(warm.slice(5, 7), 16) - 20, "still warm: " + warm);
+  assert.equal(pageFill("sky", "#f5f0e8"), light, "a warm light theme does not darken it");
+  assert.equal(pageFill("peach", "#f8faf7"), "#fcf3ea");
   for (const name of PAGE_COLOURS.slice(1)) {
     for (const background of ["#f9f7f4", "#181818", "#131c24", "#f8faf7"]) {
       assert.match(pageFill(name, background), /^#[0-9a-f]{6}$/, `${name} on ${background}`);
@@ -350,7 +349,7 @@ test("paper lines are pale on a light page and dark on a dark one, with a red ma
   const dark = paperInks("#181818");
   assert.notEqual(light.line, dark.line);
   assert.ok(isLightBackground(light.line) && !isLightBackground(dark.line));
-  assert.match(light.margin, /^#e/);
+  assert.deepEqual(light, { line: "#caebfd", margin: "#ff5050" });
   assert.match(dark.margin, /^#8/);
 });
 
@@ -650,4 +649,16 @@ test("six line widths, the thickest back in 0.8.2; the medium line is the defaul
   assert.equal(nearestWidthStop(12), 5, "the thickest stop");
   assert.equal(nearestWidthStop(100), 5, "anything wider shows as the thickest");
   assert.equal(nearestWidthStop(1), 0);
+});
+
+test("a typed line width: between the stops, a comma or px is fine, nonsense changes nothing", () => {
+  assert.equal(parseWidth("3"), 3);
+  assert.equal(parseWidth(" 3,5 px "), 3.5);
+  assert.equal(parseWidth("0"), null);
+  assert.equal(parseWidth("0.1"), 0.5, "no thinner than half a pixel");
+  assert.equal(parseWidth("999"), 100, "no wider than a drawing file allows");
+  for (const text of ["", "  ", "abc", "-4", "3.", "1e9", "4 4", "<b>"]) assert.equal(parseWidth(text), null, text);
+  assert.equal(parseWidth("10", 4), 2.5, "a highlighter box takes what is really drawn");
+  assert.equal(widthText(2.5, 4), "10");
+  assert.equal(widthText(4), "4");
 });

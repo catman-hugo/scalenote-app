@@ -5928,6 +5928,43 @@ await test("the paper menu has none, four rule lines and four grids; a choice is
   assert.equal((await savedDrawing(page)).format, 1, "and a drawing without lines is the old format again");
 }, ctxOpts);
 
+await test("line width box: shows each stop in pixels and takes a width typed in between", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await page.click('.canvas-toolbar [data-menu="width"]');
+  const box = page.locator(".canvas-width-box");
+  assert.equal(await box.inputValue(), "4", "the medium line a drawing starts with");
+  await chooseWidth(page, 3);
+  assert.equal(await box.inputValue(), "6");
+  await box.fill("");
+  await box.pressSequentially("3,5");
+  assert.equal(await box.inputValue(), "3,5", "not rewritten while typing");
+  await box.press("Enter");
+  assert.equal(await page.locator('.canvas-menu[data-menu="width"]').isVisible(), false);
+  const area = await sheetBox(page);
+  await page.mouse.move(area.x + 200, area.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(area.x + 320, area.y + 240, { steps: 5 });
+  await page.mouse.up();
+  await waitSaved(page);
+  const drawn = await savedDrawing(page);
+  assert.equal((drawn.strokes || drawn.items).at(-1).width, 3.5);
+  await page.click('.canvas-toolbar [data-menu="width"]');
+  assert.equal(await box.inputValue(), "3.5");
+  await box.fill("rubbish");
+  await box.blur();
+  assert.equal(await box.inputValue(), "3.5", "nonsense is put back");
+  await page.keyboard.press("Escape");
+  await page.click('.canvas-toolbar [data-tool="highlighter"]');
+  await page.click('.canvas-toolbar [data-menu="width"]');
+  assert.equal(await box.inputValue(), "14", "a highlighter shows what it really draws");
+  await page.keyboard.press("Escape");
+  await page.click('.canvas-toolbar [data-tool="eraser"]');
+  await page.click('.canvas-toolbar [data-menu="width"]');
+  assert.equal(await box.isVisible(), false, "the eraser has no pixel box");
+}, ctxOpts);
+
+
 await test("a page colour is tinted for the theme, saved with the drawing, shown on its button and undone; No colour goes back to the theme", async (page) => {
   await canvasVault(page, '{"format":2,"items":[{"tool":"pen","color":"red","width":4,"points":[[40,40,0.5],[80,60,0.5]]}]}');
   await openCanvas(page);

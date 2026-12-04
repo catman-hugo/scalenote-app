@@ -937,6 +937,9 @@ body.block-dragging .float-bar { visibility: hidden; }
 .canvas-menu-slider { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--space-2); width: 11rem; }
 .canvas-menu-slider .canvas-line { width: 100%; }
 .canvas-slider { width: 100%; margin: 0; accent-color: var(--accent); }
+.canvas-width-row { display: flex; align-items: center; justify-content: center; gap: var(--space-1); font-size: var(--text-s); }
+.canvas-width-row[hidden] { display: none; }
+.canvas-width-box { width: 4.5rem; min-height: 2rem; padding: var(--space-1) var(--space-2); font: inherit; text-align: right; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); }
 /* The paper menu: a picture of each paper in rows of five, with a heading above each kind. */
 .canvas-menu[data-menu="paper"]:not([hidden]) { display: grid; grid-template-columns: repeat(5, auto); justify-content: start; }
 .canvas-menu-heading { grid-column: 1 / -1; margin: var(--space-1) 0 0; font-size: var(--text-s); color: var(--text-soft); }

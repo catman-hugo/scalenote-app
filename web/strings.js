@@ -659,6 +659,8 @@ export const strings = {
       raspberry: "Raspberry", navy: "Dark blue", blue: "Blue", sky: "Light blue", green: "Green", lime: "Light green",
       ink: "Black or white (follows the theme)", charcoal: "Dark grey", grey: "Grey", silver: "Light grey",
     },
+    widthPixels: "Line thickness in pixels",
+    pixelUnit: "px",
     widths: ["Finest line", "Thin line", "Medium line", "Thick line", "Thicker line", "Thickest line"],
     paper: "Paper",
     pageColour: "Page colour",
