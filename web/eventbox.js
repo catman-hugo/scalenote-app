@@ -135,8 +135,10 @@ function place(dialog, anchor) {
  * Opens the box in `dialog`. `event` is null for a new one, which starts from `draft`
  * ({ date, start, end }). `anchor` is the rectangle it belongs to, or null.
  * `done(date)` redraws the calendar after saving or deleting. `leave()` closes the calendar.
+ * `preview(fields)` shows the event on the calendar as it is being changed and gives back where
+ * it is drawn (or null); `preview(null)` puts the calendar back when nothing was saved.
  */
-export function openEventBox(dialog, api, { event, draft, anchor, done, leave }) {
+export function openEventBox(dialog, api, { event, draft, anchor, done, leave, preview }) {
   const t = strings.calendar;
   const pages = api.pages();
   const folders = api.folders();
@@ -148,6 +150,9 @@ export function openEventBox(dialog, api, { event, draft, anchor, done, leave })
   let color = was.color;
   let busy = false;
   let dirty = false;
+  let saved = false;
+  // Replaced below, once every control the preview reads from exists.
+  let show = () => {};
 
   const title = make("input", "ev-title");
   title.id = "eventTitle";
@@ -186,6 +191,7 @@ export function openEventBox(dialog, api, { event, draft, anchor, done, leave })
     dateButton.setAttribute("aria-expanded", "false");
     showDate();
     dateButton.focus();
+    show();
   }
   dateButton.setAttribute("aria-expanded", "false");
   showDate();
@@ -208,11 +214,15 @@ export function openEventBox(dialog, api, { event, draft, anchor, done, leave })
     if (next && stop && lastStart && next !== lastStart) end.input.value = timeAt(minutesOf(next) + minutesOf(stop) - minutesOf(lastStart));
     if (next) lastStart = next;
     showLength();
+    show();
   });
   const end = timeField("eventEnd", t.end, was.end, () => {
     const begin = cleanTime(start.input.value);
     return quarters(begin ? minutesOf(begin) + SNAP : 0).map((time) => ({ time, note: begin ? lengthText(begin, time, t.length) : "" }));
-  }, () => showLength());
+  }, () => {
+    showLength();
+    show();
+  });
   const length = make("span", "ev-note");
   const showLength = () => {
     const a = cleanTime(start.input.value);
@@ -234,6 +244,7 @@ export function openEventBox(dialog, api, { event, draft, anchor, done, leave })
       showLength();
     }
     showTimes();
+    show();
   });
   showTimes();
   showLength();
@@ -283,6 +294,7 @@ export function openEventBox(dialog, api, { event, draft, anchor, done, leave })
     dirty = true;
     drawChips();
     drawColours();
+    show();
   }
 
   // Folders first, then pages, whose name or path holds what was typed.
@@ -356,6 +368,7 @@ export function openEventBox(dialog, api, { event, draft, anchor, done, leave })
           color = name;
           dirty = true;
           drawColours();
+          show();
           swatches.querySelector("[aria-checked='true']")?.focus();
         }, "ev-swatch");
         swatch.dataset.colour = name || "auto";
@@ -379,6 +392,7 @@ export function openEventBox(dialog, api, { event, draft, anchor, done, leave })
     busy = true;
     try {
       await work();
+      saved = true;
       dialog.close();
       await done(after);
     } catch (error) {
@@ -446,6 +460,41 @@ export function openEventBox(dialog, api, { event, draft, anchor, done, leave })
   // The box grows when the month or a list opens: move it so it stays inside the window.
   const grown = new ResizeObserver(() => place(dialog, anchor));
   grown.observe(form);
-  dialog.addEventListener("close", () => grown.disconnect(), { once: true });
-  if (!event) title.focus();
+  dialog.addEventListener(
+    "close",
+    () => {
+      grown.disconnect();
+      if (!saved) preview(null);
+    },
+    { once: true },
+  );
+
+  // ---- showing the changes on the calendar before they are saved ----
+  const shown = { start: was.start, end: was.end };
+  // A time half typed ("1" on the way to "14:00") must not move the event about.
+  const timeNow = (key, input) => {
+    const clean = cleanTime(input.value);
+    if (clean !== null && (document.activeElement !== input || /^\d{1,2}[:.]\d{2}$/.test(input.value.trim()))) shown[key] = clean;
+    return shown[key];
+  };
+  show = () => {
+    const begin = allDay.checked ? "" : timeNow("start", start.input);
+    const stop = begin ? timeNow("end", end.input) : "";
+    const at = preview({ title: title.value.trim() || t.newEvent, date, start: begin, end: stop, folder, color, links: [...links] });
+    if (!at || !dialog.classList.contains("is-floating")) return;
+    // If the box now lies over the event, it moves beside it.
+    const box = dialog.getBoundingClientRect();
+    if (at.left < box.right && at.right > box.left && at.top < box.bottom && at.bottom > box.top) {
+      anchor = at;
+      place(dialog, anchor);
+    }
+  };
+  title.addEventListener("input", show);
+  start.input.addEventListener("input", show);
+  end.input.addEventListener("input", show);
+  // A new event is on the calendar from the start.
+  if (!event) {
+    show();
+    title.focus();
+  }
 }

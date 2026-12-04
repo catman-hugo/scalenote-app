@@ -2,7 +2,7 @@
 // view with the hours of the day: drag over them to make an event of that length. In a narrow
 // window the week is a list of days instead.
 
-import { addDays, addMonths, DEFAULT_LENGTH, draggedTimes, eventColour, layoutDay, minutesOf, monthWeeks, SNAP, timeAt, weekOf } from "./calendarrules.js";
+import { addDays, addMonths, DEFAULT_LENGTH, draggedTimes, eventColour, layoutDay, minutesOf, monthWeeks, SNAP, sortEvents, timeAt, weekOf } from "./calendarrules.js";
 import { baseName, button, iconButton, make, resolveLink, say } from "./caldom.js";
 import { openEventBox } from "./eventbox.js";
 import { COLOUR_HEX } from "./foldericons.js";
@@ -38,6 +38,11 @@ export async function openCalendar(dialog, editor, api, state) {
   let events = [];
   let truncated = false;
   let problem = "";
+  // The event being changed in the box, shown as it would be saved: { of, now } or null.
+  let pending = null;
+
+  // The events to draw: what is saved, with the pending change in place of the old one.
+  const drawn = () => (pending ? sortEvents([...events.filter((event) => event !== pending.of), pending.now]) : events);
 
   async function reload() {
     try {
@@ -62,17 +67,44 @@ export async function openCalendar(dialog, editor, api, state) {
   };
 
   function edit(event, draft, anchor) {
+    const dayBefore = state.day;
+    const opener = dialog.contains(document.activeElement) ? labelOf(document.activeElement) : null;
     openEventBox(editor, api, {
       event,
       draft: draft || { date: state.day, start: "", end: "" },
       anchor,
       leave,
       done: async (date) => {
+        pending = null;
         if (date) state.day = date;
         await reload();
       },
+      preview: (fields) => {
+        if (!fields) {
+          if (!pending) return null;
+          pending = null;
+          state.day = dayBefore;
+          draw();
+          focusButton(opener);
+          return null;
+        }
+        pending = { of: event, now: { ...fields, path: event?.path || "" } };
+        // Another day chosen: the calendar goes there, so it can be seen.
+        state.day = fields.date;
+        draw();
+        return dialog.querySelector("[data-preview]")?.getBoundingClientRect() || null;
+      },
     });
   }
+
+  const labelOf = (node) => node.getAttribute("aria-label") || node.textContent;
+  const focusButton = (label) => {
+    if (label) [...dialog.querySelectorAll("button")].find((b) => labelOf(b) === label)?.focus();
+  };
+  const markPending = (node, event) => {
+    if (event === pending?.now) node.dataset.preview = "";
+    return node;
+  };
 
   function move(step) {
     state.day = state.view === "month" ? addMonths(state.day, step) : addDays(state.day, step * 7);
@@ -98,7 +130,9 @@ export async function openCalendar(dialog, editor, api, state) {
     const number = state.view === "month" ? String(Number(date.slice(8))) : say(date, { weekday: "short", day: "numeric" });
     cell.append(make("span", "cal-number", number));
     const shown = state.view === "month" ? onDay.slice(0, PER_DAY) : onDay;
-    for (const event of shown) cell.append(paint(make("span", "cal-chip", event.start ? `${event.start} ${event.title}` : event.title), event));
+    // The event being changed is never one of the hidden ones.
+    if (pending && onDay.includes(pending.now) && !shown.includes(pending.now)) shown[shown.length - 1] = pending.now;
+    for (const event of shown) cell.append(markPending(paint(make("span", "cal-chip", event.start ? `${event.start} ${event.title}` : event.title), event), event));
     if (onDay.length > shown.length) cell.append(make("span", "cal-more", `+${onDay.length - shown.length}`));
     return cell;
   }
@@ -112,7 +146,7 @@ export async function openCalendar(dialog, editor, api, state) {
   }
 
   function eventRow(event) {
-    const row = paint(make("li", "cal-event"), event);
+    const row = markPending(paint(make("li", "cal-event"), event), event);
     const main = button("", () => edit(event, null, row.getBoundingClientRect()), "cal-event-main");
     main.append(make("span", "cal-time", timeText(event)), make("span", "cal-title", event.title));
     row.append(main);
@@ -156,7 +190,7 @@ export async function openCalendar(dialog, editor, api, state) {
     // Pressing an event must not start a drag for a new one.
     node.addEventListener("pointerdown", (e) => e.stopPropagation());
     node.addEventListener("click", (e) => e.stopPropagation());
-    return node;
+    return markPending(node, event);
   }
 
   // Dragging down a day column marks a time; letting go opens the box for it. A finger scrolls
@@ -233,7 +267,7 @@ export async function openCalendar(dialog, editor, api, state) {
         if (e.target === cell) edit(null, { date, start: "", end: "" }, cell.getBoundingClientRect());
       });
       for (const event of (byDate.get(date) || []).filter((item) => !item.start)) {
-        cell.append(paint(button(event.title, (e) => edit(event, null, e.currentTarget.getBoundingClientRect()), "wk-chip"), event));
+        cell.append(markPending(paint(button(event.title, (e) => edit(event, null, e.currentTarget.getBoundingClientRect()), "wk-chip"), event), event));
       }
       whole.append(cell);
     }
@@ -266,7 +300,7 @@ export async function openCalendar(dialog, editor, api, state) {
 
   function draw() {
     const byDate = new Map();
-    for (const event of events) byDate.set(event.date, [...(byDate.get(event.date) || []), event]);
+    for (const event of drawn()) byDate.set(event.date, [...(byDate.get(event.date) || []), event]);
     const week = weekOf(state.day);
     const heading = state.view === "month" ? say(state.day, { month: "long", year: "numeric" }) : `${say(week[0], { day: "numeric", month: "short" })} – ${say(week[6], { day: "numeric", month: "short", year: "numeric" })}`;
     const hours = state.view === "week" && !narrow.matches;
@@ -311,12 +345,12 @@ export async function openCalendar(dialog, editor, api, state) {
       parts.push(body);
     }
     // Redrawing must not throw the keyboard back to the top of the page.
-    const focused = dialog.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") || document.activeElement.textContent : null;
+    const focused = dialog.contains(document.activeElement) ? labelOf(document.activeElement) : null;
     const scrolled = state.scroll ?? FIRST_SCROLL;
     dialog.replaceChildren(...parts);
     const scroll = dialog.querySelector(".wk-scroll");
     if (scroll) scroll.scrollTop = scrolled;
-    if (focused) [...dialog.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent) === focused)?.focus();
+    focusButton(focused);
   }
 
   const resized = () => draw();

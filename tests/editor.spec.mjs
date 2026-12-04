@@ -12001,7 +12001,8 @@ await test("calendar: add an event with a link that gives it its colour, overrid
   const green = await eventColour(page, "#eventBox [data-colour='auto']");
   assert.equal(green, await eventColour(page, "#eventBox [data-colour='green']"));
   await page.click("#eventBox >> text=Save");
-  await page.waitForSelector("#calendarBox .cal-event");
+  await page.waitForFunction(() => !document.getElementById("eventBox").open && window.__mock.files.has("Calendar/Exam.md"));
+  await page.waitForSelector("#calendarBox .cal-event:not([data-preview])");
   const today = await todayIso(page);
   // The automatic colour is not written into the file.
   assert.equal((await files(page))["Calendar/Exam.md"], `---\ndate: ${today}\nstart: "09:00"\nend: "10:30"\nfolder: "Biology"\n---\n\n- [[Biology/Cells]]\n`);
@@ -12071,7 +12072,7 @@ await test("calendar: drag over the hours of a week to make an event, and pick t
   await page.click(`#eventBox .ev-day[data-date='${today}']`);
   await page.fill("#eventTitle", "Practical");
   await page.press("#eventTitle", "Enter");
-  await page.waitForSelector("#calendarBox .wk-event");
+  await page.waitForSelector("#calendarBox .wk-event:not([data-preview])");
   assert.equal((await files(page))["Calendar/Practical.md"], `---\ndate: ${today}\nstart: "13:00"\nend: "14:30"\n---\n\n`);
   await page.waitForFunction(() => !document.querySelector("#calendarBox .wk-ghost"));
   // A click is one hour; Escape leaves nothing behind.
@@ -12082,6 +12083,55 @@ await test("calendar: drag over the hours of a week to make an event, and pick t
   await page.waitForFunction(() => !document.querySelector("#calendarBox .wk-ghost"));
   assert.equal(await page.isVisible("#calendarBox"), true);
 }, { settings: calendarUser() });
+
+await test("calendar: changes show on the calendar while the box is open, and closing takes them back", async (page) => {
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await page.click("#openCalendar");
+  await page.click("#calendarBox >> text=Week");
+  const today = await todayIso(page);
+  const column = await page.locator(`#calendarBox [data-column='${today}']`).boundingBox();
+  const preview = "#calendarBox [data-preview]";
+  // A new event is there as soon as its box is.
+  await page.mouse.click(column.x + column.width / 2, column.y + 9 * 48 + 2);
+  assert.match(await page.textContent(preview), /New event.*09:00–10:00/);
+  await page.fill("#eventTitle", "Practical");
+  assert.match(await page.textContent(preview), /Practical/);
+  await page.click("#eventBox [data-colour='red']");
+  const red = await eventColour(page, preview);
+  assert.ok(red);
+  // Half a typed time changes nothing; a whole one moves the event.
+  await page.fill("#eventStart", "1");
+  assert.match(await page.textContent(preview), /09:00–10:00/);
+  await page.fill("#eventStart", "11:00");
+  await page.click("#eventTitle");
+  assert.match(await page.textContent(preview), /11:00–12:00/);
+  assert.equal(await page.$eval(preview, (node) => node.style.top), `${11 * 48}px`);
+  assert.ok(!("Calendar/Practical.md" in (await files(page))));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector("#calendarBox [data-preview]"));
+  assert.equal(await page.locator("#calendarBox .wk-event").count(), 1);
+  // A saved event: the change shows, and closing the box puts it back.
+  const saved = "#calendarBox .wk-event >> text=Lecture";
+  await page.click(saved);
+  assert.equal(await page.locator(preview).count(), 0);
+  const before = await eventColour(page, "#calendarBox .wk-event");
+  await page.click("#eventBox [data-colour='red']");
+  await page.fill("#eventTitle", "Lecture moved");
+  assert.equal(await eventColour(page, preview), red);
+  assert.equal(await page.locator("#calendarBox .wk-event").count(), 1);
+  // A day in another week: the calendar goes along.
+  await page.click("#eventDate");
+  await page.click("#eventBox .ev-month [aria-label='Next month']");
+  await page.click("#eventBox .ev-day:not(.is-outside) >> nth=14");
+  assert.match(await page.textContent(preview), /Lecture moved/);
+  const box = await page.locator("#eventBox").boundingBox();
+  const shown = await page.locator(preview).boundingBox();
+  assert.ok(box.x >= shown.x + shown.width || box.x + box.width <= shown.x || box.y >= shown.y + shown.height || box.y + box.height <= shown.y, JSON.stringify({ box, shown }));
+  await page.click("#eventBox [aria-label='Cancel']");
+  await page.waitForFunction(() => !document.querySelector("#calendarBox [data-preview]"));
+  assert.equal(await eventColour(page, "#calendarBox .wk-event"), before);
+  assert.match(await page.textContent("#calendarBox .wk-event"), /Lecture08/);
+}, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${new Date().toLocaleDateString("sv-SE")}\nstart: "08:00"\n---\n` } });
 
 await test("calendar: month and week, moving around, and a day's daily note", async (page) => {
   await page.evaluate(() => { window.__mock.folders.add("Calendar"); for (const n of [1, 2, 3]) window.__mock.files.set(`Calendar/Talk ${n}.md`, "---\ndate: 2027-01-12\n---\n"); window.__mock.files.set("Calendar/Not an event.md", "words\n"); });
