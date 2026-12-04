@@ -96,6 +96,20 @@ jobs:
 
       - run: npm ci
 
+      # With the key of the update source (a repository secret, docs/linux-updates.md) the .deb
+      # also adds that source, so new versions show up in the system's own update program.
+      # This step takes only the public half; without the secret the .deb is built as before.
+      - name: Prepare the update source for the .deb
+        if: matrix.os == 'ubuntu-22.04'
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          if [ -n "$APT_SIGNING_KEY" ]; then
+            scripts/apt-public-key.sh src-tauri/linux/apt/scalenote.gpg
+          else
+            echo "::warning::APT_SIGNING_KEY is not set, so the .deb does not add the update source."
+          fi
+
       # With the signing key (a repository secret) every installer also gets a signature file,
       # which the app checks before it installs an update from inside the app. Without the key
       # the build still works; those versions can only be updated through the browser.
@@ -107,11 +121,13 @@ jobs:
         run: |
           # Both halves are needed: the private key to sign, the public key in tauri.conf.json to check.
           pubkey=$(node -p "require('./src-tauri/tauri.conf.json').plugins.updater.pubkey")
+          extra=()
+          if [ -f src-tauri/linux/apt/scalenote.gpg ]; then extra=(--config src-tauri/tauri.apt.conf.json); fi
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$pubkey" ]; then
-            npm run tauri build -- --config src-tauri/tauri.updates.conf.json
+            npm run tauri build -- --config src-tauri/tauri.updates.conf.json "${extra[@]}"
           else
             echo "::warning::The update signing key or the public key is not set up. The installers are not signed, so this version cannot be installed from inside the app."
-            npm run tauri build
+            npm run tauri build -- "${extra[@]}"
           fi
 
       # A portable Windows copy: just the program in a zip, no installer. It needs the
@@ -472,6 +488,13 @@ jobs:
             if [ "$TAG" = "v0.8.2" ]; then cp "$file.sig" "$file.minisig"; fi
           done
 
+      # Every release page ends with which file to download.
+      - name: Add the download guide to the notes
+        if: env.SKIP != '1'
+        run: |
+          cat "$NOTES" source/docs/downloads.md > "$RUNNER_TEMP/notes.md"
+          echo "NOTES=$RUNNER_TEMP/notes.md" >> "$GITHUB_ENV"
+
       - name: Create the release
         if: env.SKIP != '1'
         env:
@@ -513,3 +536,23 @@ jobs:
           node source/scripts/latest-json.mjs "$TAG" built assets.json > latest.json
           cat latest.json
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber latest.json
+
+      # The update source for the .deb: the package list, signed, with the newest .deb beside it,
+      # on a branch of its own that is replaced at every release (so old files do not pile up).
+      - name: Publish the update source for the .deb
+        if: env.SKIP != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "::warning::APT_SIGNING_KEY is not set, so the update source was not published."
+            exit 0
+          fi
+          source/scripts/apt-repo.sh built "$RUNNER_TEMP/apt"
+          cd "$RUNNER_TEMP/apt"
+          git init -q -b apt
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Update source for ${TAG}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" apt
