@@ -109,6 +109,9 @@ export const backend = {
   lockNow: () => call("lock_now"),
   lockSetBiometric: (on) => call("lock_set_biometric", { on }),
   lockBiometricUnlock: (title) => call("lock_biometric_unlock", { title }),
+  // The app menu entry of an AppImage (appmenu.rs): "none" (another kind of copy), "on" or "off".
+  appMenuStatus: () => call("appmenu_status"),
+  appMenuSet: (enabled) => call("appmenu_set", { enabled }),
   traySet: (enabled, showLabel, newLabel, quitLabel) => call("tray_set", { enabled, showLabel, newLabel, quitLabel }),
   hideWindow: () => call("hide_main_window"),
   autostartGet: () => call("autostart_get"),

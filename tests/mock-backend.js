@@ -290,6 +290,8 @@
       return null;
     },
     hide_main_window: () => { window.__hidden = (window.__hidden || 0) + 1; },
+    appmenu_status: () => window.__appMenu || "none",
+    appmenu_set: ({ enabled }) => (window.__appMenu = enabled ? "on" : "off"),
     autostart_get: () => {
       if (window.__failAutostart) fail(window.__failAutostart);
       return window.__autostart === true;

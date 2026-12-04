@@ -27,8 +27,12 @@ const indentOf = (line) => /^\s*/.exec(line)[0].replace(/\t/g, "  ").length;
 const IN_APP = /<!--\s*In the app[^\n]*\n([\s\S]*?)-->/i;
 
 /** The full notes (`kind` "full") or the short list ("short", the full notes when there is none). */
+// The release page ends with which file to download (docs/downloads.md, added by the release
+// workflow). Someone who has the app already does not need it, so it is cut off here.
+const DOWNLOADS = /<!--\s*Downloads\s*-->[\s\S]*$/i;
+
 export function appNotes(markdown, kind) {
-  const text = String(markdown || "");
+  const text = String(markdown || "").replace(DOWNLOADS, "");
   const short = IN_APP.exec(text);
   if (short && kind === "short") return short[1];
   return text.replace(/<!--[\s\S]*?-->/g, "");

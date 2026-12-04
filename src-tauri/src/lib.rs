@@ -5,6 +5,7 @@
 // interface turns the code into a sentence from the language file.
 
 #[cfg(target_os = "linux")]
+mod appmenu;
 mod penbridge;
 mod lock;
 mod secure;
@@ -1623,6 +1624,7 @@ pub fn run() {
                     eprintln!("could not watch for a pen: {error}");
                 }
             }
+            appmenu::refresh();
             start_auto_sync(app.handle().clone());
             start_share_sync(app.handle().clone());
             Ok(())
@@ -1680,6 +1682,8 @@ pub fn run() {
             tray::set_zoom,
             selfupdate::install_kind,
             selfupdate::install_update,
+            appmenu::appmenu_status,
+            appmenu::appmenu_set,
             tray::tray_set,
             tray::hide_main_window,
             tray::autostart_get,
