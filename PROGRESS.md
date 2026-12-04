@@ -11,7 +11,7 @@ Owner, 2026-12-04. Branch `feature/easier-installs`. The version number is not r
 - AppImage: asks once to add itself to the app menu; switch in Settings, This device (`src-tauri/src/appmenu.rs`).
 - `.deb`: adds an update source, published by the release workflow on the `apt` branch. Needs the secret `APT_SIGNING_KEY` (`docs/linux-updates.md`); without it nothing changes.
 - Publisher name ScaleNote. This does not code-sign anything.
-- README and each release page recommend `-setup.exe` and `.AppImage` and explain every file (`docs/downloads.md`).
+- README lists and explains every file, recommends `-setup.exe` and `.AppImage`, and gives two ways to install the `.deb` with updates (owner: in the README, not on each release page).
 - **Tested here:** unit and browser tests; the two app menu tests in Rust on their own; the two source scripts with a throwaway key, a stand-in package and `apt-get update` and download.
 - **Not tried:** the real packaged AppImage menu entry, installing the real `.deb` with the source, the system's update program, the release workflow steps, the publisher name on Windows (also whether an installed copy updates cleanly over it).
 - **To check before 0.8.5:** the security checklist for the app menu commands and the update source.

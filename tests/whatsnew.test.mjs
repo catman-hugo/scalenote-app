@@ -1,5 +1,4 @@
 // The release notes shown in the app keep only the lines for the system the app runs on.
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -68,12 +67,4 @@ test("the short list is the In the app part; the full notes are everything outsi
   assert.equal(appNotes(undefined, "short"), "");
   // A comment that is never closed does not hide or break anything.
   assert.equal(appNotes("- One.\n<!-- In the app\n- Two.", "short"), "- One.\n<!-- In the app\n- Two.");
-});
-
-test("the download guide of the release page is not shown in the app", () => {
-  const guide = readFileSync(new URL("../docs/downloads.md", import.meta.url), "utf8");
-  const page = "### New\n- A thing.\n\n<!-- In the app\n- Short.\n-->\n" + guide;
-  assert.doesNotMatch(appNotes(page, "full"), /Which file/);
-  assert.match(appNotes(page, "full"), /A thing/);
-  assert.equal(appNotes(page, "short").trim(), "- Short.");
 });

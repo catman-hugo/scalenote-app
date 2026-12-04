@@ -10,6 +10,8 @@ GNUPGHOME=$(mktemp -d)
 export GNUPGHOME
 trap 'rm -rf "$GNUPGHOME"' EXIT
 printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --quiet --import
+# The public key, for people who add the source by hand (README).
+gpg --batch --export > "$out/scalenote.gpg"
 cd "$out"
 ls ./*.deb >/dev/null
 apt-ftparchive packages . > Packages
