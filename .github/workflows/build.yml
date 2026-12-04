@@ -140,7 +140,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path src-tauri/target/release/bundle/portable | Out-Null
           Compress-Archive -Path src-tauri/target/release/scalenote.exe -DestinationPath "src-tauri/target/release/bundle/portable/ScaleNote_${version}_x64-portable.zip"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.files }}
@@ -172,7 +172,7 @@ jobs:
           for f in makerom-zip/*.zip; do unzip -q -o "$f" -d makerom; done
           find makerom -type f | head -n 10
           cp "$(find makerom -type f -name makerom | head -n 1)" ../tools/makerom
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: threeds-tools
           path: tools
@@ -206,7 +206,7 @@ jobs:
           make SCALENOTE_VERSION="$version"
           echo "$version" > /tmp/version
       # makerom comes from the job before this one (see threeds-tools).
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: threeds-tools
           path: /tmp/tools
@@ -228,7 +228,7 @@ jobs:
             -elf ScaleNote.elf -icon ScaleNote.smdh -exefslogo
           mv ScaleNote.3dsx "ScaleNote_${version}_3ds.3dsx"
           ls -l *.3dsx *.cia
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: scalenote-3ds
           path: |
@@ -246,7 +246,7 @@ jobs:
     runs-on: ubuntu-22.04
     container: fedora:latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: scalenote-linux
           path: built
@@ -306,7 +306,7 @@ jobs:
           mkdir -p /tmp/ci-vault
           printf 'data_dir = /tmp/ci-data\n[vault ci]\nfolder = /tmp/ci-vault\nport = 47999\n' > /tmp/ci.conf
           ./src-tauri/target/release/scalenote-server check --config /tmp/ci.conf
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: scalenote-server
           path: scalenote-server_*.tar.gz
@@ -402,7 +402,7 @@ jobs:
           mv "$apk" "$(dirname "$apk")/ScaleNote_${version}_arm64.apk"
           find src-tauri/gen/android/app/build/outputs/apk -name '*.apk'
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: scalenote-android
           path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
@@ -455,7 +455,7 @@ jobs:
 
       # Only the app's own files: the build tools (makerom, for the .cia) are an artifact too, and
       # without this pattern they ended up in the 0.7.7 release.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         if: env.SKIP != '1'
         with:
           path: built
