@@ -5928,6 +5928,52 @@ await test("the paper menu has none, four rule lines and four grids; a choice is
   assert.equal((await savedDrawing(page)).format, 1, "and a drawing without lines is the old format again");
 }, ctxOpts);
 
+await test("drawing history: a canvas page lists older drawings, shows one and puts it back", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await page.click("#historyButton");
+  await page.waitForSelector("#historyBox[open]");
+  assert.equal(await page.locator("#historyBox .history-kinds").count(), 0, "no drawing yet, so no switch");
+  await page.keyboard.press("Escape");
+  const area = await sheetBox(page);
+  const line = async (y) => {
+    await page.mouse.move(area.x + 100, area.y + y);
+    await page.mouse.down();
+    await page.mouse.move(area.x + 260, area.y + y + 20, { steps: 4 });
+    await page.mouse.up();
+    await waitSaved(page);
+  };
+  await line(100);
+  const first = await page.evaluate(() => window.__mock.canvases.get("Sketch.md"));
+  await line(200);
+  const second = await page.evaluate(() => window.__mock.canvases.get("Sketch.md"));
+  await page.click("#historyButton");
+  await page.waitForSelector("#historyBox .history-drawing canvas");
+  assert.equal(await page.locator("#historyBox .history-kinds [aria-pressed=true]").textContent(), "Drawing");
+  assert.equal(await page.locator("#historyBox .history-row").count(), 1);
+  await page.click('#historyBox button:has-text("Page text")');
+  await page.waitForSelector("#historyBox .history-empty");
+  await page.click('#historyBox button:has-text("Drawing")');
+  await page.waitForSelector("#historyBox .history-drawing canvas");
+  await page.click('#historyBox button:has-text("Put back this drawing")');
+  await page.waitForSelector("#historyBox", { state: "hidden" });
+  assert.equal(await page.evaluate(() => window.__mock.canvases.get("Sketch.md")), first);
+  assert.equal(await page.evaluate(() => window.__mock.drawingHistory.get("Sketch.md").at(-1).text), second, "what was there is kept");
+  await line(300);
+  const after = await savedDrawing(page);
+  assert.equal((after.strokes || after.items).length, 2, "drawing goes on from the version put back");
+}, ctxOpts);
+
+await test("keep old things: 30 days unless changed, and the choice is saved", async (page) => {
+  await page.waitForSelector("#newNote");
+  await openSettingsTab(page, "files");
+  assert.equal(await page.inputValue("#keepDays"), "30");
+  await page.selectOption("#keepDays", "90");
+  await page.keyboard.press("Escape");
+  await openSettingsTab(page, "files");
+  assert.equal(await page.inputValue("#keepDays"), "90");
+}, ctxOpts);
+
 await test("line width box: shows each stop in pixels and takes a width typed in between", async (page) => {
   await canvasVault(page);
   await openCanvas(page);

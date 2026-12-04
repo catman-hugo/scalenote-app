@@ -1,3 +1,4 @@
+import { cleanKeepDays, KEEP_CHOICES } from "../web/startrules.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cleanLastPage, resetSettings, RESETTABLE } from "../web/startrules.js";
@@ -19,4 +20,9 @@ test("Reset to defaults changes the look and page settings and nothing else", ()
   for (const key of ["vaultPath", "recentVaults", "disclosureAccepted", "wifiOnly", "lastSeenVersion", "lastUpdateCheck", "dismissedUpdate", "lastPage"]) assert.deepEqual(after[key], before[key], key);
   assert.equal(after.theme, "system");
   assert.notEqual(after, before);
+});
+
+test("keep old things: only the offered choices, 30 days otherwise", () => {
+  for (const days of KEEP_CHOICES) assert.equal(cleanKeepDays(days), days);
+  for (const bad of [undefined, null, "7", 1, -30, 31, NaN]) assert.equal(cleanKeepDays(bad), 30);
 });

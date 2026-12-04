@@ -605,8 +605,12 @@ export const strings = {
     snapShapesHint: "Corners of rectangles, ellipses, lines and arrows land on an invisible grid, so shapes drawn at different times line up exactly. Shapes already drawn are not moved.",
     pictureInk: "Writing on pictures keeps its light-page colours",
     pictureInkHint: "In a dark theme, writing on a picture, such as a page of a PDF, is shown in the colours it has on a light page, so black writing stays black on a white slide. Off: it is shown like writing on the page around it.",
+    keepHeading: "Old things",
+    keepLabel: "Keep old things for",
+    keepOptions: { 7: "7 days", 30: "30 days", 90: "90 days", 365: "1 year", 0: "For ever" },
+    keepHint: "Older versions of pages and drawings and things in the Trash are removed after this long. Pictures and PDFs that no page uses any more are moved to the Trash. This is for this device only.",
     historyHeading: "Page history",
-    historyHint: "Older versions of your pages are kept automatically in a hidden folder inside your notes folder. They also hold text you have since deleted. Deleting the history removes the older versions of every page; the pages themselves are not changed.",
+    historyHint: "Older versions of your pages and drawings are kept automatically in a hidden folder inside your notes folder. They also hold text you have since deleted. Deleting the history removes the older versions of every page and drawing; the pages themselves are not changed.",
     historyButton: "Delete all history",
     historyConfirm: "Click again to delete all history",
     historyDone: "The history is deleted.",
@@ -763,6 +767,14 @@ export const strings = {
     changed: "The page changed while the history was open. Open the history again.",
     restored: "Put back. The page as it was is kept in the history.",
     restoreFailed: "The page could not be changed.",
+    kindLabel: "What to look back at",
+    kindPage: "Page text",
+    kindDrawing: "Drawing",
+    drawingHint: "Older versions of this page's drawing are kept automatically. Pick one to look at it, and put it back if you want it.",
+    drawingEmpty: "This drawing has no older versions yet. They appear after you have drawn on it.",
+    restoreDrawing: "Put back this drawing",
+    drawingRestored: "Put back. The drawing as it was is kept in the history.",
+    drawingFailed: "The drawing history did not work.",
   },
 
   update: {
@@ -1257,7 +1269,7 @@ export const strings = {
 
   trash: {
     title: "Trash",
-    hint: "Deleted pages and folders wait here until you delete them forever. Search does not look in the trash.",
+    hint: "Deleted pages and folders wait here until you delete them forever or they are older than you keep old things (Settings). Search does not look in the trash.",
     empty: "The trash is empty.",
     restore: "Restore",
     deleteForever: "Delete forever",

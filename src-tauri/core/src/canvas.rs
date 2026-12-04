@@ -83,6 +83,12 @@ impl Vault {
             (Err(error), None) if error.kind() == io::ErrorKind::NotFound => {}
             (Err(error), _) => return Err(error.into()),
         }
+        // The drawing being replaced is kept in the history first. Best effort, like for pages.
+        if expected.is_some() {
+            if let Ok(old) = fs::read(&path) {
+                self.history_before_drawing(relative, &old, text);
+            }
+        }
         write_atomic(&path, text.as_bytes())?;
         Ok(NoteVersion::of(text.as_bytes()))
     }

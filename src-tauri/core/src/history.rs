@@ -7,7 +7,8 @@
 //! every five minutes of continuous work, which is "at sensible moments" without a timer.
 //!
 //! ```text
-//! .history/<key>/<milliseconds since 1970>.md     one older version, as plain text
+//! .history/<key>/<milliseconds since 1970>.md        one older version of the page text
+//! .history/<key>/<milliseconds since 1970>.drawing   one older version of its drawing
 //! ```
 //!
 //! `<key>` is the page's own `id:` property when it has one (the app writes one on the first
@@ -32,6 +33,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const HISTORY_DIR: &str = ".history";
+/// The two kinds of copy. Each is thinned and listed on its own.
+const PAGE: &str = "md";
+const DRAWING: &str = "drawing";
 
 const MINUTE: u64 = 60_000;
 const DAY: u64 = 24 * 60 * MINUTE;
@@ -124,17 +128,17 @@ fn copies_to_delete(copies: &[(u64, u64)], now: u64) -> Vec<u64> {
     newest_first.iter().map(|c| c.0).filter(|time| !survivors.contains(time)).collect()
 }
 
-fn copy_path(dir: &Path, ms: u64) -> PathBuf {
-    dir.join(format!("{ms}.md"))
+fn copy_path(dir: &Path, ms: u64, kind: &str) -> PathBuf {
+    dir.join(format!("{ms}.{kind}"))
 }
 
 /// The copies in one page's folder as `(time in ms, size)`, skipping anything that is not a copy.
-fn read_copies(dir: &Path) -> Vec<(u64, u64)> {
+fn read_copies(dir: &Path, kind: &str) -> Vec<(u64, u64)> {
     let Ok(read) = fs::read_dir(dir) else { return Vec::new() };
     let mut out = Vec::new();
     for entry in read.flatten().take(MAX_WALKED) {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let Some(id) = name.strip_suffix(".md") else { continue };
+        let Some(id) = name.strip_suffix(kind).and_then(|n| n.strip_suffix('.')) else { continue };
         if !valid_copy_id(id) {
             continue;
         }
@@ -159,10 +163,25 @@ impl Vault {
             return;
         }
         let key = page_key(relative, if front_id(new).is_some() { new } else { old_text });
-        if let Err(error) = self.history_copy(&key, old, now_ms(), false) {
-            if let Ok(mut slot) = self.history_problem.lock() {
-                *slot = Some(format!("{error:?}"));
-            }
+        if let Err(error) = self.history_copy(&key, old, now_ms(), false, PAGE) {
+            self.note_history_problem(&error);
+        }
+    }
+
+    /// The same for the drawing of a page, called by `write_canvas`.
+    pub(crate) fn history_before_drawing(&self, relative: &str, old: &[u8], new: &str) {
+        if old == new.as_bytes() {
+            return;
+        }
+        let kept = self.read_note(relative).and_then(|page| self.history_copy(&page_key(relative, &page.text), old, now_ms(), false, DRAWING));
+        if let Err(error) = kept {
+            self.note_history_problem(&error);
+        }
+    }
+
+    fn note_history_problem(&self, error: &VaultError) {
+        if let Ok(mut slot) = self.history_problem.lock() {
+            *slot = Some(format!("{error:?}"));
         }
     }
 
@@ -173,28 +192,28 @@ impl Vault {
 
     /// Copies `old` into the history under `key` at time `now`. Unless `force` is set it does
     /// nothing when the newest copy is less than five minutes old or has the same content.
-    fn history_copy(&self, key: &str, old: &[u8], now: u64, force: bool) -> Result<bool> {
+    fn history_copy(&self, key: &str, old: &[u8], now: u64, force: bool, kind: &str) -> Result<bool> {
         let dir = self.history_root().join(key);
-        let copies = read_copies(&dir);
+        let copies = read_copies(&dir, kind);
         if let Some(&(newest, _)) = copies.iter().max_by_key(|c| c.0) {
             if !force && now.saturating_sub(newest) < MIN_GAP {
                 return Ok(false);
             }
-            if fs::read(copy_path(&dir, newest)).is_ok_and(|same| same == old) {
+            if fs::read(copy_path(&dir, newest, kind)).is_ok_and(|same| same == old) {
                 return Ok(false);
             }
         }
         fs::create_dir_all(&dir)?;
         // Two copies in the same millisecond would share a name; the next free one is used.
         let mut ms = now;
-        while copy_path(&dir, ms).exists() {
+        while copy_path(&dir, ms, kind).exists() {
             ms += 1;
         }
-        write_atomic(&copy_path(&dir, ms), old)?;
+        write_atomic(&copy_path(&dir, ms, kind), old)?;
         let mut all = copies;
         all.push((ms, old.len() as u64));
         for time in copies_to_delete(&all, now) {
-            let _ = fs::remove_file(copy_path(&dir, time));
+            let _ = fs::remove_file(copy_path(&dir, time, kind));
         }
         if COPIES_MADE.fetch_add(1, Ordering::Relaxed) % TOTAL_CHECK_EVERY == TOTAL_CHECK_EVERY - 1 {
             self.history_enforce_total(MAX_TOTAL_BYTES);
@@ -208,9 +227,11 @@ impl Vault {
         let mut all: Vec<(u64, u64, PathBuf)> = Vec::new();
         let mut total = 0u64;
         for page in pages.flatten().take(MAX_WALKED) {
-            for (ms, size) in read_copies(&page.path()) {
-                total = total.saturating_add(size);
-                all.push((ms, size, copy_path(&page.path(), ms)));
+            for kind in [PAGE, DRAWING] {
+                for (ms, size) in read_copies(&page.path(), kind) {
+                    total = total.saturating_add(size);
+                    all.push((ms, size, copy_path(&page.path(), ms, kind)));
+                }
             }
             if all.len() > MAX_WALKED {
                 break;
@@ -247,17 +268,71 @@ impl Vault {
         }
         let text = String::from_utf8(bytes).map_err(|_| VaultError::NotUtf8)?;
         let key = page_key(relative, &text);
-        self.history_copy(&key, text.as_bytes(), now_ms(), true)?;
+        self.history_copy(&key, text.as_bytes(), now_ms(), true, PAGE)?;
         Ok(())
     }
 
     /// The older versions of a page, newest first. A page with no history gives an empty list.
     pub fn history_list(&self, relative: &str) -> Result<Vec<HistoryEntry>> {
         let dir = self.history_dir_for(relative)?;
-        let mut copies = read_copies(&dir);
+        let mut copies = read_copies(&dir, PAGE);
         copies.sort_by(|a, b| b.0.cmp(&a.0));
         copies.truncate(MAX_LISTED);
         Ok(copies.into_iter().map(|(ms, size)| HistoryEntry { id: ms.to_string(), time: ms / 1000, size }).collect())
+    }
+
+    /// The folders a page's drawings may be in. A page that got its `id:` after it was first
+    /// drawn on has the earlier copies under its path.
+    fn drawing_dirs(&self, relative: &str) -> Result<Vec<PathBuf>> {
+        let first = self.history_dir_for(relative)?;
+        let by_path = self.history_root().join(page_key(relative, ""));
+        Ok(if first == by_path { vec![first] } else { vec![first, by_path] })
+    }
+
+    /// The older versions of a page's drawing, newest first.
+    pub fn drawing_history_list(&self, relative: &str) -> Result<Vec<HistoryEntry>> {
+        let mut copies: Vec<(u64, u64)> = self.drawing_dirs(relative)?.iter().flat_map(|dir| read_copies(dir, DRAWING)).collect();
+        copies.sort_by(|a, b| b.0.cmp(&a.0));
+        copies.truncate(MAX_LISTED);
+        Ok(copies.into_iter().map(|(ms, size)| HistoryEntry { id: ms.to_string(), time: ms / 1000, size }).collect())
+    }
+
+    /// One older version of a page's drawing.
+    pub fn drawing_history_read(&self, relative: &str, id: &str) -> Result<String> {
+        let ms = id.parse::<u64>().ok().filter(|_| valid_copy_id(id)).ok_or(VaultError::InvalidPath)?;
+        let path = self.drawing_dirs(relative)?.iter().map(|dir| copy_path(dir, ms, DRAWING)).find(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_file())).ok_or(VaultError::NotFound)?;
+        if fs::metadata(&path)?.len() > crate::canvas::MAX_CANVAS_BYTES {
+            return Err(VaultError::TooLarge);
+        }
+        String::from_utf8(fs::read(&path)?).map_err(|_| VaultError::NotUtf8)
+    }
+
+    /// Copies the drawing as it is now into its history, before an older one is put back.
+    pub fn drawing_history_keep_now(&self, relative: &str) -> Result<()> {
+        let Some(drawing) = self.read_canvas(relative)? else { return Ok(()) };
+        let key = page_key(relative, &self.read_note(relative)?.text);
+        self.history_copy(&key, drawing.text.as_bytes(), now_ms(), true, DRAWING)?;
+        Ok(())
+    }
+
+    /// Removes the copies `expired` says are too old (given their time in ms), and the folders
+    /// that end up empty. Returns how many were removed.
+    pub(crate) fn history_expire(&self, expired: &dyn Fn(u64) -> bool) -> usize {
+        let Ok(pages) = fs::read_dir(self.history_root()) else { return 0 };
+        let mut removed = 0;
+        for page in pages.flatten().take(MAX_WALKED) {
+            let dir = page.path();
+            for kind in [PAGE, DRAWING] {
+                for (ms, _) in read_copies(&dir, kind) {
+                    if expired(ms) && fs::remove_file(copy_path(&dir, ms, kind)).is_ok() {
+                        removed += 1;
+                    }
+                }
+            }
+            // Only succeeds when nothing is left in it.
+            let _ = fs::remove_dir(&dir);
+        }
+        removed
     }
 
     /// The text of one older version of a page.
@@ -363,12 +438,12 @@ mod tests {
         save(&vault, "A.md", "one\n");
         let key = page_key("A.md", "one\n");
         let t = 5_000 * DAY;
-        assert!(vault.history_copy(&key, b"one\n", t, false).expect("first"));
-        assert!(!vault.history_copy(&key, b"two\n", t + 4 * MINUTE, false).expect("too soon"));
-        assert!(!vault.history_copy(&key, b"one\n", t + 6 * MINUTE, false).expect("same text"));
-        assert!(vault.history_copy(&key, b"two\n", t + 6 * MINUTE, false).expect("later"));
-        assert!(vault.history_copy(&key, b"three\n", t + 7 * MINUTE, true).expect("forced"));
-        assert_eq!(read_copies(&vault.history_root().join(&key)).len(), 3);
+        assert!(vault.history_copy(&key, b"one\n", t, false, PAGE).expect("first"));
+        assert!(!vault.history_copy(&key, b"two\n", t + 4 * MINUTE, false, PAGE).expect("too soon"));
+        assert!(!vault.history_copy(&key, b"one\n", t + 6 * MINUTE, false, PAGE).expect("same text"));
+        assert!(vault.history_copy(&key, b"two\n", t + 6 * MINUTE, false, PAGE).expect("later"));
+        assert!(vault.history_copy(&key, b"three\n", t + 7 * MINUTE, true, PAGE).expect("forced"));
+        assert_eq!(read_copies(&vault.history_root().join(&key), PAGE).len(), 3);
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -448,13 +523,13 @@ mod tests {
             let folder = vault.history_root().join(page);
             fs::create_dir_all(&folder).expect("folder");
             for i in 0..5 {
-                fs::write(copy_path(&folder, base + i), vec![b'x'; 100]).expect("copy");
+                fs::write(copy_path(&folder, base + i, PAGE), vec![b'x'; 100]).expect("copy");
             }
         }
         vault.history_enforce_total(450);
-        let left: usize = ["a", "b"].iter().map(|p| read_copies(&vault.history_root().join(p)).len()).sum();
+        let left: usize = ["a", "b"].iter().map(|p| read_copies(&vault.history_root().join(p), PAGE).len()).sum();
         assert_eq!(left, 4);
-        assert_eq!(read_copies(&vault.history_root().join("a")).len(), 0, "the oldest copies went first");
+        assert_eq!(read_copies(&vault.history_root().join("a"), PAGE).len(), 0, "the oldest copies went first");
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -482,6 +557,30 @@ mod tests {
         assert_eq!(vault.read_note("A.md").expect("read").text, "two\n");
         assert!(vault.take_history_problem().is_some());
         assert!(vault.take_history_problem().is_none(), "reported only once");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn drawings_have_their_own_history_that_survives_the_page_getting_an_id() {
+        let (dir, vault) = vault("drawing");
+        save(&vault, "A.md", "page\n");
+        let v1 = vault.write_canvas("A.md", "{\"d\":1}", None).expect("first");
+        assert!(vault.drawing_history_list("A.md").expect("list").is_empty());
+        let v2 = vault.write_canvas("A.md", "{\"d\":2}", Some(v1)).expect("second");
+        let list = vault.drawing_history_list("A.md").expect("list");
+        assert_eq!(list.len(), 1);
+        assert_eq!(vault.drawing_history_read("A.md", &list[0].id).expect("read"), "{\"d\":1}");
+        assert!(vault.history_list("A.md").expect("pages").is_empty(), "drawings are not page versions");
+        save(&vault, "A.md", "---\nid: abc\n---\n\npage\n");
+        vault.drawing_history_keep_now("A.md").expect("keep");
+        let all = vault.drawing_history_list("A.md").expect("both folders");
+        assert_eq!(all.len(), 2);
+        assert_eq!(vault.drawing_history_read("A.md", &all[0].id).expect("newest"), "{\"d\":2}");
+        for id in ["../x", "", "abc"] {
+            assert!(vault.drawing_history_read("A.md", id).is_err(), "{id:?}");
+        }
+        assert_eq!(vault.write_canvas("A.md", "{\"d\":3}", Some(v1)), Err(VaultError::Conflict));
+        assert_eq!(vault.write_canvas("A.md", "{\"d\":3}", Some(v2)).map(|_| ()), Ok(()));
         let _ = fs::remove_dir_all(dir);
     }
 }

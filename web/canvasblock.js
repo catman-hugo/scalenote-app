@@ -78,6 +78,19 @@ export function paintRegion(surface, canvas, frame, width, { paper = forPaper, r
 }
 
 
+const PREVIEW_MARGIN = 20;
+const PREVIEW_MAX = 1200; // pixels either way, so a very long sheet cannot ask for a huge picture
+
+/** A picture of a whole drawing at most `width` pixels wide, for the History box. */
+export function drawingPreview(canvas, width) {
+  const boxes = canvas.frames.map((f) => ({ tool: "note", x: f.x, y: f.y, w: f.w, h: f.h, color: "ink", text: "" }));
+  const around = boundsOf([...canvas.items, ...boxes]) || { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  const frame = { x: around.minX - PREVIEW_MARGIN, y: around.minY - PREVIEW_MARGIN, w: Math.max(200, around.maxX - around.minX + 2 * PREVIEW_MARGIN), h: Math.max(120, around.maxY - around.minY + 2 * PREVIEW_MARGIN) };
+  const surface = document.createElement("canvas");
+  paintRegion(surface, canvas, frame, Math.min(width, PREVIEW_MAX, (frame.w * PREVIEW_MAX) / frame.h), { paper: false });
+  return surface;
+}
+
 export const CanvasBlock = Node.create({
   name: "canvasBlock",
   group: "block",
