@@ -10,6 +10,7 @@ mod lock;
 mod secure;
 mod selfupdate;
 mod tray;
+mod calendars;
 mod capture;
 
 use scalenote_core::atomic::write_atomic;
@@ -1665,6 +1666,12 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            calendars::calsub_list,
+            calendars::calsub_add,
+            calendars::calsub_refresh,
+            calendars::calsub_edit,
+            calendars::calsub_remove,
+            calendars::calsub_read,
             capture::capture_pending,
             capture::capture_offer_text,
             capture::capture_android_file,
