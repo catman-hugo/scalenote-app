@@ -36,6 +36,7 @@ export const strings = {
     search: "Search",
     trash: "Trash",
     tags: "Tags",
+    archive: "Archive",
     collapse: "Collapse folder",
     expand: "Expand folder",
   },
@@ -46,6 +47,25 @@ export const strings = {
     changeCover: "Change cover",
     removeCover: "Remove cover",
     linkedFrom: "Show “Linked from”",
+    archive: "Archive",
+    unarchive: "Take out of the archive",
+  },
+
+  // Pages put away (0.8.5): out of the page list and search, still on disk.
+  archive: {
+    title: "Archive",
+    hint: "Archived pages are not in the page list or in search. Their files stay where they are, and links to them still work.",
+    listLabel: "Archived pages",
+    empty: "No archived pages.",
+    restore: "Take out",
+    restoreLabel: "Take {name} out of the archive",
+    more: "Only the first {count} pages are shown.",
+    failed: "That page could not be changed. It may be open on another device.",
+    close: "Close",
+    archived: "Archived. It is in the Archive box now.",
+    unarchived: "Taken out of the archive.",
+    cannotChange: "This page's properties could not be changed safely, so the page was not changed.",
+    command: "Open the archive",
   },
 
   // The row of tabs above a page (tabs.js).
@@ -1176,6 +1196,8 @@ export const strings = {
       settings: "Open settings",
       trash: "Open trash",
       tags: "Open tags",
+      archive: "Open the archive",
+      archivePage: "Archive this page or take it out of the archive",
       history: "Show the history of this page",
       canvas: "Switch between the text and the canvas of this page",
       split: "Show the text and the drawing of this page side by side",

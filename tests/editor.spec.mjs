@@ -4472,6 +4472,40 @@ await test("a tag can be given a colour: it shows in the Tags box and on the tag
   assert.equal(await page.evaluate(() => window.__mock.folderIconsText()), '{"format":1,"icons":{}}');
 }, ctxOpts);
 
+await test("a page can be archived: it leaves the page list and search, links to it still work, and it can be taken out again", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  const names = () => page.locator("#tree .tree-button .tree-label").allInnerTexts();
+  assert.deepEqual((await names()).sort(), ["Keep", "Old notes", "Other"]);
+  assert.equal(await page.isVisible("#openArchive"), false, "no Archive button while the archive is empty");
+  // Archive a page that is not open, from its right-click menu.
+  await page.locator("#tree .tree-button", { hasText: "Old notes" }).click({ button: "right" });
+  await page.click(".context-menu >> text=Archive");
+  await page.waitForFunction(() => !/Old notes/.test(document.getElementById("tree").textContent));
+  assert.match((await files(page))["Old notes.md"], /^---\nid: o1\ntags: \[plan\]\narchived: true\n---\n\nSome old words zebra\n$/);
+  assert.equal(await page.isVisible("#openArchive"), true);
+  // Search does not find it; the other page is found.
+  await page.keyboard.press("Control+k");
+  await page.fill("#palette input", "zebra");
+  await page.waitForSelector("#palette .palette-row");
+  const hits = await page.locator("#palette .palette-row").allInnerTexts();
+  assert.ok(hits.some((h) => /Other/.test(h)) && !hits.some((h) => /Old notes/.test(h)), JSON.stringify(hits));
+  await page.keyboard.press("Escape");
+  // A link to it still opens it, and it is not shown as a missing page.
+  await page.locator("#tree .tree-button", { hasText: "Keep" }).click();
+  await page.waitForSelector(".note-body .wikilink");
+  assert.equal(await page.locator(".note-body .wikilink.missing, .note-body .wikilink[data-missing]").count(), 0);
+  // The Archive box lists it; Take out puts it back.
+  await page.click("#openArchive");
+  await page.waitForSelector("#archiveBox[open] .archive-row");
+  assert.match(await page.textContent("#archiveBox .archive-list"), /Old notes/);
+  await page.click("#archiveBox .archive-row button >> text=Take out");
+  await page.waitForFunction(() => /No archived pages/.test(document.getElementById("archiveBox").textContent));
+  assert.equal((await files(page))["Old notes.md"], "---\nid: o1\ntags: [plan]\n---\n\nSome old words zebra\n");
+  await page.click("#archiveBox >> text=Close");
+  await page.waitForFunction(() => /Old notes/.test(document.getElementById("tree").textContent));
+  assert.equal(await page.isVisible("#openArchive"), false);
+}, { ...ctxOpts, files: { "Keep.md": "A page that links to [[Old notes]].\n", "Old notes.md": "---\nid: o1\ntags: [plan]\n---\n\nSome old words zebra\n", "Other.md": "Another zebra page\n" } });
+
 await test("with no tags the Tags box says so, and a failing read says so calmly", async (page) => {
   await page.waitForSelector("#newNote");
   await page.click("#openTags");

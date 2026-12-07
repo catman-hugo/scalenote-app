@@ -724,6 +724,7 @@ struct PageInfoReply {
     path: String,
     tags: Vec<String>,
     favorite: bool,
+    archived: bool,
 }
 
 #[derive(Serialize)]
@@ -732,7 +733,7 @@ struct PageIndexReply {
     truncated: bool,
 }
 
-/// The tags and favourite mark of every page that has either. Like search it runs away from the
+/// The tags, favourite mark and archive mark of every page that has any. Like search it runs away from the
 /// main thread and does not keep the vault locked while it reads the pages.
 #[tauri::command(async)]
 fn page_index(state: State<AppState>) -> Result<PageIndexReply, String> {
@@ -741,7 +742,7 @@ fn page_index(state: State<AppState>) -> Result<PageIndexReply, String> {
     let index = vault.page_index().map_err(|e| code(e, &state, "page_index"))?;
     Ok(PageIndexReply {
         truncated: index.truncated,
-        pages: index.pages.into_iter().map(|p| PageInfoReply { path: p.path, tags: p.tags, favorite: p.favorite }).collect(),
+        pages: index.pages.into_iter().map(|p| PageInfoReply { path: p.path, tags: p.tags, favorite: p.favorite, archived: p.archived }).collect(),
     })
 }
 

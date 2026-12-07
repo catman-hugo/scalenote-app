@@ -626,7 +626,8 @@
         const seen = new Set();
         const tags = names.filter((n) => !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase()));
         const favorite = /^favorite:[ \t]*true[ \t]*$/im.test(frontText);
-        if (tags.length || favorite) pages.push({ path, tags, favorite });
+        const archived = /^archived:[ \t]*true[ \t]*$/im.test(frontText);
+        if (tags.length || favorite || archived) pages.push({ path, tags, favorite, archived });
       }
       return { pages, truncated: false };
     },

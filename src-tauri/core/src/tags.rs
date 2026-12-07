@@ -169,12 +169,20 @@ pub fn front_favorite(text: &str) -> bool {
     lines.iter().find_map(|line| line.trim_end_matches(['\r', '\n']).strip_prefix("favorite:")).is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
 }
 
+/// True when the page's properties have `archived: true`.
+pub fn front_archived(text: &str) -> bool {
+    let Some(lines) = front_lines(text) else { return false };
+    lines.iter().find_map(|line| line.trim_end_matches(['\r', '\n']).strip_prefix("archived:")).is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageInfo {
     pub path: String,
     /// The page's tags, once each (no regard to case), the properties' tags first.
     pub tags: Vec<String>,
     pub favorite: bool,
+    /// `archived: true` in the properties: kept out of the page list and search by the interface.
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -192,11 +200,11 @@ fn page_info(path: &str, text: &str) -> PageInfo {
             tags.push(name);
         }
     }
-    PageInfo { path: path.to_string(), tags, favorite: front_favorite(text) }
+    PageInfo { path: path.to_string(), tags, favorite: front_favorite(text), archived: front_archived(text) }
 }
 
 impl Vault {
-    /// The tags and favourite mark of every page that has either. Hidden folders (the trash) are
+    /// The tags, favourite mark and archive mark of every page that has any. Hidden folders (the trash) are
     /// not read, and a page that is too big to open or is not valid text is skipped without an
     /// error, as in search.
     pub fn page_index(&self) -> Result<PageIndex> {
@@ -216,7 +224,7 @@ impl Vault {
             let Ok(bytes) = fs::read(&full) else { continue };
             let Ok(text) = String::from_utf8(bytes) else { continue };
             let info = page_info(&path, &text);
-            if info.favorite || !info.tags.is_empty() {
+            if info.favorite || info.archived || !info.tags.is_empty() {
                 pages.push(info);
             }
         }
@@ -335,6 +343,24 @@ mod tests {
         }
         let vault = Vault::open(&dir).expect("open");
         (dir, vault)
+    }
+
+    #[test]
+    fn an_archived_page_has_archived_true() {
+        assert!(front_archived("---\narchived: true\n---\n"));
+        assert!(front_archived("---\nid: x\r\narchived:   True \r\n---\r\n"));
+        for text in ["---\narchived: false\n---\n", "---\narchived: yes\n---\n", "---\n archived: true\n---\n", "archived: true\n", "---\narchived: true\n"] {
+            assert!(!front_archived(text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn an_archived_page_is_in_the_index_even_without_tags() {
+        let (dir, vault) = vault("archived", &[("Old.md", "---\narchived: true\n---\nnothing tagged\n"), ("New.md", "plain\n")]);
+        let index = vault.page_index().expect("index");
+        let shown: Vec<(String, bool)> = index.pages.iter().map(|p| (p.path.clone(), p.archived)).collect();
+        assert_eq!(shown, vec![("Old.md".to_string(), true)]);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

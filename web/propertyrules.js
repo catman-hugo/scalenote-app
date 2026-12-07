@@ -80,3 +80,14 @@ export function readFavorite(front) {
 export function withFavorite(front, on) {
   return on ? withProperty(front, "favorite", "true") : withoutProperty(front, "favorite");
 }
+
+/** True when the page is archived: `archived: true`. */
+export function readArchived(front) {
+  const value = readProperty(front, "archived");
+  return value !== null && value.toLowerCase() === "true";
+}
+
+/** The properties block with the archive mark set or removed. Returns null when it cannot be done safely. */
+export function withArchived(front, on) {
+  return on ? withProperty(front, "archived", "true") : withoutProperty(front, "archived");
+}

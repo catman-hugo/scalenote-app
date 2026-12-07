@@ -2752,3 +2752,9 @@ textarea.ev-field { width: 100%; resize: vertical; }
 .tag-colour[data-tag-colour="none"] { display: inline-flex; align-items: center; justify-content: center; color: var(--text-soft); }
 .tag-colour[data-tag-colour="none"] .icon { width: 0.875rem; height: 0.875rem; }
 .tag-colour[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 1px; }
+
+/* The Archive box (0.8.5): the same rows as the Tags box, with a button to take a page out. */
+.archive-list { list-style: none; margin: 0; padding: 0; max-height: 50dvh; overflow-y: auto; }
+.archive-row { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
+.archive-row .tag-page { flex: 1; min-width: 0; }
+#openArchive[hidden] { display: none; }

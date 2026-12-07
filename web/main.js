@@ -17,7 +17,7 @@ import { openFolderMenu } from "./foldermenu.js";
 import { addRecent, cleanFolderColours, cleanRecent, removeRecent, withFolderColour } from "./recent.js";
 import { backend, BackendError } from "./backend.js";
 import { composeNote, loadNote } from "./compose.js";
-import { hideNoteId, newNoteId, restoreNoteId, withNoteId } from "./blocks.js";
+import { hideNoteId, newNoteId, restoreNoteId, splitFrontmatter, withNoteId } from "./blocks.js";
 import { Autosave } from "./autosave.js";
 import { createEditor } from "./editor.js";
 import { applyFolds, foldFlags } from "./togglefold.js";
@@ -36,6 +36,7 @@ import { renderTree } from "./sidebar.js";
 import { openIconMenu } from "./iconmenu.js";
 import { COLOURS, COLOUR_HEX, has, parseIcons, withIcon, withRenamed } from "./foldericons.js";
 import { hexOfTag, tagColours, withTagColour } from "./tagcolours.js";
+import { openArchive } from "./archivedialog.js";
 import { openContextMenu } from "./contextmenu.js";
 import { openPalette, SEARCH_LIMIT } from "./palette.js";
 import { openTrash } from "./trashdialog.js";
@@ -51,7 +52,7 @@ import { newAnimation, takenIds } from "./animrules.js";
 import { parseFps } from "./animfence.js";
 import { keepPageId } from "./historyrules.js";
 import { favoritePaths, pageTitle } from "./tagindex.js";
-import { readFavorite, withFavorite } from "./propertyrules.js";
+import { readArchived, readFavorite, withArchived, withFavorite } from "./propertyrules.js";
 import { canMoveInto, enableTreeDrag } from "./treedrag.js";
 import { choosePicture, pathForVault, storePicture } from "./images.js";
 import { pairingRows, privacyRows } from "./syncpairing.js";
@@ -106,6 +107,10 @@ const app = {
   // Everything in the folder, and what of it belongs to the calendar and is not shown as pages.
   allEntries: [],
   calendarHidden: new Set(),
+  // Pages with `archived: true` (read with the page index) and the page list without the calendar's
+  // event pages but with the archived ones, which links still need to find their pages.
+  archived: new Set(),
+  noCalendar: [],
   // What this device keeps offline: { choices, notHere } (offlinerules.js). Empty where the
   // backend has no such list (the browser) or before the first answer.
   offline: { choices: [], notHere: [] },
@@ -1745,10 +1750,18 @@ async function hideCalendarPages(entries) {
   }
   app.allEntries = entries;
   app.calendarHidden = hidden;
-  app.entries = entries.filter((entry) => !hidden.has(entry.path));
+  app.noCalendar = entries.filter((entry) => !hidden.has(entry.path));
+  applyArchive();
 }
 
-const withoutCalendar = (list) => list.filter((item) => !app.calendarHidden.has(item.path));
+// The page list is every page except the calendar's events and the archived pages. Archived pages
+// stay in `noCalendar`, so a link to one still finds it.
+function applyArchive() {
+  app.entries = app.archived.size ? app.noCalendar.filter((entry) => !app.archived.has(entry.path)) : app.noCalendar;
+}
+
+// Lists the user did not ask to see these pages in: search, favourites, tags and "Linked from".
+const withoutCalendar = (list) => list.filter((item) => !app.calendarHidden.has(item.path) && !app.archived.has(item.path));
 
 async function refreshTree() {
   try {
@@ -1762,6 +1775,7 @@ async function refreshTree() {
     logProblem("list failed", error);
     showBanner(errorText(error));
     app.entries = [];
+    app.noCalendar = [];
     app.allEntries = [];
   }
   await loadOffline();
@@ -2070,12 +2084,93 @@ async function refreshIndex() {
   try {
     const index = await backend.pageIndex();
     if (run !== app.indexRun) return;
+    const archived = new Set(index.pages.filter((page) => page.archived).map((page) => page.path));
+    const changed = archived.size !== app.archived.size || [...archived].some((path) => !app.archived.has(path));
+    app.archived = archived;
     app.favorites = new Set(favoritePaths(withoutCalendar(index.pages)));
+    if (changed) {
+      applyArchive();
+      drawTree();
+    }
   } catch (error) {
     logProblem("page index failed", error);
     return;
   }
+  drawArchiveButton();
   drawFavorites();
+}
+
+// ---------- archive (0.8.5) ----------
+
+// The Archive button at the bottom of the page list shows only while there is something in it.
+function drawArchiveButton() {
+  el("openArchive").hidden = app.archived.size === 0;
+}
+
+const archivedPaths = () => [...app.archived].filter((path) => !app.calendarHidden.has(path)).sort((a, b) => pageTitle(a).localeCompare(pageTitle(b), undefined, { sensitivity: "base" }) || (a < b ? -1 : 1));
+
+// Puts a page in the archive or takes it out: one line in its properties. The open page is
+// changed in memory and saved with the page; another page is read, changed and written back
+// with the version that was read, so a change made elsewhere in between is not lost.
+async function setArchived(path, on) {
+  const c = strings.archive;
+  if (app.current && app.current.path === path) {
+    if (app.mode === "source") return showToast(strings.favorites.sourceView);
+    const front = withArchived(app.current.parts.front, on);
+    if (front === null) return showToast(c.cannotChange);
+    app.current.parts.front = front;
+    app.autosave.touch();
+    await app.autosave.flush();
+  } else {
+    try {
+      const note = await backend.readNote(path);
+      const { front, body } = splitFrontmatter(note.text);
+      const next = withArchived(front, on);
+      if (next === null) return showToast(c.cannotChange);
+      await backend.writeNote(path, next + body, note.version);
+    } catch (error) {
+      logProblem("archive failed", error);
+      return showToast(c.failed);
+    }
+  }
+  if (on) app.archived.add(path);
+  else app.archived.delete(path);
+  applyArchive();
+  drawTree();
+  drawArchiveButton();
+  drawFavorites();
+  showToast(on ? c.archived : c.unarchived);
+}
+
+async function openArchiveDialog() {
+  if (app.autosave) await app.autosave.flush();
+  // Read again, so a page archived on another device is in the list.
+  await refreshIndex();
+  return openArchive(el("archiveBox"), {
+    paths: archivedPaths,
+    open: (path) => openNote(path),
+    restore: async (path) => {
+      const note = await backend.readNote(path).catch(() => null);
+      if (!note) return false;
+      const { front, body } = splitFrontmatter(note.text);
+      const next = withArchived(front, false);
+      if (next === null) return false;
+      try {
+        await backend.writeNote(path, next + body, note.version);
+      } catch (error) {
+        logProblem("archive restore failed", error);
+        return false;
+      }
+      app.archived.delete(path);
+      return true;
+    },
+    changed: () => {
+      applyArchive();
+      drawTree();
+      drawArchiveButton();
+      drawFavorites();
+    },
+  });
 }
 
 // The Favorites list above the page list. Nothing is drawn while there are no favourites.
@@ -2320,7 +2415,7 @@ function drawHistoryButton() {
 
 // ---------- links between pages ----------
 
-const notePaths = () => app.entries.filter((entry) => entry.kind === "note").map((entry) => entry.path);
+const notePaths = () => app.noCalendar.filter((entry) => entry.kind === "note").map((entry) => entry.path);
 
 // Tells the editor which pages exist, so it can mark links to pages that do not.
 function syncLinks() {
@@ -2469,6 +2564,8 @@ function pageItems(path) {
   else items.push({ label: c.addCover, run: withPage(chooseCover) });
   const linked = pagePrefs(path).linkedFrom;
   items.push({ label: c.linkedFrom, current: linked, run: () => setLinkedFrom(path, !linked) });
+  const archived = open ? readArchived(app.current.parts.front) : app.archived.has(path);
+  items.push({ label: archived ? c.unarchive : c.archive, run: () => setArchived(path, !archived) });
   return items;
 }
 
@@ -2739,15 +2836,16 @@ function openSearch() {
     { label: c.settings, run: () => el("openSettings").click() },
     { label: c.trash, run: openTrashDialog },
     { label: c.tags, run: () => openTagsDialog() },
+    { label: c.archive, run: openArchiveDialog },
     { label: c.sidebar, run: toggleSidebar },
   ];
   if (app.settings.dailyNotes) commands.push({ label: c.daily, run: () => openDailyNote() });
   if (app.settings.templates) commands.push({ label: c.template, run: openTemplatesDialog });
   if (app.settings.calendar) commands.push({ label: c.calendar, run: showCalendar });
-  if (app.current) commands.push({ label: c.favorite, run: toggleFavorite }, { label: c.history, run: () => openHistoryDialog() }, { label: strings.ink.command, run: () => (app.ink?.active ? null : pressInk()) }, { label: c.canvas, run: toggleCanvas }, { label: c.split, run: toggleSplit }, { label: c.source, run: pressMarkdown });
+  if (app.current) commands.push({ label: c.favorite, run: toggleFavorite }, { label: c.archivePage, run: () => setArchived(app.current.path, !readArchived(app.current.parts.front)) }, { label: c.history, run: () => openHistoryDialog() }, { label: strings.ink.command, run: () => (app.ink?.active ? null : pressInk()) }, { label: c.canvas, run: toggleCanvas }, { label: c.split, run: toggleSplit }, { label: c.source, run: pressMarkdown });
   if (app.current && !isAndroid) commands.push({ label: c.exportPage, run: exportCurrentPage }, { label: c.printPage, run: printCurrentPage });
   openPalette(el("palette"), {
-    recent: () => app.recent.filter((p) => p !== (app.current && app.current.path)),
+    recent: () => app.recent.filter((p) => p !== (app.current && app.current.path) && !app.archived.has(p)),
     commands,
     search: async (query) => {
       const found = await backend.search(query, SEARCH_LIMIT);
@@ -3970,6 +4068,7 @@ function fillStaticText() {
   }
   withIcon("openSettings", "settings", strings.settings.open);
   withIcon("openTags", "tag", strings.sidebar.tags);
+  withIcon("openArchive", "archive", strings.sidebar.archive);
   withIcon("openTrash", "trash", strings.sidebar.trash);
   // The search button shows its shortcut where there is a keyboard to use it.
   const search = el("openSearch");
@@ -4123,6 +4222,7 @@ function wireEvents() {
   el("openSearch").addEventListener("click", openSearch);
   el("openTrash").addEventListener("click", openTrashDialog);
   el("openTags").addEventListener("click", () => openTagsDialog());
+  el("openArchive").addEventListener("click", () => openArchiveDialog());
   el("favorite").addEventListener("click", toggleFavorite);
   el("navBack").addEventListener("click", () => whenSettled(() => app.nav.canBack() && history.back()));
   el("navForward").addEventListener("click", () => whenSettled(() => app.nav.canForward() && history.forward()));
