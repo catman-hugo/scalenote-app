@@ -1152,6 +1152,75 @@ Alternatives. Deleting a picture when it is removed from a page (rejected: histo
 
 Cost. A removed picture can stay on disk for about twice the time: while a version still names it, then in the Trash. The one-year limit of page history still applies with "For ever".
 
+## 2026-12-07: calendars from the internet are read only, kept off the vault and not synced
+
+Context. The owner keeps his subjects and self-study blocks in Google Calendar and wants to see them in ScaleNote.
+
+Decision. A subscription by address (Google's "secret address in iCal format"). Events are shown, never made into pages, never written to the vault and never synced; the list is per device. Adding an address is the opt-in, so nothing is fetched before that.
+
+Alternatives. Importing once into `Calendar/` pages (rejected: goes stale, and a second copy that could be edited and conflict). Signing in to Google (rejected: an account, a key to look after and a service that can change its terms).
+
+Cost. Each device needs the address added once. Changes cannot be made from ScaleNote.
+
+## 2026-12-07: the fetch is done in Rust with ureq and rustls
+
+Context. The web layer's security policy blocks outside addresses, and a calendar address is a secret and untrusted input.
+
+Decision. `scalenote-core` fetches with `ureq` 3.2.1 (pinned, rustls, no default features), https only in the app, 8 MiB, 25 s, 4 redirects, and the answer must start with `BEGIN:VCALENDAR`. Only an error code is logged, never the address.
+
+Alternatives. Fetching from the web layer (rejected: would widen the policy to every site). A system HTTP client (rejected: different on each platform).
+
+Cost. A new dependency. Plain http is allowed only in tests.
+
+## 2026-12-07: the secret address is kept in secure storage, not in the vault
+
+Decision. On Windows in the Credential Manager; elsewhere in a private file (mode 0600) under the app's own data folder, outside the vault and outside sync, since there is no common secure store there yet. The vault, logs and repository never hold it.
+
+Cost. On Linux and Android the file is protected by file permissions only. Resetting the secret address in Google makes the old one stop working; the calendar must be added again.
+
+## 2026-12-07: Android developer verification
+
+Context. Google will require apps installed on certified Android phones to be registered by package name and signing-key fingerprint, also for installs from a website (planned for 2027). The APK is signed with a fixed test key.
+
+Decision (pending the owner). Registration needs a package name Google has not seen; `org.scalenote.app` was refused on the free limited-distribution account as already existing. Choices: a full account ($25, identity check, keeps the name) or a new package name (a reinstall and a new pairing). A proper release key is to be made before 2.0.0. Nothing about this is changed in the code yet.
+
+## 2026-12-07: 0.8.5 holds the calendars from the internet, the tag work, the loop over text and white
+Context. The owner asked for the calendars from the internet to be 0.8.5, together with the tag work planned for it, a loop tool in the text-view pen bar, and a white pen colour.
+Decision. One release, 0.8.5. The plan's later versions keep their numbers (0.8.6 to 0.8.8).
+Alternatives. A separate version for the calendars (rejected by the owner).
+Cost. A bigger release to try on a device at once.
+
+## 2026-12-07: a tag's colour is kept in the looks file, under a `:tag:` key
+Context. Tag colours had to follow the owner to his other devices without a new file or a new sync rule.
+Decision. `.scalenote/folder-icons.json` gets entries named `:tag:<lower-case tag name>` with the same shape as a folder's colour. The existing merge keeps them entry by entry. The colour is by tag, not by spelling, and moves with a rename. The page only receives a colour from the fixed list.
+Alternatives. A new settings file (more to sync and to merge); the colour written into pages (changes the owner's notes, and Obsidian would show it as text).
+Cost. An older version keeps the entries and ignores them. Folder names cannot start with `:tag:`.
+
+## 2026-12-07: archive is a property of the page
+Context. The owner wanted pages hidden from the list and search but kept.
+Decision. `archived: true` in the page's properties, the same way as `favorite`. The page index reads it; the app keeps the paths in a set. Links to an archived page still resolve; it is left out of the list, search, favourites, Tags and Linked from.
+Alternatives. Moving the page into an Archive folder (rejected: breaks links and is a move for every device to sync).
+Cost. Obsidian does not hide the page (it only sees a property).
+
+## 2026-12-07: renaming a tag rewrites the pages, and a page changed meanwhile is skipped
+Context. A rename touches every page with the tag.
+Decision. Each page is written the usual safe way, with the version that was read; a page another program changed in between is skipped and counted, and each changed page keeps a history copy. Only real tags change, in the text and in the properties, with their nested tags. Choosing a name that exists is a merge. The box shows how many pages change before it does it.
+Alternatives. One transaction over all pages (not possible with plain files).
+Cost. A rename can be left half done if the app is closed in the middle; running it again finishes it.
+
+## 2026-12-07: white is one more name at the end of the pen colours, and the format does not change
+Context. The owner asked for a true white pen in every drawing menu.
+Decision. `white` is added at the end of the fixed list, so no existing colour changes. The format number stays 7. A drawing that uses white is shown read only by an older version, as for any unknown colour, so nothing is lost there.
+Alternatives. Raising the format number (an older version would then refuse the whole file, white or not).
+Cost. White ink is invisible on a white page: that is what white is for (erasing by covering, white on a dark page).
+
+## 2026-12-07: the loop over text selects, moves, recolours and deletes
+Decision. Ink is picked when at least half of its points are inside the loop, as on the canvas. A move puts every piece on the blocks it lands on again, and is one step in Undo. The colour menu recolours the selection. Resizing and copy and paste are not done here.
+Cost. A move to a place where the text is very different can leave ink next to other words, the same as drawing there would.
+
+## 2026-12-07: tag suggestions are opt-in and only offer tags that exist
+Decision. Off until switched on in Settings, Look. They read the tags from the page index already in memory; nothing is fetched. At least one letter after the `#`, so a heading's `#` is left alone.
+
 ## 2026-12-04: Easier installs and updates
 
 Context. The owner wants updates without passwords or scary windows, and `.deb` updates in the system's update program.

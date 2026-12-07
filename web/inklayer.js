@@ -14,7 +14,7 @@
 import { nativePen, penPressure, tipOnly } from "./penbridge.js";
 import { toggledTool } from "./penkeys.js";
 import { holdTouches } from "./touchhold.js";
-import { DEFAULT_PEN_WIDTH, DrawingHistory, LIMITS, PEN_COLOURS, PEN_WIDTHS, canAddItem, drawnWidth, nearestWidthStop, readableInk, strokeRuns, widthAt } from "./canvasrules.js";
+import { DEFAULT_PEN_WIDTH, DrawingHistory, LIMITS, PEN_COLOURS, PEN_WIDTHS, canAddItem, drawnWidth, nearestWidthStop, pointInLoop, readableInk, strokeRuns, widthAt } from "./canvasrules.js";
 import { blockTag, findBlock, inkFromScreen, inkToScreen, insideBox, lineTouched, splitByBlock } from "./textink.js";
 import { ERASER_SIZES, eraserPixels, eraserStop, setEraserStop } from "./erasersize.js";
 import { icon } from "./icons.js";
@@ -29,7 +29,11 @@ const MIN_STEP_PIXELS = 0.8;
 const PRINT_PIXELS = 4_000_000;
 const PRINT_SIDE = 8000;
 const PRINT_CHARS = 40_000_000;
-const TOOLS = ["pen", "highlighter", "eraser"];
+const TOOLS = ["select", "pen", "highlighter", "eraser"];
+// The tool button of "select" shows the loop icon (the same one the canvas toolbar uses).
+const TOOL_ICONS = { select: "lasso" };
+// A move shorter than this many screen pixels is a tap that was not meant to move anything.
+const MIN_MOVE_PIXELS = 3;
 
 function make(tag, className, text) {
   const node = document.createElement(tag);
@@ -88,6 +92,8 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     fingerDraws: false,
     history: new DrawingHistory(),
     gesture: null,
+    // The pieces of ink the loop has picked (the same objects as in the drawing's ink list).
+    selection: [],
     frame: 0,
     tagsDirty: true,
     tags: [],
@@ -182,7 +188,7 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
   for (const name of TOOLS) {
     const button = toggleButton(t.tools[name], () => setTool(name));
     button.dataset.tool = name;
-    button.append(icon(name));
+    button.append(icon(TOOL_ICONS[name] || name));
     toolButtons[name] = button;
   }
   bar.append(...Object.values(toolButtons), make("span", "canvas-gap"));
@@ -224,6 +230,7 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
   menus.width.panel.classList.add("canvas-menu-slider");
   bar.append(colourButton, widthButton, make("span", "canvas-gap"));
 
+  const deleteButton = plainButton(t.deleteSelection, "trash", () => deleteSelection());
   const undoButton = plainButton(t.undo, "undo", () => undoRedo("undo"));
   const redoButton = plainButton(t.redo, "redo", () => undoRedo("redo"));
   const fingerButton = toggleButton(t.finger, () => {
@@ -232,7 +239,7 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
   });
   fingerButton.dataset.action = "finger";
   fingerButton.append(icon("hand"));
-  bar.append(undoButton, redoButton, fingerButton);
+  bar.append(deleteButton, undoButton, redoButton, fingerButton);
   panes.prepend(bar, menuHost);
 
   function drawBar() {
@@ -253,26 +260,37 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     fingerButton.setAttribute("aria-pressed", String(state.fingerDraws));
     const locked = isLocked();
     for (const button of [...Object.values(toolButtons), ...Object.values(colourButtons), colourButton, widthButton, widthSlider, fingerButton]) button.disabled = locked;
+    deleteButton.disabled = locked || !state.selection.length;
     undoButton.disabled = locked || !state.history.canUndo;
     redoButton.disabled = locked || !state.history.canRedo;
     if (locked) closeMenu();
   }
   function setTool(name) {
     state.tool = name;
+    if (name !== "select") state.selection = [];
     closeMenu();
+    scheduleDraw();
     drawBar();
   }
   // Picking a colour while the eraser is in hand goes back to the pen. (The width menu sets the
   // eraser's size while the eraser is in hand, so setWidth only runs for the pen and highlighter.)
+  // With the loop tool and something selected, the colour is given to what is selected instead.
   function setColour(name) {
     state.colour = name;
-    if (state.tool === "eraser") state.tool = "pen";
+    if (state.tool === "select" && state.selection.length) {
+      restyleSelection({ color: name });
+    } else if (state.tool === "eraser" || state.tool === "select") {
+      setTool("pen");
+    }
     closeMenu();
     drawBar();
   }
   function setWidth(value, keepMenu = false) {
     state.width = value;
-    if (state.tool === "eraser") state.tool = "pen";
+    if (state.tool === "eraser" || state.tool === "select") {
+      state.tool = "pen";
+      state.selection = [];
+    }
     if (!keepMenu) closeMenu();
     drawBar();
   }
@@ -419,11 +437,53 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     const g = state.gesture;
     const hidden = g && g.kind === "erase" ? g.hit : null;
     const onPictures = pictureColours();
+    const chosen = new Set(state.selection);
+    // While the selection is being dragged it is drawn at the new place (it is stored only on release).
+    const [dx, dy] = g && g.kind === "move" ? [g.dx, g.dy] : [0, 0];
+    const selected = [];
     for (const { item, points, picture } of inkOnScreen(sheet)) {
       if (hidden && hidden.has(item)) continue;
-      paintLine(item, points, surfaceContext, onPictures && picture ? state.pictureInk : state.colours);
+      const shown = chosen.has(item) && (dx || dy) ? points.map(([x, y, pressure]) => [x + dx, y + dy, pressure]) : points;
+      if (chosen.has(item)) selected.push({ item, points: shown });
+      paintLine(item, shown, surfaceContext, onPictures && picture ? state.pictureInk : state.colours);
     }
     if (g && g.kind === "pen" && g.stroke.points.length) paintLine(g.stroke, g.stroke.points);
+    paintSelection(selected, g && g.kind === "lasso" ? g.points : null);
+  }
+  // The dashed box around what is selected, and the loop while it is being drawn. Both in the
+  // accent colour, so they never look like ink.
+  function paintSelection(selected, loop) {
+    const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#805c29";
+    context.save();
+    context.strokeStyle = accent;
+    context.lineWidth = 1.5;
+    context.setLineDash([6, 4]);
+    const box = boxOf(selected);
+    if (box) context.strokeRect(box.left, box.top, box.width, box.height);
+    if (loop && loop.length > 1) {
+      context.beginPath();
+      context.moveTo(loop[0][0], loop[0][1]);
+      for (let i = 1; i < loop.length; i++) context.lineTo(loop[i][0], loop[i][1]);
+      context.stroke();
+    }
+    context.restore();
+  }
+  // The box around pieces of ink, a little bigger than the lines themselves; null when there are none.
+  function boxOf(entries) {
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    for (const { item, points } of entries) {
+      const pad = drawnWidth(item) / 2 + 4;
+      for (const [x, y] of points) {
+        left = Math.min(left, x - pad);
+        top = Math.min(top, y - pad);
+        right = Math.max(right, x + pad);
+        bottom = Math.max(bottom, y + pad);
+      }
+    }
+    return left === Infinity ? null : { left, top, width: right - left, height: bottom - top };
   }
   function scheduleDraw() {
     if (!state.frame) state.frame = requestAnimationFrame(draw);
@@ -571,12 +631,43 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     if (erasing) {
       state.gesture = { kind: "erase", id: event.pointerId, hit: new Set() };
       eraseAt(sheetPoint(event));
+    } else if (state.tool === "select") {
+      startSelecting(event);
     } else {
       const stroke = { tool: state.tool, color: state.colour, width: state.width, points: [] };
       state.gesture = { kind: "pen", id: event.pointerId, stroke, last: null };
       addPoint(event);
     }
     scheduleDraw();
+  }
+
+  // The loop tool: a press inside the box around the selection drags it, a press anywhere else
+  // starts a new loop (and lets go of the old selection).
+  function startSelecting(event) {
+    const p = sheetPoint(event);
+    const box = boxOf(selectedOnScreen());
+    if (box && insideBox(p.x, p.y, box)) {
+      state.gesture = { kind: "move", id: event.pointerId, start: p, dx: 0, dy: 0 };
+      return;
+    }
+    state.selection = [];
+    drawBar();
+    state.gesture = { kind: "lasso", id: event.pointerId, points: [[p.x, p.y]] };
+  }
+  const selectedOnScreen = () => {
+    const chosen = new Set(state.selection);
+    return inkOnScreen(sheetBox()).filter(({ item }) => chosen.has(item));
+  };
+  // The ink that has at least half of its points inside the loop (a loop drawn by hand rarely
+  // encloses every last point of a line, as on the canvas).
+  function inkInLoop(loop) {
+    if (loop.length < 3) return [];
+    const picked = [];
+    for (const { item, points } of inkOnScreen(sheetBox())) {
+      const inside = points.filter(([x, y]) => pointInLoop(x, y, loop)).length;
+      if (inside * 2 >= points.length) picked.push(item);
+    }
+    return picked;
   }
 
   function addPoint(event) {
@@ -600,6 +691,12 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     }
   }
 
+  function addLoopPoint(g, p) {
+    const last = g.points[g.points.length - 1];
+    if (Math.hypot(p.x - last[0], p.y - last[1]) < MIN_STEP_PIXELS || g.points.length >= LIMITS.pointsPerStroke) return;
+    g.points.push([p.x, p.y]);
+  }
+
   function onMove(event) {
     const g = state.gesture;
     if (fingers.has(event.pointerId)) fingers.set(event.pointerId, event.clientY);
@@ -619,8 +716,100 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     // A pen reports many positions between two frames; the coalesced ones keep the line smooth.
     const events = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : [];
     if (g.kind === "pen") for (const e of events.length ? events : [event]) addPoint(e);
-    else eraseAt(sheetPoint(event));
+    else if (g.kind === "lasso") addLoopPoint(g, sheetPoint(event));
+    else if (g.kind === "move") {
+      const p = sheetPoint(event);
+      g.dx = p.x - g.start.x;
+      g.dy = p.y - g.start.y;
+    } else eraseAt(sheetPoint(event));
     scheduleDraw();
+  }
+
+  // A piece that starts on a picture follows the picture (textink.js).
+  function pictureUnder(nodes, sheet, piece) {
+    const picture = pictureRect(nodes[piece.block], sheet);
+    return picture && insideBox(piece.points[0][0], piece.points[0][1], picture) ? picture : null;
+  }
+
+  // Dropping the selection somewhere else: every piece is put on the block it now lies over, the
+  // same way a new line is (it may be cut where it crosses into the next block). The old pieces
+  // are removed and the new ones added in one step, so one undo puts everything back.
+  function finishMove(d, g) {
+    if (Math.hypot(g.dx, g.dy) < MIN_MOVE_PIXELS) return scheduleDraw();
+    const nodes = blocks();
+    if (!nodes.length) {
+      onNotice(s.noText);
+      return scheduleDraw();
+    }
+    const sheet = sheetBox();
+    const rects = nodes.map((node) => blockRect(node, sheet));
+    const known = tags();
+    const chosen = new Set(state.selection);
+    const old = new Set();
+    const added = [];
+    let pointCount = 0;
+    for (const { item, points } of inkOnScreen(sheet)) {
+      if (!chosen.has(item)) continue;
+      const moved = points.map(([x, y, pressure]) => [x + g.dx, y + g.dy, pressure]);
+      const pieces = splitByBlock(moved, rects);
+      if (!pieces.length) {
+        onNotice(s.noText);
+        return scheduleDraw();
+      }
+      for (const piece of pieces) {
+        const picture = pictureUnder(nodes, sheet, piece);
+        const stroke = { tool: item.tool, color: item.color, width: item.width, points: piece.points };
+        added.push(inkFromScreen(stroke, picture || rects[piece.block], { block: piece.block, tag: known[piece.block] }, Boolean(picture)));
+      }
+      pointCount += moved.length + pieces.length;
+      old.add(item);
+    }
+    if (!old.size) return scheduleDraw();
+    // The old pieces go, so only the difference has to fit.
+    if (!canAddItem(d.canvas, pointCount) || d.canvas.items.length + d.canvas.ink.length - old.size + added.length > LIMITS.items) {
+      onNotice(t.full);
+      return scheduleDraw();
+    }
+    const removed = [];
+    d.canvas.ink.forEach((item, index) => {
+      if (old.has(item)) removed.push({ index, item });
+    });
+    d.canvas.ink = d.canvas.ink.filter((item) => !old.has(item));
+    d.canvas.ink.push(...added);
+    historyOf(d).record({ remove: removed, add: added });
+    state.selection = added;
+    changed();
+  }
+
+  function deleteSelection() {
+    const d = drawing();
+    if (!d || d.readOnly || state.gesture || !state.selection.length) return;
+    const chosen = new Set(state.selection);
+    const removed = [];
+    d.canvas.ink.forEach((item, index) => {
+      if (chosen.has(item)) removed.push({ index, item });
+    });
+    state.selection = [];
+    if (!removed.length) return drawBar();
+    d.canvas.ink = d.canvas.ink.filter((item) => !chosen.has(item));
+    historyOf(d).record({ remove: removed });
+    changed();
+  }
+
+  // Changes the colour of what is selected, as one step of the history.
+  function restyleSelection(patch) {
+    const d = drawing();
+    if (!d || d.readOnly || !state.selection.length) return;
+    const edits = [];
+    for (const item of state.selection) {
+      const before = {};
+      for (const key of Object.keys(patch)) before[key] = item[key];
+      if (Object.keys(patch).some((key) => item[key] !== patch[key])) edits.push({ item, before, after: { ...patch } });
+    }
+    if (!edits.length) return;
+    for (const edit of edits) Object.assign(edit.item, edit.after);
+    historyOf(d).record({ edit: edits });
+    changed();
   }
 
   function finish(cancelled) {
@@ -636,9 +825,16 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
         if (g.hit.has(item)) removed.push({ index, item });
       });
       d.canvas.ink = d.canvas.ink.filter((item) => !g.hit.has(item));
+      state.selection = state.selection.filter((item) => !g.hit.has(item));
       historyOf(d).record({ remove: removed });
       return changed();
     }
+    if (g.kind === "lasso") {
+      state.selection = inkInLoop(g.points);
+      drawBar();
+      return scheduleDraw();
+    }
+    if (g.kind === "move") return finishMove(d, g);
     const points = g.stroke.points;
     if (!points.length) return scheduleDraw();
     const nodes = blocks();
@@ -649,11 +845,7 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     const sheet = sheetBox();
     const rects = nodes.map((node) => blockRect(node, sheet));
     const pieces = splitByBlock(points, rects);
-    // A piece that starts on a picture follows the picture (textink.js).
-    const onPicture = (piece) => {
-      const picture = pictureRect(nodes[piece.block], sheet);
-      return picture && insideBox(piece.points[0][0], piece.points[0][1], picture) ? picture : null;
-    };
+    const onPicture = (piece) => pictureUnder(nodes, sheet, piece);
     if (!canAddItem(d.canvas, points.length + pieces.length) || d.canvas.items.length + d.canvas.ink.length + pieces.length > LIMITS.items) {
       onNotice(t.full);
       return scheduleDraw();
@@ -706,10 +898,23 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     historyOf(d);
     if (state.history[which](wrapper)) {
       d.canvas.ink = wrapper.items;
+      // What was selected may be gone or back in a different place now.
+      state.selection = [];
       changed();
     }
   }
   surface.addEventListener("keydown", (event) => {
+    if (state.selection.length && (event.key === "Delete" || event.key === "Backspace")) {
+      event.preventDefault();
+      deleteSelection();
+      return;
+    }
+    if (state.selection.length && event.key === "Escape") {
+      state.selection = [];
+      drawBar();
+      scheduleDraw();
+      return;
+    }
     if (!(event.ctrlKey || event.metaKey)) return;
     const key = event.key.toLowerCase();
     if (key === "z") {
@@ -761,6 +966,7 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
       state.visible = false;
       state.active = false;
       state.gesture = null;
+      state.selection = [];
       state.history = new DrawingHistory();
       applyVisibility();
     },
@@ -769,6 +975,7 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
       state.visible = true;
       state.active = true;
       state.tagsDirty = true;
+      state.selection = [];
       state.history = new DrawingHistory();
       applyVisibility();
       // Placed and sized right now, not on the next frame, so the very first touch already
@@ -780,6 +987,7 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     stop() {
       state.active = false;
       state.gesture = null;
+      state.selection = [];
       applyVisibility();
     },
     /** Says the text changed, so the blocks are measured and fingerprinted again. */
@@ -793,6 +1001,7 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     printClear,
     /** Redraws, for example after a different drawing was loaded. */
     redraw() {
+      state.selection = [];
       state.history = new DrawingHistory();
       drawBar();
       scheduleDraw();

@@ -55,3 +55,17 @@ test("a huge or hostile block is read quickly", () => {
   assert.equal(readFavorite(`---\n${"a".repeat(200000)}\n---\n`), false);
   assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms`);
 });
+
+test("archiving sets and removes one line and keeps the rest of the properties byte for byte", async () => {
+  const { readArchived, withArchived } = await import("../web/propertyrules.js");
+  assert.equal(withArchived("", true), "---\narchived: true\n---\n\n");
+  const marked = withArchived("---\nid: abc\ntags: [a, b]\nfavorite: true\n---\n\n", true);
+  assert.equal(marked, "---\nid: abc\ntags: [a, b]\nfavorite: true\narchived: true\n---\n\n");
+  assert.equal(readArchived(marked), true);
+  assert.equal(withArchived(marked, false), "---\nid: abc\ntags: [a, b]\nfavorite: true\n---\n\n");
+  assert.equal(readArchived("---\narchived: false\n---\n"), false);
+  assert.equal(readArchived("---\narchived:\n  - yes\n---\n"), false);
+  // A line that is a list is not ours to change.
+  assert.equal(withArchived("---\narchived:\n  - yes\n---\n", true), null);
+  assert.equal(withArchived("---\narchived: true\n", false), null);
+});

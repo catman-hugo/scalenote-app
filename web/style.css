@@ -913,6 +913,7 @@ body.block-dragging .float-bar { visibility: hidden; }
 .pen-charcoal { background: var(--pen-charcoal); }
 .pen-grey { background: var(--pen-grey); }
 .pen-silver { background: var(--pen-silver); }
+.pen-white { background: var(--pen-white); }
 .canvas-line { display: block; width: 16px; background: var(--text); border-radius: 999px; /* round ends, like the pen line it stands for */ }
 .canvas-line[data-size="0"] { height: 1px; }
 .canvas-line[data-size="1"] { height: 2px; }
@@ -1472,6 +1473,7 @@ body.block-dragging .float-bar { visibility: hidden; }
   --pen-charcoal: #373737;
   --pen-grey: #848e94;
   --pen-silver: #e3e3e3;
+  --pen-white: #ffffff;
   --sn-text-gray: #7d7a75;
   --sn-text-brown: #9f765a;
   --sn-text-orange: #bb6d28;
@@ -1873,8 +1875,8 @@ button.danger:hover { background: var(--bg-hover); }
 /* ---------- tags ---------- */
 
 .tag {
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--tag-colour, var(--accent));
+  background: color-mix(in srgb, var(--tag-colour, var(--accent)) 16%, transparent);
   border-radius: var(--radius);
   cursor: pointer;
 }
@@ -2733,3 +2735,31 @@ textarea.ev-field { width: 100%; resize: vertical; }
   .event-dialog { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 0; border-width: 1px 0 0; max-height: 92dvh; }
   .event-dialog::backdrop { background: rgb(0 0 0 / 0.4); }
 }
+
+/* Calendars from the internet (0.8.5) */
+.subs-title { margin: 0; font-size: var(--text-m, 1rem); font-weight: 600; }
+.dialog .subs-list { max-height: 14rem; }
+.subs-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); }
+.subs-row .icon-button { width: auto; flex: none; }
+.subs-row .ev-dot { flex: none; }
+.subs-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.subs-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subs-line { margin: 0; }
+.subs-notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow-y: auto; }
+
+/* Tag colours (0.8.5): a dot in the list and a row of colours for the open tag. */
+.tag-dot { flex: none; width: 0.625rem; height: 0.625rem; border-radius: 50%; background: var(--swatch); }
+.tag-colours { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-2) var(--space-3); }
+.tag-colour { width: 2rem; height: 2rem; min-width: 2rem; min-height: 2rem; flex: none; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--swatch, transparent); }
+.tag-colour[data-tag-colour="none"] { display: inline-flex; align-items: center; justify-content: center; color: var(--text-soft); }
+.tag-colour[data-tag-colour="none"] .icon { width: 0.875rem; height: 0.875rem; }
+.tag-colour[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 1px; }
+
+/* The Archive box (0.8.5): the same rows as the Tags box, with a button to take a page out. */
+.archive-list { list-style: none; margin: 0; padding: 0; max-height: 50dvh; overflow-y: auto; }
+.archive-row { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
+.archive-row .tag-page { flex: 1; min-width: 0; }
+#openArchive[hidden] { display: none; }
+.tag-rename { padding: var(--space-2) var(--space-3); }
+.tag-rename-form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.tag-rename-form .tags-filter { flex: 1 1 12rem; width: auto; margin: 0; }

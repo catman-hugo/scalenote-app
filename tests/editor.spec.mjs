@@ -2988,7 +2988,7 @@ await test("Ctrl+K opens the search box with recent pages and commands, and Esca
   assert.equal(await page.evaluate(() => document.activeElement.className), "palette-input");
   const texts = await rowTexts(page);
   assert.match(texts[0], /^Biology/, "the page that is open is not offered, the one before it is");
-  assert.deepEqual(texts.slice(1), ["New page", "New page from clipboard", "New folder", "Open settings", "Open trash", "Open tags", "Show or hide the page list", "Add or remove this page from favorites", "Show the history of this page", "Draw on the text of this page", "Switch between the text and the canvas of this page", "Show the text and the drawing of this page side by side", "Show or hide the markdown text of this page", "Export this page as markdown", "Print this page or save it as PDF"]);
+  assert.deepEqual(texts.slice(1), ["New page", "New page from clipboard", "New folder", "Open settings", "Open trash", "Open tags", "Open the archive", "Show or hide the page list", "Add or remove this page from favorites", "Archive this page or take it out of the archive", "Show the history of this page", "Draw on the text of this page", "Switch between the text and the canvas of this page", "Show the text and the drawing of this page side by side", "Show or hide the markdown text of this page", "Export this page as markdown", "Print this page or save it as PDF"]);
   assert.equal(await page.getAttribute(".palette-input", "role"), "combobox");
   assert.equal(await page.getAttribute("#palette .palette-list", "role"), "listbox");
   assert.equal(await page.getAttribute(".palette-row >> nth=0", "aria-selected"), "true");
@@ -3244,7 +3244,7 @@ await test("on a touch screen, holding still for longer opens the menu, and noth
   await page.waitForSelector(".context-menu", { timeout: 2000 });
   await send("touchEnd");
   await page.waitForTimeout(200);
-  assert.deepEqual(await page.locator(".context-menu .menu-item").allTextContents(), ["Rename", "Add cover", "Show “Linked from”", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
+  assert.deepEqual(await page.locator(".context-menu .menu-item").allTextContents(), ["Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
   assert.equal(await page.isVisible("#editor"), false, "lifting the finger did not open the page");
   assert.ok("Plan.md" in (await files(page)));
 }, { userAgent: ANDROID_UA, viewport: { width: 412, height: 860 }, hasTouch: true });
@@ -4452,6 +4452,158 @@ await test("the Tags box lists tags with page counts, nested tags count for thei
   assert.match(await page.textContent("#tags"), /No tag matches/);
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("#tags[open]").count(), 0);
+}, ctxOpts);
+
+await test("a tag can be given a colour: it shows in the Tags box and on the tag in a page, and is kept in the looks file", async (page) => {
+  await tagsVault(page);
+  await openTagged(page, "Tagged.md");
+  const chip = (name) => page.locator(`.note-body .tag[data-tag="${name}"]`).first();
+  assert.equal(await chip("Plan").evaluate((n) => n.style.getPropertyValue("--tag-colour")), "");
+  await page.click("#openTags");
+  await page.waitForSelector("#tags[open]");
+  await page.locator("#tags .tag-row", { hasText: "#plan" }).click();
+  await page.click("#tags .tag-colour[data-tag-colour='red']");
+  await page.waitForSelector("#tags .tag-row.selected .tag-dot:not([hidden])");
+  assert.equal(await page.locator("#tags .tag-colour[aria-pressed='true']").getAttribute("data-tag-colour"), "red");
+  const file = JSON.parse(await page.evaluate(() => window.__mock.folderIconsText()));
+  assert.deepEqual(file.icons[":tag:plan"], { style: "folder", colour: "red" });
+  await page.keyboard.press("Escape");
+  // The colour is by tag, not by spelling: the page writes "#Plan", the colour was given to "plan".
+  await page.waitForFunction(() => document.querySelector('.note-body .tag[data-tag="Plan"]')?.style.getPropertyValue("--tag-colour") === "#d9453b");
+  assert.equal(await chip("Plan").evaluate((n) => n.style.getPropertyValue("--tag-colour")), "#d9453b");
+  // Taking it away again.
+  await page.click("#openTags");
+  await page.locator("#tags .tag-row", { hasText: "#plan" }).click();
+  await page.click("#tags .tag-colour[data-tag-colour='none']");
+  await page.waitForSelector("#tags .tag-row.selected .tag-dot", { state: "hidden" });
+  assert.equal(await page.evaluate(() => window.__mock.folderIconsText()), '{"format":1,"icons":{}}');
+}, ctxOpts);
+
+await test("typing # suggests tags that already exist, once it is switched on in Settings", async (page) => {
+  await tagsVault(page);
+  await openTagged(page, "Tagged.md");
+  const menu = page.locator(".slash-menu .slash-item");
+  const typeAtEnd = async (text) => {
+    await page.click("#editor .note-body p:last-child");
+    await page.keyboard.press("End");
+    await page.keyboard.type(text);
+  };
+  // Off by default: nothing is read for it and nothing is shown.
+  await typeAtEnd(" #ot");
+  await page.waitForTimeout(250);
+  assert.equal(await menu.count(), 0, "off by default");
+  await page.click("#openSettings");
+  await page.click("#settingsTab-look");
+  assert.equal(await page.isChecked("#tagSuggest"), false);
+  await page.check("#tagSuggest");
+  await page.waitForFunction(() => JSON.parse(window.__mock.getSettings()).tagSuggest === true);
+  await page.click("#settings button.primary");
+  await typeAtEnd("her");
+  // "#other" is typed in full by now, so it is not offered again; "#oth" shows it.
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await menu.first().waitFor();
+  assert.deepEqual(await menu.allTextContents(), ["#other  ·  2 pages"]);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => /#other\s*$/.test(window.__mock.files.get("Tagged.md")));
+  assert.match(await page.textContent("#editor .note-body p:last-child"), /A last #tag line #other\s*$/);
+  assert.equal(await menu.count(), 0, "the list closes after a choice");
+  // A tag that does not exist yet: no list, and Enter makes a new line as usual.
+  await page.keyboard.type("#zzz");
+  await page.waitForTimeout(200);
+  assert.equal(await menu.count(), 0);
+  await page.keyboard.press("Enter");
+  assert.equal(await page.textContent("#editor .note-body p:last-child"), "", "Enter made a new line");
+  // A lone # (the start of a heading) offers nothing, and neither does code.
+  await page.keyboard.type("#");
+  await page.waitForTimeout(200);
+  assert.equal(await menu.count(), 0);
+}, ctxOpts);
+
+await test("a page can be archived: it leaves the page list and search, links to it still work, and it can be taken out again", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  const names = () => page.locator("#tree .tree-button .tree-label").allInnerTexts();
+  assert.deepEqual((await names()).sort(), ["Keep", "Old notes", "Other"]);
+  assert.equal(await page.isVisible("#openArchive"), false, "no Archive button while the archive is empty");
+  // Archive a page that is not open, from its right-click menu.
+  await page.locator("#tree .tree-button", { hasText: "Old notes" }).click({ button: "right" });
+  await page.click(".context-menu >> text=Archive");
+  await page.waitForFunction(() => !/Old notes/.test(document.getElementById("tree").textContent));
+  assert.match((await files(page))["Old notes.md"], /^---\nid: o1\ntags: \[plan\]\narchived: true\n---\n\nSome old words zebra\n$/);
+  assert.equal(await page.isVisible("#openArchive"), true);
+  // Search does not find it; the other page is found.
+  await page.keyboard.press("Control+k");
+  await page.fill("#palette input", "zebra");
+  await page.waitForSelector("#palette .palette-row");
+  const hits = await page.locator("#palette .palette-row").allInnerTexts();
+  assert.ok(hits.some((h) => /Other/.test(h)) && !hits.some((h) => /Old notes/.test(h)), JSON.stringify(hits));
+  await page.keyboard.press("Escape");
+  // A link to it still opens it, and it is not shown as a missing page.
+  await page.locator("#tree .tree-button", { hasText: "Keep" }).click();
+  await page.waitForSelector(".note-body .wikilink");
+  assert.equal(await page.locator(".note-body .wikilink.missing, .note-body .wikilink[data-missing]").count(), 0);
+  // The Archive box lists it; Take out puts it back.
+  await page.click("#openArchive");
+  await page.waitForSelector("#archiveBox[open] .archive-row");
+  assert.match(await page.textContent("#archiveBox .archive-list"), /Old notes/);
+  await page.click("#archiveBox .archive-row button >> text=Take out");
+  await page.waitForFunction(() => /No archived pages/.test(document.getElementById("archiveBox").textContent));
+  assert.equal((await files(page))["Old notes.md"], "---\nid: o1\ntags: [plan]\n---\n\nSome old words zebra\n");
+  await page.click("#archiveBox >> text=Close");
+  await page.waitForFunction(() => /Old notes/.test(document.getElementById("tree").textContent));
+  assert.equal(await page.isVisible("#openArchive"), false);
+}, { ...ctxOpts, files: { "Keep.md": "A page that links to [[Old notes]].\n", "Old notes.md": "---\nid: o1\ntags: [plan]\n---\n\nSome old words zebra\n", "Other.md": "Another zebra page\n" } });
+
+await test("a tag can be renamed or merged from the Tags box: pages change after a question, the colour follows, and a bad name is refused", async (page) => {
+  await tagsVault(page);
+  await page.click("#openTags");
+  await page.waitForSelector("#tags[open]");
+  await page.locator("#tags .tag-row", { hasText: "#plan" }).click();
+  await page.click("#tags .tag-colour[data-tag-colour='red']");
+  await page.waitForSelector("#tags .tag-row.selected .tag-dot:not([hidden])");
+  await page.click("#tags .tag-rename button >> nth=0");
+  // A name that is not a tag, and the same name, are refused with a sentence; nothing changes.
+  await page.fill("#tags .tag-rename input", "two words");
+  await page.click("#tags .tag-rename-form button[type=submit]");
+  assert.match(await page.textContent("#tags .tag-rename"), /letters, digits/);
+  await page.fill("#tags .tag-rename input", "plan");
+  await page.click("#tags .tag-rename-form button[type=submit]");
+  assert.match(await page.textContent("#tags .tag-rename"), /name it has now/);
+  const before = await files(page);
+  await page.fill("#tags .tag-rename input", "study");
+  assert.equal(await page.textContent("#tags .tag-rename-form button[type=submit]"), "Rename");
+  await page.click("#tags .tag-rename-form button[type=submit]");
+  // The question says how many pages it changes, and cancelling leaves every file as it was.
+  assert.match(await page.textContent("#tags .tag-rename"), /This changes 3 pages/);
+  await page.click("#tags .tag-rename >> text=Back");
+  await page.click("#tags .tag-rename >> text=Cancel");
+  assert.deepEqual(await files(page), before);
+  await page.click("#tags .tag-rename button >> nth=0");
+  await page.fill("#tags .tag-rename input", "#study");
+  await page.click("#tags .tag-rename-form button[type=submit]");
+  await page.click("#tags .tag-rename >> text=Change them");
+  await page.waitForSelector("#tags .tags-note >> text=Changed 3 pages");
+  const after = await files(page);
+  assert.match(after["Tagged.md"], /and #study\./);
+  assert.match(after["A.md"], /tags: \[study, School\/Maths\]/);
+  assert.match(after["School/B.md"], /about #study and #other/);
+  assert.equal(after["C.md"], before["C.md"]);
+  assert.equal(await page.locator("#tags .tag-row", { hasText: "#plan" }).count(), 0);
+  assert.equal(await page.locator("#tags .tag-row", { hasText: "#study" }).count(), 1);
+  // The colour of the old tag moved with it.
+  const icons = JSON.parse(await page.evaluate(() => window.__mock.folderIconsText()));
+  assert.deepEqual(Object.keys(icons.icons), [":tag:study"]);
+  // Merging into a tag that already exists says so on the button and in the question.
+  // The renamed tag stays open, so it can be renamed again straight away.
+  await page.click("#tags .tag-rename button >> nth=0");
+  await page.fill("#tags .tag-rename input", "other");
+  assert.equal(await page.textContent("#tags .tag-rename-form button[type=submit]"), "Merge");
+  await page.click("#tags .tag-rename-form button[type=submit]");
+  assert.match(await page.textContent("#tags .tag-rename"), /#other already exists/);
+  await page.click("#tags .tag-rename >> text=Change them");
+  await page.waitForSelector("#tags .tags-note >> text=Changed");
+  assert.equal(await page.locator("#tags .tag-row", { hasText: "#study" }).count(), 0);
+  assert.match((await page.locator("#tags .tag-row", { hasText: "#other" }).textContent()), /4 pages/);
 }, ctxOpts);
 
 await test("with no tags the Tags box says so, and a failing read says so calmly", async (page) => {
@@ -6233,7 +6385,7 @@ await test("the canvas colour dots are circles on a phone", async (page) => {
   await openCanvas(page);
   await page.click('.canvas-toolbar [data-menu="colour"]');
   const sizes = await swatchSizes(page, '.canvas-menu[data-menu="colour"]');
-  assert.equal(sizes.length, 16);
+  assert.equal(sizes.length, 17);
   for (const [w, h] of sizes) assert.equal(w, h, `a colour dot is ${w} by ${h}`);
   const [[w, h]] = await swatchSizes(page, '.canvas-toolbar [data-menu="colour"]');
   assert.equal(w, h, `the toolbar's colour dot is ${w} by ${h}`);
@@ -6588,7 +6740,7 @@ await test("a folder starts with the plain folder icon, and a page offers Colour
   await withFolderAndPage(page);
   assert.equal(await iconFile(page), null, "nothing is written until a choice is made");
   await rightClick(page, "Plan.md");
-  assert.deepEqual(await page.locator(".context-menu .menu-item").allTextContents(), ["Open in new tab", "Rename", "Add cover", "Show “Linked from”", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
+  assert.deepEqual(await page.locator(".context-menu .menu-item").allTextContents(), ["Open in new tab", "Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
 }, ctxOpts);
 
 await test("the Icon menu offers three styles and sixteen colours plus none, and a choice is saved to the hidden file", async (page) => {
@@ -7930,12 +8082,69 @@ await test("the eraser removes a stroke, undo brings it back, redo erases it aga
   await inkCount(0);
 }, ctxOpts);
 
+await test("the loop tool selects ink over the text, moves it to other words, colours it and deletes it", async (page) => {
+  await inkVault(page);
+  await startInk(page);
+  const inkNow = async () => {
+    await waitInkSaved(page);
+    return (await savedDrawing(page)).ink;
+  };
+  const first = await blockBox(page, 0);
+  const third = await blockBox(page, 2);
+  await inkPen(page, horizontalLine(first), "mouse", 1);
+  await inkPen(page, horizontalLine(third), "mouse", 2);
+  await page.waitForFunction(() => (JSON.parse(window.__mock.canvases.get("Sketch.md") || "{}").ink || []).length === 2);
+  const deleteButton = page.locator('.ink-bar button[aria-label="Delete what is selected"]');
+  assert.equal(await deleteButton.isDisabled(), true, "nothing is selected yet");
+  await page.click('.ink-bar button[aria-label="Select with a loop"]');
+  assert.equal(await page.getAttribute('.ink-bar button[aria-label="Select with a loop"]', "aria-pressed"), "true");
+  // A loop around the first line only.
+  const around = (b) => [[b.x - 4, b.y - 8, 0.5], [b.x + b.w + 4, b.y - 8, 0.5], [b.x + b.w + 4, b.y + b.h + 8, 0.5], [b.x - 4, b.y + b.h + 8, 0.5], [b.x - 4, b.y - 8, 0.5]];
+  await inkPen(page, around(first), "mouse", 3);
+  assert.equal(await deleteButton.isDisabled(), false, "the first line is selected");
+  // Colouring what is selected leaves the other line and the pen alone.
+  await page.click('.ink-bar [aria-label="Colour"]');
+  await page.click('.canvas-menu[data-ink-menu="colour"] .ink-colour[data-colour="red"]');
+  let ink = await inkNow();
+  await page.waitForFunction(() => (JSON.parse(window.__mock.canvases.get("Sketch.md")).ink || []).some((i) => i.color === "red"));
+  ink = (await savedDrawing(page)).ink;
+  assert.deepEqual(ink.map((i) => [i.anchor.block, i.color]).sort(), [[0, "red"], [2, "ink"]]);
+  assert.equal(await page.getAttribute('.ink-bar button[aria-label="Select with a loop"]', "aria-pressed"), "true", "still the loop tool");
+  // Dragging the selection down onto the second paragraph puts it on that paragraph's words.
+  const second = await blockBox(page, 1);
+  const from = [first.x + first.w / 2, first.y + first.h / 2];
+  const to = [from[0], second.y + second.h / 2];
+  await inkPen(page, [[...from, 0.5], [from[0], (from[1] + to[1]) / 2, 0.5], [...to, 0.5]], "mouse", 4);
+  await page.waitForFunction(() => (JSON.parse(window.__mock.canvases.get("Sketch.md")).ink || []).some((i) => i.color === "red" && i.anchor.block === 1));
+  ink = (await savedDrawing(page)).ink;
+  assert.deepEqual(ink.map((i) => [i.anchor.block, i.color]).sort(), [[1, "red"], [2, "ink"]], "moved, not copied");
+  assert.equal(await deleteButton.isDisabled(), false, "what was moved stays selected");
+  // One undo puts the line back where it was (still red).
+  await page.click('.ink-bar button[aria-label="Undo"]');
+  await page.waitForFunction(() => (JSON.parse(window.__mock.canvases.get("Sketch.md")).ink || []).some((i) => i.color === "red" && i.anchor.block === 0));
+  assert.equal(await deleteButton.isDisabled(), true, "undo lets go of the selection");
+  // A tap in empty space selects nothing; a loop and the delete button remove what is inside.
+  await inkPen(page, [[first.x + first.w - 3, first.y + first.h + 40, 0.5]], "mouse", 6);
+  assert.equal(await deleteButton.isDisabled(), true, "a tap selects nothing");
+  await inkPen(page, around(first), "mouse", 5);
+  assert.equal(await deleteButton.isDisabled(), false);
+  await deleteButton.click();
+  await page.waitForFunction(() => (JSON.parse(window.__mock.canvases.get("Sketch.md")).ink || []).length === 1);
+  assert.equal(await deleteButton.isDisabled(), true);
+  await page.click('.ink-bar button[aria-label="Undo"]');
+  await page.waitForFunction(() => (JSON.parse(window.__mock.canvases.get("Sketch.md")).ink || []).length === 2);
+  // Picking a colour with nothing selected goes back to the pen, as with the eraser.
+  await page.click('.ink-bar [aria-label="Colour"]');
+  await page.click('.canvas-menu[data-ink-menu="colour"] .ink-colour[data-colour="blue"]');
+  assert.equal(await page.getAttribute('.ink-bar button[aria-label="Pen"]', "aria-pressed"), "true");
+}, ctxOpts);
+
 await test("the text ink colour dots are circles on a phone", async (page) => {
   await inkVault(page);
   await startInk(page);
   await page.click('.ink-bar [aria-label="Colour"]');
   const sizes = await swatchSizes(page, '.canvas-menu[data-ink-menu="colour"]');
-  assert.equal(sizes.length, 16);
+  assert.equal(sizes.length, 17);
   for (const [w, h] of sizes) assert.equal(w, h, `a colour dot is ${w} by ${h}`);
 }, { ...ctxOpts, viewport: { width: 390, height: 800 }, userAgent: ANDROID_UA });
 
@@ -12499,6 +12708,145 @@ if (process.env.SHOTS_DIR && (!process.env.SHOTS_ONLY || process.env.SHOTS_ONLY 
       }
       await context.close();
     }
+  }
+}
+
+// ---------- calendars from the internet (0.8.5) ----------
+
+// A small calendar file with one event today, written for whatever day the test runs on.
+const calendarFile = (today) => {
+  const day = today.replaceAll("-", "");
+  return `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Study plan\r\nBEGIN:VEVENT\r\nUID:one@example.local\r\nSUMMARY:Self study block\r\nDTSTART;TZID=Europe/Amsterdam:${day}T090000\r\nDTEND;TZID=Europe/Amsterdam:${day}T103000\r\nLOCATION:Room 2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+};
+
+await test("calendars from the internet: add one, see its events read only, refresh, remove", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-grid");
+  const today = await todayIso(page);
+  const address = "https://calendar.example.local/private/secret-token/basic.ics";
+  await page.evaluate(([a, text]) => { window.__mock.calendarTexts[a] = text; }, [address, calendarFile(today)]);
+  await page.click("#calendarPage >> text=Calendars from the internet");
+  await page.waitForSelector("#eventBox[open] .subs-title");
+  assert.match(await page.textContent("#eventBox .subs-list"), /No calendars added yet/);
+  // A wrong address is explained and nothing is added.
+  await page.fill("#eventBox input[aria-label='Address']", "ftp://nowhere.example.local/a.ics");
+  await page.click("#eventBox >> text=Add calendar");
+  await page.waitForFunction(() => document.querySelector("#eventBox .dialog-error")?.textContent.length > 0);
+  assert.equal(await page.locator("#eventBox .subs-row").count(), 0);
+  // A good one: its name is kept, the address is cleared from the box, and the event shows.
+  await page.fill("#eventBox input[aria-label='Name']", "Study");
+  await page.fill("#eventBox input[aria-label='Address']", address);
+  await page.click("#eventBox >> text=Add calendar");
+  await page.waitForSelector("#eventBox .subs-row");
+  assert.equal(await page.inputValue("#eventBox input[aria-label='Address']"), "");
+  assert.match(await page.textContent("#eventBox .subs-list"), /Study/);
+  await page.click("#eventBox button[aria-label='Close']");
+  await page.waitForSelector("#calendarPage .cal-event:not([data-preview])");
+  assert.match(await page.textContent("#calendarPage .cal-event"), /09:00–10:30.*Self study block/);
+  // Nothing was written into the vault for it.
+  assert.deepEqual(Object.keys(await files(page)).filter((f) => f.startsWith("Calendar/")), []);
+  // Opening it shows the details and offers no way to change it.
+  await page.click("#calendarPage .cal-event-main");
+  await page.waitForSelector("#eventBox[open]");
+  const shown = await page.textContent("#eventBox");
+  assert.match(shown, /Self study block/);
+  assert.match(shown, /Room 2/);
+  assert.match(shown, /cannot be changed here/);
+  assert.equal(await page.locator("#eventBox #eventTitle, #eventBox >> text=Save").count(), 0);
+  await page.keyboard.press("Escape");
+  // Remove it: the events go, the vault is untouched.
+  await page.click("#calendarPage >> text=Calendars from the internet");
+  await page.click("#eventBox button[aria-label='Remove Study']");
+  await page.waitForFunction(() => /No calendars added yet/.test(document.querySelector("#eventBox .subs-list")?.textContent || ""));
+  await page.click("#eventBox button[aria-label='Close']");
+  await page.waitForFunction(() => !document.querySelector("#calendarPage .cal-event:not([data-preview])"));
+}, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
+
+// Screenshots of the screens added in 0.8.5; SHOTS_DIR_085 picks only these.
+const shots085 = process.env.SHOTS_DIR_085 || shots;
+if (shots085 && !process.env.SHOTS_ONLY && (!shots || !process.env.SHOTS_DIR_085 || true)) {
+  for (const scheme of ["light", "dark"]) {
+    const context = await browser.newContext({ viewport: { width: 1100, height: 760 }, colorScheme: scheme });
+    await context.addInitScript((text) => { window.__seedSettings = text; }, JSON.stringify(calendarUser()));
+    await context.addInitScript(() => { window.__seedFiles = { "Alpha.md": "a\n" }; });
+    await context.addInitScript({ path: path.join(here, "mock-backend.js") });
+    const page = await context.newPage();
+    await page.route("https://**/*", (route) => route.abort());
+    await page.goto(url);
+    await page.waitForSelector("#tree .tree-button");
+    await page.click("#openCalendar");
+    await page.waitForSelector("#calendarPage .cal-grid");
+    const today = await todayIso(page);
+    const address = "https://calendar.example.local/private/secret-token/basic.ics";
+    await page.evaluate(([a, text]) => { window.__mock.calendarTexts[a] = text; }, [address, calendarFile(today)]);
+    await page.click("#calendarPage >> text=Calendars from the internet");
+    await page.fill("#eventBox input[aria-label='Name']", "Study");
+    await page.fill("#eventBox input[aria-label='Address']", address);
+    await page.click("#eventBox >> text=Add calendar");
+    await page.waitForSelector("#eventBox .subs-row");
+    await page.screenshot({ path: `${shots085}/v085-${scheme}-1-calendars.png` });
+    await page.click("#eventBox button[aria-label='Close']");
+    await page.waitForSelector("#calendarPage .cal-event:not([data-preview])");
+    await page.screenshot({ path: `${shots085}/v085-${scheme}-2-calendar.png` });
+    await page.click("#calendarPage .cal-event-main");
+    await page.waitForSelector("#eventBox[open]");
+    await page.screenshot({ path: `${shots085}/v085-${scheme}-3-event.png` });
+    await context.close();
+  }
+}
+
+// Screenshots of the tags, archive, loop and suggestion screens added in 0.8.5.
+if (shots085 && !process.env.SHOTS_ONLY) {
+  for (const scheme of ["light", "dark"]) {
+    const context = await browser.newContext({ viewport: { width: 1100, height: 760 }, colorScheme: scheme });
+    await context.addInitScript((text) => { window.__seedSettings = text; }, JSON.stringify(existingUser({ updates: false, tagSuggest: true })));
+    await context.addInitScript({ path: path.join(here, "mock-backend.js") });
+    const page = await context.newPage();
+    await page.route("https://**/*", (route) => route.abort());
+    await page.goto(url);
+    await tagsVault(page);
+    await openTagged(page, "Tagged.md");
+    await page.click("#openTags");
+    await page.waitForSelector("#tags[open]");
+    await page.locator("#tags .tag-row", { hasText: "#plan" }).click();
+    await page.click("#tags .tag-colour[data-tag-colour='red']");
+    await page.locator("#tags .tag-row", { hasText: "#other" }).click();
+    await page.click("#tags .tag-colour[data-tag-colour='blue']");
+    await page.locator("#tags .tag-row", { hasText: "#plan" }).click();
+    await page.screenshot({ path: `${shots085}/v085-${scheme}-4-tags.png` });
+    await page.click("#tags .tag-rename button >> nth=0");
+    await page.keyboard.type("planning");
+    await page.screenshot({ path: `${shots085}/v085-${scheme}-5-rename.png` });
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#tags", { state: "hidden" });
+    // The archive box.
+    await page.locator("#tree .tree-button", { hasText: "Plain" }).click({ button: "right" });
+    await page.click(".context-menu >> text=Archive");
+    await page.waitForSelector("#openArchive:not([hidden])");
+    await page.click("#openArchive");
+    await page.waitForSelector("#archiveBox[open]");
+    await page.screenshot({ path: `${shots085}/v085-${scheme}-6-archive.png` });
+    await page.keyboard.press("Escape");
+    // Tag suggestions.
+    await page.click("#editor .note-body p:last-child");
+    await page.keyboard.press("End");
+    await page.keyboard.type(" #pl");
+    await page.waitForSelector(".slash-menu .slash-item");
+    await page.screenshot({ path: `${shots085}/v085-${scheme}-7-suggest.png` });
+    await page.keyboard.press("Escape");
+    // The loop over the text, and the colour menu with white.
+    await page.click("#inkButton");
+    await page.waitForSelector(".ink-bar:not([hidden])");
+    const first = await blockBox(page, 0);
+    await inkPen(page, horizontalLine(first), "mouse", 1);
+    await page.click('.ink-bar button[aria-label="Select with a loop"]');
+    await inkPen(page, [[first.x - 4, first.y - 8, 0.5], [first.x + first.w + 4, first.y - 8, 0.5], [first.x + first.w + 4, first.y + first.h + 8, 0.5], [first.x - 4, first.y + first.h + 8, 0.5], [first.x - 4, first.y - 8, 0.5]], "mouse", 2);
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: `${shots085}/v085-${scheme}-8-loop.png` });
+    await page.click('.ink-bar [aria-label="Colour"]');
+    await page.screenshot({ path: `${shots085}/v085-${scheme}-9-colours.png` });
+    await context.close();
   }
 }
 

@@ -169,12 +169,20 @@ pub fn front_favorite(text: &str) -> bool {
     lines.iter().find_map(|line| line.trim_end_matches(['\r', '\n']).strip_prefix("favorite:")).is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
 }
 
+/// True when the page's properties have `archived: true`.
+pub fn front_archived(text: &str) -> bool {
+    let Some(lines) = front_lines(text) else { return false };
+    lines.iter().find_map(|line| line.trim_end_matches(['\r', '\n']).strip_prefix("archived:")).is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageInfo {
     pub path: String,
     /// The page's tags, once each (no regard to case), the properties' tags first.
     pub tags: Vec<String>,
     pub favorite: bool,
+    /// `archived: true` in the properties: kept out of the page list and search by the interface.
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -192,11 +200,11 @@ fn page_info(path: &str, text: &str) -> PageInfo {
             tags.push(name);
         }
     }
-    PageInfo { path: path.to_string(), tags, favorite: front_favorite(text) }
+    PageInfo { path: path.to_string(), tags, favorite: front_favorite(text), archived: front_archived(text) }
 }
 
 impl Vault {
-    /// The tags and favourite mark of every page that has either. Hidden folders (the trash) are
+    /// The tags, favourite mark and archive mark of every page that has any. Hidden folders (the trash) are
     /// not read, and a page that is too big to open or is not valid text is skipped without an
     /// error, as in search.
     pub fn page_index(&self) -> Result<PageIndex> {
@@ -216,12 +224,169 @@ impl Vault {
             let Ok(bytes) = fs::read(&full) else { continue };
             let Ok(text) = String::from_utf8(bytes) else { continue };
             let info = page_info(&path, &text);
-            if info.favorite || !info.tags.is_empty() {
+            if info.favorite || info.archived || !info.tags.is_empty() {
                 pages.push(info);
             }
         }
         pages.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(PageIndex { pages, truncated })
+    }
+}
+
+// ---------- renaming and merging tags (0.8.5) ----------
+
+/// What a rename did: how many pages were changed, and how many could not be (changed by another
+/// program while it ran, too big, not valid text, or refused by the disk).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TagRenameReport {
+    pub changed: usize,
+    pub skipped: usize,
+    /// The folder was too big to read all of it, so some pages may still have the old tag.
+    pub truncated: bool,
+}
+
+/// If `name` is the tag `from_lower` or a tag inside it ("from/x"), the part after it ("" or "/x").
+/// Tags are matched without regard to case, and one letter may lower-case to several, so the
+/// match is made on the lower-cased text and mapped back letter by letter.
+fn rest_after<'a>(name: &'a str, from_lower: &str) -> Option<&'a str> {
+    let mut built = String::new();
+    for (at, c) in name.char_indices() {
+        if built == from_lower {
+            let rest = &name[at..];
+            return (rest.is_empty() || rest.starts_with('/')).then_some(rest);
+        }
+        built.extend(c.to_lowercase());
+        if !from_lower.starts_with(built.as_str()) {
+            return None;
+        }
+    }
+    (built == from_lower).then_some("")
+}
+
+fn renamed(name: &str, from_lower: &str, to: &str) -> Option<String> {
+    rest_after(name, from_lower).map(|rest| format!("{to}{rest}"))
+}
+
+// Rewrites the tag names in one value of the `tags:` property, keeping quotes, `#`, brackets,
+// commas and spaces exactly as they were.
+fn rewrite_names(value: &str, from_lower: &str, to: &str) -> String {
+    let separator = |c: char| c == ',' || c == '[' || c == ']' || c.is_whitespace();
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    while !rest.is_empty() {
+        let split = rest.find(|c| !separator(c)).unwrap_or(rest.len());
+        out.push_str(&rest[..split]);
+        rest = &rest[split..];
+        let end = rest.find(separator).unwrap_or(rest.len());
+        let token = &rest[..end];
+        let lead = token.len() - token.trim_start_matches(['"', '\'', '#']).len();
+        let core = token[lead..].trim_end_matches(['"', '\'']);
+        let name_end = lead + core.len();
+        match is_tag_name(core).then(|| renamed(core, from_lower, to)).flatten() {
+            Some(new_name) => {
+                out.push_str(&token[..lead]);
+                out.push_str(&new_name);
+                out.push_str(&token[name_end..]);
+            }
+            None => out.push_str(token),
+        }
+        rest = &rest[end..];
+    }
+    out
+}
+
+/// The properties block with its `tags:` entries renamed, and how many bytes it was. A page
+/// without a block comes back unchanged with 0.
+fn rename_front(text: &str, from_lower: &str, to: &str) -> (String, usize) {
+    let Some(inner) = front_lines(text) else { return (String::new(), 0) };
+    let is_fence = |line: &str| line.trim_end_matches(['\r', '\n']).trim_end_matches([' ', '\t']) == "---";
+    let mut lines = text.split_inclusive('\n');
+    let mut out = String::new();
+    let mut length = 0;
+    if let Some(first) = lines.next() {
+        out.push_str(first);
+        length += first.len();
+    }
+    let mut in_list = false;
+    let mut seen = 0;
+    for line in lines {
+        length += line.len();
+        if seen == inner.len() {
+            // The closing fence.
+            debug_assert!(is_fence(line));
+            out.push_str(line);
+            break;
+        }
+        seen += 1;
+        let ending_at = line.trim_end_matches(['\r', '\n']).len();
+        let (body, ending) = line.split_at(ending_at);
+        let key = body.strip_prefix("tags:").map(|v| ("tags:", v)).or_else(|| body.strip_prefix("tag:").map(|v| ("tag:", v)));
+        if let Some((name, value)) = key {
+            in_list = value.trim().is_empty();
+            out.push_str(name);
+            out.push_str(&rewrite_names(value, from_lower, to));
+            out.push_str(ending);
+        } else if in_list && body.trim_start().strip_prefix('-').is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t'])) {
+            let dash = body.len() - body.trim_start().len() + 1;
+            out.push_str(&body[..dash]);
+            out.push_str(&rewrite_names(&body[dash..], from_lower, to));
+            out.push_str(ending);
+        } else {
+            in_list = false;
+            out.push_str(line);
+        }
+    }
+    (out, length)
+}
+
+/// The text of a page with the tag `from` (and the tags inside it) renamed to `to`, in the
+/// properties and in the text. Everything else stays byte for byte. None when nothing changes.
+pub fn rename_tag_in(text: &str, from: &str, to: &str) -> Option<String> {
+    let from_lower = from.to_lowercase();
+    let (front, front_len) = if front_lines(text).is_some() { rename_front(text, &from_lower, to) } else { (String::new(), 0) };
+    let mut body = text[front_len..].to_string();
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    for tag in find_tags(&text[front_len..]) {
+        if let Some(new_name) = renamed(&tag.name, &from_lower, to) {
+            // `start` is the `#`, so the name begins one byte later.
+            edits.push((tag.start + 1, tag.end, new_name));
+        }
+    }
+    for (start, end, new_name) in edits.into_iter().rev() {
+        body.replace_range(start..end, &new_name);
+    }
+    let result = format!("{}{}", if front_len == 0 { "" } else { &front }, body);
+    (result != text).then_some(result)
+}
+
+impl Vault {
+    /// Renames the tag `from` to `to` in every page, also the tags inside it ("a/x" becomes
+    /// "b/x" when "a" becomes "b"). When `to` already is a tag this merges the two. Pages are
+    /// written one by one with the version that was read, so a page another program changed
+    /// meanwhile is skipped, not overwritten, and each changed page gets a history copy like any
+    /// save. The trash and hidden folders are not touched.
+    pub fn rename_tag(&self, from: &str, to: &str) -> Result<TagRenameReport> {
+        use crate::vault::{NoteVersion, VaultError};
+        let (from, to) = (from.trim_start_matches('#'), to.trim_start_matches('#'));
+        if !is_tag_name(from) || !is_tag_name(to) {
+            return Err(VaultError::InvalidPath);
+        }
+        let mut report = TagRenameReport::default();
+        for (path, full) in self.page_files(&mut report.truncated) {
+            let Ok(meta) = fs::metadata(&full) else { continue };
+            if meta.len() > MAX_NOTE_BYTES {
+                continue;
+            }
+            let Ok(bytes) = fs::read(&full) else { continue };
+            let version = NoteVersion::of(&bytes);
+            let Ok(text) = String::from_utf8(bytes) else { continue };
+            let Some(next) = rename_tag_in(&text, from, to) else { continue };
+            match self.write_note(&path, &next, Some(version)) {
+                Ok(_) => report.changed += 1,
+                Err(_) => report.skipped += 1,
+            }
+        }
+        Ok(report)
     }
 }
 
@@ -335,6 +500,95 @@ mod tests {
         }
         let vault = Vault::open(&dir).expect("open");
         (dir, vault)
+    }
+
+    fn renamed_text(text: &str, from: &str, to: &str) -> String {
+        rename_tag_in(text, from, to).unwrap_or_else(|| text.to_string())
+    }
+
+    #[test]
+    fn a_tag_is_renamed_in_the_text_and_everything_else_stays() {
+        let text = "Plan for #Plan and #plan/sub, not #planet or #plan2, `#plan` or [[Page#plan]].\n```\n#plan\n```\n";
+        assert_eq!(
+            renamed_text(text, "plan", "study"),
+            "Plan for #study and #study/sub, not #planet or #plan2, `#plan` or [[Page#plan]].\n```\n#plan\n```\n"
+        );
+        assert_eq!(rename_tag_in("nothing here #other\n", "plan", "study"), None);
+        // Only the case changes: that is a rename too.
+        assert_eq!(renamed_text("a #plan b\n", "plan", "Plan"), "a #Plan b\n");
+    }
+
+    #[test]
+    fn a_tag_is_renamed_in_every_form_of_the_properties() {
+        assert_eq!(renamed_text("---\nid: x\ntags: plan, Other\n---\n#plan\n", "plan", "study"), "---\nid: x\ntags: study, Other\n---\n#study\n");
+        assert_eq!(renamed_text("---\ntags: [\"Plan\", '#plan/x',other]\n---\n", "plan", "study"), "---\ntags: [\"study\", '#study/x',other]\n---\n");
+        assert_eq!(renamed_text("---\r\ntags:\r\n  - plan\r\n  - keep\r\nother: plan\r\n---\r\n", "plan", "study"), "---\r\ntags:\r\n  - study\r\n  - keep\r\nother: plan\r\n---\r\n");
+        // A line that only looks like a tag line, and a block that is not closed, are left alone.
+        assert_eq!(rename_tag_in("---\ntagsplan: plan\n---\n", "plan", "study"), None);
+        assert_eq!(rename_tag_in("---\ntags: plan\n", "plan", "study"), None);
+    }
+
+    #[test]
+    fn merging_into_an_existing_tag_and_odd_letters_work() {
+        assert_eq!(renamed_text("#a and #b and #a/x\n", "a", "b"), "#b and #b and #b/x\n");
+        assert_eq!(renamed_text("#Ünï and #ünï/x\n", "ünï", "u"), "#u and #u/x\n");
+        // A letter that lower-cases to two letters.
+        assert_eq!(renamed_text("#İx and #ix\n", "i̇x", "z"), "#z and #ix\n");
+        assert_eq!(renamed_text("no changes #abc\n", "ab", "c"), "no changes #abc\n");
+    }
+
+    #[test]
+    fn renaming_in_the_vault_changes_pages_with_a_history_copy_and_skips_what_it_must() {
+        let (dir, vault) = vault("rename", &[
+            ("A.md", "---\ntags: [plan]\n---\nWords #plan\n"),
+            ("School/B.md", "Another #Plan/maths\n"),
+            ("None.md", "no tag #other\n"),
+            ("Code.md", "```\n#plan\n```\n"),
+            (".trash/1-0/item.md", "#plan\n"),
+        ]);
+        fs::write(dir.join("Binary.md"), [0xff, 0xfe, b'#', b'p']).expect("binary page");
+        let report = vault.rename_tag("#plan", "study").expect("rename");
+        assert_eq!(report, TagRenameReport { changed: 2, skipped: 0, truncated: false });
+        assert_eq!(fs::read_to_string(dir.join("A.md")).expect("A"), "---\ntags: [study]\n---\nWords #study\n");
+        assert_eq!(fs::read_to_string(dir.join("School/B.md")).expect("B"), "Another #study/maths\n");
+        assert_eq!(fs::read_to_string(dir.join("None.md")).expect("None"), "no tag #other\n");
+        assert_eq!(fs::read_to_string(dir.join("Code.md")).expect("Code"), "```\n#plan\n```\n");
+        assert_eq!(fs::read_to_string(dir.join(".trash/1-0/item.md")).expect("trash"), "#plan\n");
+        assert_eq!(fs::read(dir.join("Binary.md")).expect("binary"), vec![0xff, 0xfe, b'#', b'p']);
+        // The page index now lists the new tag only.
+        let tags: Vec<String> = vault.page_index().expect("index").pages.iter().flat_map(|p| p.tags.clone()).collect();
+        assert!(tags.iter().all(|t| t.to_lowercase().starts_with("study") || t == "other"), "{tags:?}");
+        // The old text is kept in the page's history.
+        assert!(dir.join(".history").is_dir());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn renaming_refuses_names_that_are_not_tags() {
+        let (dir, vault) = vault("badrename", &[("A.md", "#plan\n")]);
+        for (from, to) in [("plan", ""), ("plan", "a b"), ("plan", "1984"), ("", "x"), ("pl<an", "x"), ("plan", &"x".repeat(101))] {
+            assert_eq!(vault.rename_tag(from, to), Err(crate::vault::VaultError::InvalidPath), "{from:?} {to:?}");
+        }
+        assert_eq!(fs::read_to_string(dir.join("A.md")).expect("A"), "#plan\n");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_archived_page_has_archived_true() {
+        assert!(front_archived("---\narchived: true\n---\n"));
+        assert!(front_archived("---\nid: x\r\narchived:   True \r\n---\r\n"));
+        for text in ["---\narchived: false\n---\n", "---\narchived: yes\n---\n", "---\n archived: true\n---\n", "archived: true\n", "---\narchived: true\n"] {
+            assert!(!front_archived(text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn an_archived_page_is_in_the_index_even_without_tags() {
+        let (dir, vault) = vault("archived", &[("Old.md", "---\narchived: true\n---\nnothing tagged\n"), ("New.md", "plain\n")]);
+        let index = vault.page_index().expect("index");
+        let shown: Vec<(String, bool)> = index.pages.iter().map(|p| (p.path.clone(), p.archived)).collect();
+        assert_eq!(shown, vec![("Old.md".to_string(), true)]);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -11,6 +11,7 @@ mod lock;
 mod secure;
 mod selfupdate;
 mod tray;
+mod calendars;
 mod capture;
 
 use scalenote_core::atomic::write_atomic;
@@ -724,6 +725,7 @@ struct PageInfoReply {
     path: String,
     tags: Vec<String>,
     favorite: bool,
+    archived: bool,
 }
 
 #[derive(Serialize)]
@@ -732,7 +734,7 @@ struct PageIndexReply {
     truncated: bool,
 }
 
-/// The tags and favourite mark of every page that has either. Like search it runs away from the
+/// The tags, favourite mark and archive mark of every page that has any. Like search it runs away from the
 /// main thread and does not keep the vault locked while it reads the pages.
 #[tauri::command(async)]
 fn page_index(state: State<AppState>) -> Result<PageIndexReply, String> {
@@ -741,8 +743,29 @@ fn page_index(state: State<AppState>) -> Result<PageIndexReply, String> {
     let index = vault.page_index().map_err(|e| code(e, &state, "page_index"))?;
     Ok(PageIndexReply {
         truncated: index.truncated,
-        pages: index.pages.into_iter().map(|p| PageInfoReply { path: p.path, tags: p.tags, favorite: p.favorite }).collect(),
+        pages: index.pages.into_iter().map(|p| PageInfoReply { path: p.path, tags: p.tags, favorite: p.favorite, archived: p.archived }).collect(),
     })
+}
+
+#[derive(Serialize)]
+struct TagRenameReply {
+    changed: usize,
+    skipped: usize,
+    truncated: bool,
+}
+
+/// Renames a tag in every page, or merges it into another tag (0.8.5). Like the page index it
+/// runs away from the main thread and does not keep the vault locked while it works; every page
+/// is written with the version it was read at, so a page changed meanwhile is skipped.
+#[tauri::command(async)]
+fn tag_rename(from: String, to: String, state: State<AppState>) -> Result<TagRenameReply, String> {
+    let root = with_vault(&state, "tag_rename", |vault| Ok(vault.root().to_path_buf()))?;
+    let vault = Vault::open(&root).map_err(|e| code(e, &state, "tag_rename"))?;
+    let report = vault.rename_tag(&from, &to).map_err(|e| code(e, &state, "tag_rename"))?;
+    if let Some(problem) = vault.take_history_problem() {
+        state.logger.log(Level::Warn, &format!("could not keep an older version: {problem}"));
+    }
+    Ok(TagRenameReply { changed: report.changed, skipped: report.skipped, truncated: report.truncated })
 }
 
 /// The interface logs short fixed messages through here. The length limit is applied again
@@ -1667,6 +1690,12 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            calendars::calsub_list,
+            calendars::calsub_add,
+            calendars::calsub_refresh,
+            calendars::calsub_edit,
+            calendars::calsub_remove,
+            calendars::calsub_read,
             capture::capture_pending,
             capture::capture_offer_text,
             capture::capture_android_file,
@@ -1759,6 +1788,7 @@ pub fn run() {
             search_vault,
             backlinks,
             page_index,
+            tag_rename,
             history_list,
             history_read,
             history_keep_now,

@@ -3,6 +3,8 @@
 
 import { buildTagList, clickTag, pageTitle, parentTags, tagRows } from "./tagindex.js";
 import { icon } from "./icons.js";
+import { COLOURS, COLOUR_HEX } from "./foldericons.js";
+import { isTagName } from "./tagrules.js";
 import { strings } from "./strings.js";
 
 // Drawing thousands of rows would make the box slow on a phone, so only this many are drawn.
@@ -24,9 +26,13 @@ const countText = (n) => (n === 1 ? strings.tags.pageCountOne : fill(strings.tag
 /**
  * Opens the Tags box in `dialog`. `load()` returns the page index ({ pages, truncated }),
  * `open(path)` opens a page, `onError(error)` logs a problem and returns the sentence to show,
- * and `select` is the tag to show first (when a tag in a page was clicked).
+ * and `select` is the tag to show first (when a tag in a page was clicked). `colours()` gives the
+ * tag colours ({ lower case name: colour name }) and `setColour(name, colour)` saves one and
+ * returns the colours now in effect, or null when it could not be saved. `rename(from, to)`
+ * renames a tag in every page (or merges it into another) and returns { changed, skipped,
+ * truncated }; without it the box has no Rename button.
  */
-export async function openTags(dialog, { load, open, onError, select }) {
+export async function openTags(dialog, { load, open, onError, select, colours = () => ({}), setColour = async () => null, rename = null }) {
   const t = strings.tags;
   let list = [];
   let truncated = false;
@@ -35,6 +41,9 @@ export async function openTags(dialog, { load, open, onError, select }) {
   let filter = "";
   // The main tags whose subtags are showing. Every main tag starts folded.
   let unfolded = new Set();
+  // The tag being renamed: { key, step: "ask" | "confirm", name, busy }.
+  let renaming = null;
+  let notice = "";
 
   const input = make("input", "tags-filter");
   // A plain text box, not type="search": in a search box the first Escape only clears the text.
@@ -66,6 +75,128 @@ export async function openTags(dialog, { load, open, onError, select }) {
     return pages;
   }
 
+  // The colours to pick from for the open tag: the sixteen of the folders and "No colour".
+  function colourRow(item) {
+    const row = make("div", "tag-colours");
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", fill(t.colourLabel, { tag: `#${item.name}` }));
+    const now = colours()[item.key] || "none";
+    for (const name of ["none", ...COLOURS]) {
+      const button = make("button", "tag-colour");
+      button.type = "button";
+      button.dataset.tagColour = name;
+      const label = name === "none" ? t.colourNone : strings.folderIcon.colours[name];
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.setAttribute("aria-pressed", String(name === now));
+      if (name !== "none") button.style.setProperty("--swatch", COLOUR_HEX[name]);
+      else button.append(icon("close"));
+      button.addEventListener("click", async () => {
+        const saved = await setColour(item.name, name);
+        message = saved ? "" : t.colourFailed;
+        drawList();
+        const again = listBox.querySelector(`.tag-colour[data-tag-colour="${name}"]`);
+        if (again) again.focus();
+      });
+      row.append(button);
+    }
+    return row;
+  }
+
+  const pagesText = (n) => (n === 1 ? t.pageCountOne : fill(t.pageCount, { count: n }));
+
+  // Rename or merge the open tag: ask for the new name, then say what it will change, then do it.
+  function renameRow(item) {
+    const box = make("div", "tag-rename");
+    if (!renaming || renaming.key !== item.key) {
+      const start = make("button", "", t.rename);
+      start.type = "button";
+      start.addEventListener("click", () => {
+        renaming = { key: item.key, step: "ask", name: item.name, busy: false };
+        notice = "";
+        drawList();
+        listBox.querySelector(".tag-rename input")?.select();
+      });
+      box.append(start);
+      return box;
+    }
+    const merges = (name) => list.some((other) => other.key === name.toLowerCase() && other.key !== item.key);
+    const wrong = make("p", "tags-error");
+    wrong.setAttribute("role", "alert");
+    wrong.hidden = true;
+    if (renaming.step === "ask") {
+      const form = make("form", "tag-rename-form");
+      form.noValidate = true;
+      const field = make("input", "tags-filter");
+      field.type = "text";
+      field.autocomplete = "off";
+      field.spellcheck = false;
+      field.maxLength = 101;
+      field.value = renaming.name;
+      field.setAttribute("aria-label", fill(t.renameLabel, { tag: `#${item.name}` }));
+      const go = make("button", "primary", merges(field.value) ? t.mergeDo : t.renameDo);
+      go.type = "submit";
+      field.addEventListener("input", () => (go.textContent = merges(field.value.trim().replace(/^#/, "")) ? t.mergeDo : t.renameDo));
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const name = field.value.trim().replace(/^#/, "");
+        if (!isTagName(name)) return void Object.assign(wrong, { hidden: false, textContent: t.renameBad });
+        if (name === item.name) return void Object.assign(wrong, { hidden: false, textContent: t.renameSame });
+        renaming = { ...renaming, step: "confirm", name };
+        drawList();
+        listBox.querySelector(".tag-rename .primary")?.focus();
+      });
+      const cancel = make("button", "", t.renameCancel);
+      cancel.type = "button";
+      cancel.addEventListener("click", () => {
+        renaming = null;
+        drawList();
+      });
+      form.append(field, go, cancel);
+      box.append(make("p", "setting-hint", t.renameHint), form, wrong);
+      return box;
+    }
+    const target = renaming.name;
+    const text = merges(target) ? fill(t.renameConfirmMerge, { pages: pagesText(item.pages.length), to: target, from: item.name }) : fill(t.renameConfirm, { pages: pagesText(item.pages.length) });
+    const yes = make("button", "primary", t.renameYes);
+    yes.type = "button";
+    yes.disabled = renaming.busy;
+    yes.addEventListener("click", async () => {
+      renaming.busy = true;
+      yes.disabled = true;
+      try {
+        const report = await rename(item.name, target);
+        notice = fill(t.renameDone, { pages: pagesText(report.changed) });
+        if (report.skipped) notice += " " + fill(t.renameSkipped, { count: report.skipped });
+        if (report.truncated) notice += " " + t.renameTruncated;
+        message = "";
+        selected = target.toLowerCase();
+        unfolded = new Set([...parentTags(selected)]);
+      } catch (error) {
+        message = onError(error) || t.renameFailed;
+        notice = "";
+      }
+      renaming = null;
+      try {
+        const index = await load();
+        list = buildTagList(index.pages);
+        truncated = Boolean(index.truncated);
+      } catch {
+        message = message || t.loadFailed;
+      }
+      drawList();
+    });
+    const back = make("button", "", t.renameBack);
+    back.type = "button";
+    back.addEventListener("click", () => {
+      renaming = { ...renaming, step: "ask" };
+      drawList();
+    });
+    box.append(make("p", "setting-hint", text), make("div", "dialog-actions", ""), wrong);
+    box.querySelector(".dialog-actions").append(back, yes);
+    return box;
+  }
+
   function drawList() {
     listBox.replaceChildren();
     if (message) {
@@ -73,6 +204,7 @@ export async function openTags(dialog, { load, open, onError, select }) {
       problem.setAttribute("role", "alert");
       listBox.append(problem);
     }
+    if (notice) listBox.append(make("p", "tags-note", notice));
     if (truncated) listBox.append(make("p", "tags-note", t.truncated));
     if (!list.length) {
       if (!message) listBox.append(make("p", "tags-empty", t.empty));
@@ -102,7 +234,11 @@ export async function openTags(dialog, { load, open, onError, select }) {
         row.dataset.parent = "";
       }
       const name = make("span", "tag-label");
-      name.append(arrow, make("span", "tag-name", `#${item.name}`));
+      const colour = colours()[item.key];
+      const dot = make("span", "tag-dot");
+      if (colour && COLOUR_HEX[colour]) dot.style.setProperty("--swatch", COLOUR_HEX[colour]);
+      else dot.hidden = true;
+      name.append(arrow, make("span", "tag-name", `#${item.name}`), dot);
       row.append(name, make("span", "tag-count", countText(item.pages.length)));
       row.addEventListener("click", () => {
         ({ unfolded, selected } = clickTag(item, unfolded, selected));
@@ -114,6 +250,8 @@ export async function openTags(dialog, { load, open, onError, select }) {
       row.dataset.key = item.key;
       li.append(row);
       if (open) {
+        li.append(colourRow(item));
+        if (rename) li.append(renameRow(item));
         li.append(pageRows(item));
         selectedRow = row;
       }
