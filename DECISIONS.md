@@ -1152,3 +1152,35 @@ Alternatives. Deleting a picture when it is removed from a page (rejected: histo
 
 Cost. A removed picture can stay on disk for about twice the time: while a version still names it, then in the Trash. The one-year limit of page history still applies with "For ever".
 
+## 2026-12-07: calendars from the internet are read only, kept off the vault and not synced
+
+Context. The owner keeps his subjects and self-study blocks in Google Calendar and wants to see them in ScaleNote.
+
+Decision. A subscription by address (Google's "secret address in iCal format"). Events are shown, never made into pages, never written to the vault and never synced; the list is per device. Adding an address is the opt-in, so nothing is fetched before that.
+
+Alternatives. Importing once into `Calendar/` pages (rejected: goes stale, and a second copy that could be edited and conflict). Signing in to Google (rejected: an account, a key to look after and a service that can change its terms).
+
+Cost. Each device needs the address added once. Changes cannot be made from ScaleNote.
+
+## 2026-12-07: the fetch is done in Rust with ureq and rustls
+
+Context. The web layer's security policy blocks outside addresses, and a calendar address is a secret and untrusted input.
+
+Decision. `scalenote-core` fetches with `ureq` 3.2.1 (pinned, rustls, no default features), https only in the app, 8 MiB, 25 s, 4 redirects, and the answer must start with `BEGIN:VCALENDAR`. Only an error code is logged, never the address.
+
+Alternatives. Fetching from the web layer (rejected: would widen the policy to every site). A system HTTP client (rejected: different on each platform).
+
+Cost. A new dependency. Plain http is allowed only in tests.
+
+## 2026-12-07: the secret address is kept in secure storage, not in the vault
+
+Decision. On Windows in the Credential Manager; elsewhere in a private file (mode 0600) under the app's own data folder, outside the vault and outside sync, since there is no common secure store there yet. The vault, logs and repository never hold it.
+
+Cost. On Linux and Android the file is protected by file permissions only. Resetting the secret address in Google makes the old one stop working; the calendar must be added again.
+
+## 2026-12-07: Android developer verification
+
+Context. Google will require apps installed on certified Android phones to be registered by package name and signing-key fingerprint, also for installs from a website (planned for 2027). The APK is signed with a fixed test key.
+
+Decision (pending the owner). Registration needs a package name Google has not seen; `org.scalenote.app` was refused on the free limited-distribution account as already existing. Choices: a full account ($25, identity check, keeps the name) or a new package name (a reinstall and a new pairing). A proper release key is to be made before 2.0.0. Nothing about this is changed in the code yet.
+
