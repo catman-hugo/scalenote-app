@@ -12,6 +12,7 @@ pub mod cleanup;
 pub mod foldericons;
 pub mod applock;
 pub mod backup;
+pub mod calsub;
 pub mod capture;
 pub mod base64;
 pub mod logger;
