@@ -2694,6 +2694,13 @@ await test("the Privacy tab explains in three cards where pages live and who can
   assert.doesNotMatch(text, /cloud|unhackable|100%|guarantee/i);
 }, { viewport: { width: 1100, height: 760 } });
 
+await test("An AppImage asks once about the app menu, and Settings has the switch", async (page) => {
+  await page.waitForSelector("#appMenuOffer[open]");
+  await page.click("#appMenuOffer .dialog-actions button:last-child");
+  await page.waitForFunction(() => window.__appMenu === "on");
+  await page.waitForFunction(() => JSON.parse(window.__mock.getSettings()).appMenuAsked === true);
+}, { settings: existingUser(), before: (page) => page.addInitScript(() => { window.__appMenu = "off"; }) });
+
 await test("This device: the tray and open-at-login switches start off, change the computer's side, and say so when that fails", async (page) => {
   await openSeeded(page, "T.md", "plain\n");
   await openSettingsTab(page, "device");

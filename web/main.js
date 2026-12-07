@@ -258,6 +258,8 @@ async function loadSettings() {
       keepSince: Number.isFinite(parsed.keepSince) && parsed.keepSince > 0 ? parsed.keepSince : 0,
       // The notes box after an update is shown unless turned off.
       showWhatsNew: parsed.showWhatsNew !== false,
+      // The AppImage asks once whether it should be in the app menu.
+      appMenuAsked: parsed.appMenuAsked === true,
       lastSeenVersion: typeof parsed.lastSeenVersion === "string" ? parsed.lastSeenVersion.slice(0, 20) : null,
       downloadedInApp: typeof parsed.downloadedInApp === "string" ? parsed.downloadedInApp.slice(0, 20) : "",
       lastUpdateCheck: Number.isFinite(parsed.lastUpdateCheck) ? parsed.lastUpdateCheck : 0,
@@ -906,6 +908,32 @@ function trayRows() {
     login.checked = on === true;
     login.disabled = false;
   }).catch((error) => logProblem("login list unreadable", error));
+  // Only an AppImage needs this switch: an installed copy is in the menu already.
+  const menu = document.createElement("input");
+  menu.type = "checkbox";
+  menu.id = "inAppMenu";
+  const menuRow = document.createElement("label");
+  menuRow.className = "setting-row";
+  menuRow.append(textElement("span", s.appMenu, "setting-label"), menu);
+  const menuHint = textElement("p", s.appMenuHint, "setting-hint");
+  menuRow.hidden = menuHint.hidden = true;
+  backend.appMenuStatus().then((state) => {
+    menu.checked = state === "on";
+    menuRow.hidden = menuHint.hidden = state !== "on" && state !== "off";
+  }).catch((error) => logProblem("app menu unreadable", error));
+  menu.addEventListener("change", async () => {
+    menu.disabled = true;
+    status.textContent = "";
+    try {
+      menu.checked = (await backend.appMenuSet(menu.checked)) === "on";
+    } catch (error) {
+      logProblem("app menu change failed", error);
+      menu.checked = !menu.checked;
+      status.textContent = s.appMenuFailed;
+    } finally {
+      menu.disabled = false;
+    }
+  });
   const trayRow = document.createElement("label");
   trayRow.className = "setting-row";
   trayRow.append(textElement("span", s.keepInTray, "setting-label"), tray);
@@ -918,6 +946,8 @@ function trayRows() {
     textElement("p", s.keepInTrayHint, "setting-hint"),
     loginRow,
     textElement("p", s.openAtLoginHint, "setting-hint"),
+    menuRow,
+    menuHint,
     status,
   ];
 }
@@ -1487,6 +1517,44 @@ function onInstallStatus(status) {
 async function openDownloadInBrowser() {
   if (offered.downloadUrl && (await tryOpen(offered.downloadUrl))) return;
   await openUrlOrWarn(offered.url);
+}
+
+// The first time an AppImage runs it asks whether it should be listed with the other apps.
+// Either answer, and closing the box, is remembered; Settings has the switch afterwards.
+async function offerAppMenu() {
+  if (isAndroid || app.settings.appMenuAsked) return;
+  let state;
+  try {
+    state = await backend.appMenuStatus();
+  } catch (error) {
+    logProblem("app menu unreadable", error);
+    return;
+  }
+  if (state !== "off") return;
+  const s = strings.settings;
+  const dialog = document.createElement("dialog");
+  dialog.id = "appMenuOffer";
+  const actions = document.createElement("div");
+  actions.className = "dialog-actions";
+  const later = buttonElement(s.appMenuLater, () => dialog.close());
+  const add = buttonElement(s.appMenuAdd, async () => {
+    dialog.close();
+    try {
+      await backend.appMenuSet(true);
+    } catch (error) {
+      logProblem("app menu change failed", error);
+      showBanner(s.appMenuFailed);
+    }
+  }, true);
+  actions.append(later, add);
+  dialog.append(textElement("p", s.appMenuAsk), actions);
+  document.body.append(dialog);
+  const closed = new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+  dialog.showModal();
+  await closed;
+  dialog.remove();
+  app.settings.appMenuAsked = true;
+  await saveSettings();
 }
 
 // After an update the new version's notes are shown once. A fresh install sees nothing.
@@ -4249,6 +4317,7 @@ async function start() {
   // Tells the sync service what kind of network this is (and again when it changes).
   watchNetwork((onWifi) => backend.syncSetOnWifi(onWifi));
   await showWhatsNewOnce(freshInstall);
+  await offerAppMenu();
   // Not awaited: looking for an update must never hold up opening the notes.
   learnSelfUpdate().then(checkQuietly);
   if (app.settings.vaultPath) {

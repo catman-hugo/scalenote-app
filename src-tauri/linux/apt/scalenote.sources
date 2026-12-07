@@ -1,0 +1,7 @@
+# ScaleNote's update source, added by the ScaleNote .deb.
+# New versions then show up in the system's update program.
+Types: deb
+URIs: https://raw.githubusercontent.com/catman-hugo/scalenote-app/apt/
+Suites: ./
+Architectures: amd64
+Signed-By: /usr/share/keyrings/scalenote.gpg
