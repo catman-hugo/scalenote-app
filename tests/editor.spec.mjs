@@ -8034,12 +8034,69 @@ await test("the eraser removes a stroke, undo brings it back, redo erases it aga
   await inkCount(0);
 }, ctxOpts);
 
+await test("the loop tool selects ink over the text, moves it to other words, colours it and deletes it", async (page) => {
+  await inkVault(page);
+  await startInk(page);
+  const inkNow = async () => {
+    await waitInkSaved(page);
+    return (await savedDrawing(page)).ink;
+  };
+  const first = await blockBox(page, 0);
+  const third = await blockBox(page, 2);
+  await inkPen(page, horizontalLine(first), "mouse", 1);
+  await inkPen(page, horizontalLine(third), "mouse", 2);
+  await page.waitForFunction(() => (JSON.parse(window.__mock.canvases.get("Sketch.md") || "{}").ink || []).length === 2);
+  const deleteButton = page.locator('.ink-bar button[aria-label="Delete what is selected"]');
+  assert.equal(await deleteButton.isDisabled(), true, "nothing is selected yet");
+  await page.click('.ink-bar button[aria-label="Select with a loop"]');
+  assert.equal(await page.getAttribute('.ink-bar button[aria-label="Select with a loop"]', "aria-pressed"), "true");
+  // A loop around the first line only.
+  const around = (b) => [[b.x - 4, b.y - 8, 0.5], [b.x + b.w + 4, b.y - 8, 0.5], [b.x + b.w + 4, b.y + b.h + 8, 0.5], [b.x - 4, b.y + b.h + 8, 0.5], [b.x - 4, b.y - 8, 0.5]];
+  await inkPen(page, around(first), "mouse", 3);
+  assert.equal(await deleteButton.isDisabled(), false, "the first line is selected");
+  // Colouring what is selected leaves the other line and the pen alone.
+  await page.click('.ink-bar [aria-label="Colour"]');
+  await page.click('.canvas-menu[data-ink-menu="colour"] .ink-colour[data-colour="red"]');
+  let ink = await inkNow();
+  await page.waitForFunction(() => (JSON.parse(window.__mock.canvases.get("Sketch.md")).ink || []).some((i) => i.color === "red"));
+  ink = (await savedDrawing(page)).ink;
+  assert.deepEqual(ink.map((i) => [i.anchor.block, i.color]).sort(), [[0, "red"], [2, "ink"]]);
+  assert.equal(await page.getAttribute('.ink-bar button[aria-label="Select with a loop"]', "aria-pressed"), "true", "still the loop tool");
+  // Dragging the selection down onto the second paragraph puts it on that paragraph's words.
+  const second = await blockBox(page, 1);
+  const from = [first.x + first.w / 2, first.y + first.h / 2];
+  const to = [from[0], second.y + second.h / 2];
+  await inkPen(page, [[...from, 0.5], [from[0], (from[1] + to[1]) / 2, 0.5], [...to, 0.5]], "mouse", 4);
+  await page.waitForFunction(() => (JSON.parse(window.__mock.canvases.get("Sketch.md")).ink || []).some((i) => i.color === "red" && i.anchor.block === 1));
+  ink = (await savedDrawing(page)).ink;
+  assert.deepEqual(ink.map((i) => [i.anchor.block, i.color]).sort(), [[1, "red"], [2, "ink"]], "moved, not copied");
+  assert.equal(await deleteButton.isDisabled(), false, "what was moved stays selected");
+  // One undo puts the line back where it was (still red).
+  await page.click('.ink-bar button[aria-label="Undo"]');
+  await page.waitForFunction(() => (JSON.parse(window.__mock.canvases.get("Sketch.md")).ink || []).some((i) => i.color === "red" && i.anchor.block === 0));
+  assert.equal(await deleteButton.isDisabled(), true, "undo lets go of the selection");
+  // A tap in empty space selects nothing; a loop and the delete button remove what is inside.
+  await inkPen(page, [[first.x + first.w - 3, first.y + first.h + 40, 0.5]], "mouse", 6);
+  assert.equal(await deleteButton.isDisabled(), true, "a tap selects nothing");
+  await inkPen(page, around(first), "mouse", 5);
+  assert.equal(await deleteButton.isDisabled(), false);
+  await deleteButton.click();
+  await page.waitForFunction(() => (JSON.parse(window.__mock.canvases.get("Sketch.md")).ink || []).length === 1);
+  assert.equal(await deleteButton.isDisabled(), true);
+  await page.click('.ink-bar button[aria-label="Undo"]');
+  await page.waitForFunction(() => (JSON.parse(window.__mock.canvases.get("Sketch.md")).ink || []).length === 2);
+  // Picking a colour with nothing selected goes back to the pen, as with the eraser.
+  await page.click('.ink-bar [aria-label="Colour"]');
+  await page.click('.canvas-menu[data-ink-menu="colour"] .ink-colour[data-colour="blue"]');
+  assert.equal(await page.getAttribute('.ink-bar button[aria-label="Pen"]', "aria-pressed"), "true");
+}, ctxOpts);
+
 await test("the text ink colour dots are circles on a phone", async (page) => {
   await inkVault(page);
   await startInk(page);
   await page.click('.ink-bar [aria-label="Colour"]');
   const sizes = await swatchSizes(page, '.canvas-menu[data-ink-menu="colour"]');
-  assert.equal(sizes.length, 16);
+  assert.equal(sizes.length, 17);
   for (const [w, h] of sizes) assert.equal(w, h, `a colour dot is ${w} by ${h}`);
 }, { ...ctxOpts, viewport: { width: 390, height: 800 }, userAgent: ANDROID_UA });
 
