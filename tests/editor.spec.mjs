@@ -12761,7 +12761,7 @@ await test("calendars from the internet: add one, see its events read only, refr
   await page.waitForFunction(() => /No calendars added yet/.test(document.querySelector("#eventBox .subs-list")?.textContent || ""));
   await page.click("#eventBox button[aria-label='Close']");
   await page.waitForFunction(() => !document.querySelector("#calendarPage .cal-event:not([data-preview])"));
-}, { settings: calendarUser(), files: { "Alpha.md": "a\n" } });
+}, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
 
 // Screenshots of the screens added in 0.8.5; SHOTS_DIR_085 picks only these.
 const shots085 = process.env.SHOTS_DIR_085 || shots;
