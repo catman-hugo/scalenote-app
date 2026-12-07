@@ -4472,6 +4472,47 @@ await test("a tag can be given a colour: it shows in the Tags box and on the tag
   assert.equal(await page.evaluate(() => window.__mock.folderIconsText()), '{"format":1,"icons":{}}');
 }, ctxOpts);
 
+await test("typing # suggests tags that already exist, once it is switched on in Settings", async (page) => {
+  await tagsVault(page);
+  await openTagged(page, "Tagged.md");
+  const menu = page.locator(".slash-menu .slash-item");
+  const typeAtEnd = async (text) => {
+    await page.click("#editor .note-body p:last-child");
+    await page.keyboard.press("End");
+    await page.keyboard.type(text);
+  };
+  // Off by default: nothing is read for it and nothing is shown.
+  await typeAtEnd(" #ot");
+  await page.waitForTimeout(250);
+  assert.equal(await menu.count(), 0, "off by default");
+  await page.click("#openSettings");
+  await page.click("#settingsTab-look");
+  assert.equal(await page.isChecked("#tagSuggest"), false);
+  await page.check("#tagSuggest");
+  await page.waitForFunction(() => JSON.parse(window.__mock.getSettings()).tagSuggest === true);
+  await page.click("#settings button.primary");
+  await typeAtEnd("her");
+  // "#other" is typed in full by now, so it is not offered again; "#oth" shows it.
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await menu.first().waitFor();
+  assert.deepEqual(await menu.allTextContents(), ["#other  ·  2 pages"]);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => /#other\s*$/.test(window.__mock.files.get("Tagged.md")));
+  assert.match(await page.textContent("#editor .note-body p:last-child"), /A last #tag line #other\s*$/);
+  assert.equal(await menu.count(), 0, "the list closes after a choice");
+  // A tag that does not exist yet: no list, and Enter makes a new line as usual.
+  await page.keyboard.type("#zzz");
+  await page.waitForTimeout(200);
+  assert.equal(await menu.count(), 0);
+  await page.keyboard.press("Enter");
+  assert.equal(await page.textContent("#editor .note-body p:last-child"), "", "Enter made a new line");
+  // A lone # (the start of a heading) offers nothing, and neither does code.
+  await page.keyboard.type("#");
+  await page.waitForTimeout(200);
+  assert.equal(await menu.count(), 0);
+}, ctxOpts);
+
 await test("a page can be archived: it leaves the page list and search, links to it still work, and it can be taken out again", async (page) => {
   await page.waitForSelector("#tree .tree-button");
   const names = () => page.locator("#tree .tree-button .tree-label").allInnerTexts();

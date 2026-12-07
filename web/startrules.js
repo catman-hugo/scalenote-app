@@ -25,6 +25,7 @@ export const RESETTABLE = {
   penKeyDown: "none",
   penKeyUp: "none",
   openIn: "text",
+  tagSuggest: false,
   snapShapes: true,
   pictureInk: false,
   onionSkin: false,

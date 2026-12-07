@@ -20,6 +20,7 @@ import { Plugin } from "@tiptap/pm/state";
 import { choosePicture, checkPicture, storePicture } from "./images.js";
 import { Highlight, Subscript, Superscript, Colour } from "./inlinemarks.js";
 import { Tags } from "./tags.js";
+import { TagSuggest } from "./tagsuggest.js";
 import { Wikilink } from "./wikilinks.js";
 import { ToggleFold } from "./togglefold.js";
 import { InlineMath, MathBlock } from "./math.js";
@@ -513,6 +514,7 @@ export function createEditor(element, onChange, options = {}) {
         renderPicker: () => renderSlashMenu(strings.wikilinks.noPages),
       }),
       Tags.configure({ open: options.openTag || (() => {}), colourOf: options.tagColour || (() => "") }),
+      TagSuggest.configure({ enabled: options.suggestTags || (() => false), names: options.tagNames || (() => []), render: () => renderSlashMenu("") }),
       InlineMath,
       MathBlock,
       FootnoteRef,

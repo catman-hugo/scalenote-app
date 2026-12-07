@@ -51,7 +51,8 @@ import { printAnimationBlocks, repaintAnimationBlocks } from "./animblock.js";
 import { newAnimation, takenIds } from "./animrules.js";
 import { parseFps } from "./animfence.js";
 import { keepPageId } from "./historyrules.js";
-import { favoritePaths, pageTitle } from "./tagindex.js";
+import { buildTagList, favoritePaths, pageTitle } from "./tagindex.js";
+import { findTags } from "./tagrules.js";
 import { readArchived, readFavorite, withArchived, withFavorite } from "./propertyrules.js";
 import { canMoveInto, enableTreeDrag } from "./treedrag.js";
 import { choosePicture, pathForVault, storePicture } from "./images.js";
@@ -102,7 +103,7 @@ const app = {
   calendar: null,
   // The page that was in split view before its Markdown or the pen over its text was opened.
   backToSplit: null,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, keepDays: KEEP_DEFAULT, keepSince: 0 },
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, keepDays: KEEP_DEFAULT, keepSince: 0 },
   entries: [],
   // Everything in the folder, and what of it belongs to the calendar and is not shown as pages.
   allEntries: [],
@@ -151,6 +152,8 @@ const app = {
   // The pages marked as favourites (paths), read from the page index and kept up to date when
   // the open page is marked or unmarked. A counter drops the answer of a slow, older request.
   favorites: new Set(),
+  // Every tag with its pages, for the "#" suggestions. Only filled while they are switched on.
+  tagList: [],
   indexRun: 0,
   backlinkRun: 0,
   backlinkTimer: 0,
@@ -257,6 +260,8 @@ async function loadSettings() {
       snapShapes: parsed.snapShapes !== false,
       // Ink on a picture keeps the colours of a light page in a dark theme. Off unless turned on.
       pictureInk: parsed.pictureInk === true,
+      // Suggest tags that already exist while typing "#". Off unless turned on.
+      tagSuggest: parsed.tagSuggest === true,
       onionSkin: parsed.onionSkin === true,
       canvasEdge: CANVAS_EDGES.includes(parsed.canvasEdge) ? parsed.canvasEdge : "open",
       // How long old versions, deleted items and unused pictures stay (see cleanUpOld).
@@ -566,6 +571,22 @@ function writingRows() {
   row.className = "setting-row";
   row.append(textElement("span", s.smartTyping, "setting-label"), box);
 
+  // Suggests tags that exist while typing "#". Off: nothing is read for it. Turning it on reads
+  // the tags of the pages once; they are kept in memory only.
+  const suggest = document.createElement("input");
+  suggest.type = "checkbox";
+  suggest.id = "tagSuggest";
+  suggest.checked = app.settings.tagSuggest;
+  suggest.addEventListener("change", () => {
+    app.settings.tagSuggest = suggest.checked;
+    saveSettings();
+    if (suggest.checked) void refreshIndex();
+    else app.tagList = [];
+  });
+  const suggestRow = document.createElement("label");
+  suggestRow.className = "setting-row";
+  suggestRow.append(textElement("span", s.tagSuggest, "setting-label"), suggest);
+
   // The three extra tools: each adds its own button at the bottom of the page list.
   const optional = [["calendar", "calendarOn", strings.calendar.setting], ["dailyNotes", "dailyOn", strings.daily.setting], ["templates", "templatesOn", strings.templates.setting]];
   const rows = optional.map(([key, id, label]) => {
@@ -587,7 +608,7 @@ function writingRows() {
     line.append(textElement("span", label, "setting-label"), check);
     return line;
   });
-  return [row, ...rows];
+  return [row, suggestRow, textElement("p", s.tagSuggestHint, "setting-hint"), ...rows];
 }
 
 function updateSettingsRows() {
@@ -2077,6 +2098,21 @@ function openFolderIconMenu(node, x, y, button) {
 
 // ---------- tags and favorites ----------
 
+// The tags the "#" suggestions can offer: the ones read from every page (kept in app.tagList), plus
+// any in the open page that were typed since, so a tag used a moment ago is offered again.
+function suggestionNames() {
+  const known = new Set(app.tagList.map((tag) => tag.key));
+  const extra = [];
+  const open = app.current ? app.current.path : "";
+  for (const { name } of app.editor ? findTags(app.editor.getText({ blockSeparator: "\n" })) : []) {
+    const key = name.toLowerCase();
+    if (known.has(key)) continue;
+    known.add(key);
+    extra.push({ key, name, pages: [open] });
+  }
+  return extra.length ? [...app.tagList, ...extra] : app.tagList;
+}
+
 // Reads which pages are favourites. It runs in the background after the page list is read; if it
 // fails the list simply keeps what it had, and the Tags box reads the files again when opened.
 async function refreshIndex() {
@@ -2088,6 +2124,7 @@ async function refreshIndex() {
     const changed = archived.size !== app.archived.size || [...archived].some((path) => !app.archived.has(path));
     app.archived = archived;
     app.favorites = new Set(favoritePaths(withoutCalendar(index.pages)));
+    app.tagList = app.settings.tagSuggest ? buildTagList(withoutCalendar(index.pages)) : [];
     if (changed) {
       applyArchive();
       drawTree();
@@ -4308,6 +4345,8 @@ async function start() {
   app.autosave = new Autosave({ delayMs: SAVE_DELAY_MS, save: saveCurrent, onStatus: setStatus });
   app.editor = createEditor(el("editor"), () => app.autosave.touch(), {
     smartTyping: () => app.settings.smartTyping,
+    suggestTags: () => app.settings.tagSuggest,
+    tagNames: suggestionNames,
     loadImage: (path) => backend.readAttachment(pathForVault(path)),
     loadWords: (path) => backend.readPageText(pathForVault(path)),
     canvasDrawing: inkDrawing,
