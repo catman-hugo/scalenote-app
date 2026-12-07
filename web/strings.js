@@ -614,7 +614,6 @@ export const strings = {
     openIn: "Open pages in",
     smartTyping: "Arrows as you type: -> becomes →",
     tagSuggest: "Suggest tags while typing #",
-    tagSuggestHint: "Typing # and a letter lists the tags you already use that start with it, with the number of pages. Nothing is sent anywhere; the tags are read from the pages on this device.",
     openInOptions: { text: "Text", canvas: "Canvas", split: "Split" },
     penButton: "Pen button",
     penButtonOptions: { erase: "Erases", select: "Selects with a loop", none: "Does nothing" },

@@ -2750,7 +2750,7 @@ textarea.ev-field { width: 100%; resize: vertical; }
 /* Tag colours (0.8.5): a dot in the list and a row of colours for the open tag. */
 .tag-dot { flex: none; width: 0.625rem; height: 0.625rem; border-radius: 50%; background: var(--swatch); }
 .tag-colours { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-2) var(--space-3); }
-.tag-colour { width: 1.5rem; height: 1.5rem; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--swatch, transparent); }
+.tag-colour { width: 2rem; height: 2rem; min-width: 2rem; min-height: 2rem; flex: none; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--swatch, transparent); }
 .tag-colour[data-tag-colour="none"] { display: inline-flex; align-items: center; justify-content: center; color: var(--text-soft); }
 .tag-colour[data-tag-colour="none"] .icon { width: 0.875rem; height: 0.875rem; }
 .tag-colour[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 1px; }

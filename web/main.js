@@ -608,7 +608,7 @@ function writingRows() {
     line.append(textElement("span", label, "setting-label"), check);
     return line;
   });
-  return [row, suggestRow, textElement("p", s.tagSuggestHint, "setting-hint"), ...rows];
+  return [row, suggestRow, ...rows];
 }
 
 function updateSettingsRows() {
