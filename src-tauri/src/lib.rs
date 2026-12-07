@@ -746,6 +746,27 @@ fn page_index(state: State<AppState>) -> Result<PageIndexReply, String> {
     })
 }
 
+#[derive(Serialize)]
+struct TagRenameReply {
+    changed: usize,
+    skipped: usize,
+    truncated: bool,
+}
+
+/// Renames a tag in every page, or merges it into another tag (0.8.5). Like the page index it
+/// runs away from the main thread and does not keep the vault locked while it works; every page
+/// is written with the version it was read at, so a page changed meanwhile is skipped.
+#[tauri::command(async)]
+fn tag_rename(from: String, to: String, state: State<AppState>) -> Result<TagRenameReply, String> {
+    let root = with_vault(&state, "tag_rename", |vault| Ok(vault.root().to_path_buf()))?;
+    let vault = Vault::open(&root).map_err(|e| code(e, &state, "tag_rename"))?;
+    let report = vault.rename_tag(&from, &to).map_err(|e| code(e, &state, "tag_rename"))?;
+    if let Some(problem) = vault.take_history_problem() {
+        state.logger.log(Level::Warn, &format!("could not keep an older version: {problem}"));
+    }
+    Ok(TagRenameReply { changed: report.changed, skipped: report.skipped, truncated: report.truncated })
+}
+
 /// The interface logs short fixed messages through here. The length limit is applied again
 /// by the logger.
 #[tauri::command]
@@ -1763,6 +1784,7 @@ pub fn run() {
             search_vault,
             backlinks,
             page_index,
+            tag_rename,
             history_list,
             history_read,
             history_keep_now,

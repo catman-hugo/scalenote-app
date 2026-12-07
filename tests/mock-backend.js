@@ -631,6 +631,22 @@
       }
       return { pages, truncated: false };
     },
+    // A simple stand-in for the rename: the real rules (code, links, properties in every form) are
+    // tested in Rust. This one only knows "#name" in the text and a "tags:" line.
+    tag_rename: ({ from, to }) => {
+      const bare = (n) => n.replace(/^#/, "");
+      const ok = (n) => /^[\p{L}\p{N}_\-/]+$/u.test(n) && /\P{N}/u.test(n);
+      if (!ok(bare(from)) || !ok(bare(to))) fail("invalid_path");
+      const escape = (n) => n.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+      const text = new RegExp(`(^|\\s)#${escape(bare(from))}(?=/|[^\\p{L}\\p{N}_\\-/]|$)`, "giu");
+      const front = new RegExp(`(?<=^tags:[^\\n]*?)(?<![\\p{L}\\p{N}_\\-/])${escape(bare(from))}(?![\\p{L}\\p{N}_\\-])`, "gimu");
+      let changed = 0;
+      for (const [path, content] of [...files]) {
+        const next = content.replace(text, (_, lead) => `${lead}#${bare(to)}`).replace(front, bare(to));
+        if (next !== content) { files.set(path, next); changed++; }
+      }
+      return { changed, skipped: 0, truncated: false };
+    },
     read_attachment: ({ path }) => { if (!attachments.has(path)) fail("not_found"); return `data:${path.endsWith(".pdf") ? "application/pdf" : path.endsWith(".jpg") ? "image/jpeg" : "image/png"};base64,` + attachments.get(path); },
     // Page words beside a picture. The real rules (only beside an existing picture) are tested in Rust.
     write_page_text: ({ picture, text }) => {

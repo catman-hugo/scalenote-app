@@ -35,7 +35,7 @@ import { icon } from "./icons.js";
 import { renderTree } from "./sidebar.js";
 import { openIconMenu } from "./iconmenu.js";
 import { COLOURS, COLOUR_HEX, has, parseIcons, withIcon, withRenamed } from "./foldericons.js";
-import { hexOfTag, tagColours, withTagColour } from "./tagcolours.js";
+import { hexOfTag, tagColours, withTagColour, withTagMoved } from "./tagcolours.js";
 import { openArchive } from "./archivedialog.js";
 import { openContextMenu } from "./contextmenu.js";
 import { openPalette, SEARCH_LIMIT } from "./palette.js";
@@ -2248,6 +2248,17 @@ function currentTagColours() {
   return tagColourCache;
 }
 
+// Renames a tag in every page (or merges it into another). The colour of the old tag moves to the
+// new one, unless the new one already has its own. Pages are read again afterwards, since the
+// open one may have changed too.
+async function renameTag(from, to) {
+  if (app.autosave) await app.autosave.flush();
+  const report = await backend.tagRename(from, to);
+  await changeFolderIcons((parsed) => withTagMoved(parsed, from, to));
+  await refreshAfterOutsideChange(true);
+  return report;
+}
+
 // The Tags box. The open page is saved first, so a tag that was just typed is in the list.
 async function openTagsDialog(select) {
   if (app.autosave) await app.autosave.flush();
@@ -2255,6 +2266,7 @@ async function openTagsDialog(select) {
   const done = () => app.editor?.commands.refreshTags();
   el("tags").addEventListener("close", done, { once: true });
   return openTags(el("tags"), {
+    rename: renameTag,
     colours: currentTagColours,
     setColour: async (name, colour) => {
       const saved = await changeFolderIcons((parsed) => withTagColour(parsed, name, colour));

@@ -168,6 +168,7 @@ export const backend = {
   backlinks: (path) => call("backlinks", { path }),
   // The pages that have tags or are favourites: { pages: [{ path, tags: [name, ...], favorite }], truncated }.
   pageIndex: () => call("page_index"),
+  tagRename: (from, to) => call("tag_rename", { from, to }),
   // Older versions of a page, newest first: [{ id, time (seconds), size }]. The id is passed to historyRead.
   historyList: (path) => call("history_list", { path }),
   historyRead: (path, id) => call("history_read", { path, id }),

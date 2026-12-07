@@ -4506,6 +4506,58 @@ await test("a page can be archived: it leaves the page list and search, links to
   assert.equal(await page.isVisible("#openArchive"), false);
 }, { ...ctxOpts, files: { "Keep.md": "A page that links to [[Old notes]].\n", "Old notes.md": "---\nid: o1\ntags: [plan]\n---\n\nSome old words zebra\n", "Other.md": "Another zebra page\n" } });
 
+await test("a tag can be renamed or merged from the Tags box: pages change after a question, the colour follows, and a bad name is refused", async (page) => {
+  await tagsVault(page);
+  await page.click("#openTags");
+  await page.waitForSelector("#tags[open]");
+  await page.locator("#tags .tag-row", { hasText: "#plan" }).click();
+  await page.click("#tags .tag-colour[data-tag-colour='red']");
+  await page.waitForSelector("#tags .tag-row.selected .tag-dot:not([hidden])");
+  await page.click("#tags .tag-rename button >> nth=0");
+  // A name that is not a tag, and the same name, are refused with a sentence; nothing changes.
+  await page.fill("#tags .tag-rename input", "two words");
+  await page.click("#tags .tag-rename-form button[type=submit]");
+  assert.match(await page.textContent("#tags .tag-rename"), /letters, digits/);
+  await page.fill("#tags .tag-rename input", "plan");
+  await page.click("#tags .tag-rename-form button[type=submit]");
+  assert.match(await page.textContent("#tags .tag-rename"), /name it has now/);
+  const before = await files(page);
+  await page.fill("#tags .tag-rename input", "study");
+  assert.equal(await page.textContent("#tags .tag-rename-form button[type=submit]"), "Rename");
+  await page.click("#tags .tag-rename-form button[type=submit]");
+  // The question says how many pages it changes, and cancelling leaves every file as it was.
+  assert.match(await page.textContent("#tags .tag-rename"), /This changes 3 pages/);
+  await page.click("#tags .tag-rename >> text=Back");
+  await page.click("#tags .tag-rename >> text=Cancel");
+  assert.deepEqual(await files(page), before);
+  await page.click("#tags .tag-rename button >> nth=0");
+  await page.fill("#tags .tag-rename input", "#study");
+  await page.click("#tags .tag-rename-form button[type=submit]");
+  await page.click("#tags .tag-rename >> text=Change them");
+  await page.waitForSelector("#tags .tags-note >> text=Changed 3 pages");
+  const after = await files(page);
+  assert.match(after["Tagged.md"], /and #study\./);
+  assert.match(after["A.md"], /tags: \[study, School\/Maths\]/);
+  assert.match(after["School/B.md"], /about #study and #other/);
+  assert.equal(after["C.md"], before["C.md"]);
+  assert.equal(await page.locator("#tags .tag-row", { hasText: "#plan" }).count(), 0);
+  assert.equal(await page.locator("#tags .tag-row", { hasText: "#study" }).count(), 1);
+  // The colour of the old tag moved with it.
+  const icons = JSON.parse(await page.evaluate(() => window.__mock.folderIconsText()));
+  assert.deepEqual(Object.keys(icons.icons), [":tag:study"]);
+  // Merging into a tag that already exists says so on the button and in the question.
+  // The renamed tag stays open, so it can be renamed again straight away.
+  await page.click("#tags .tag-rename button >> nth=0");
+  await page.fill("#tags .tag-rename input", "other");
+  assert.equal(await page.textContent("#tags .tag-rename-form button[type=submit]"), "Merge");
+  await page.click("#tags .tag-rename-form button[type=submit]");
+  assert.match(await page.textContent("#tags .tag-rename"), /#other already exists/);
+  await page.click("#tags .tag-rename >> text=Change them");
+  await page.waitForSelector("#tags .tags-note >> text=Changed");
+  assert.equal(await page.locator("#tags .tag-row", { hasText: "#study" }).count(), 0);
+  assert.match((await page.locator("#tags .tag-row", { hasText: "#other" }).textContent()), /4 pages/);
+}, ctxOpts);
+
 await test("with no tags the Tags box says so, and a failing read says so calmly", async (page) => {
   await page.waitForSelector("#newNote");
   await page.click("#openTags");
