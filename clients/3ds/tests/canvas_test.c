@@ -55,6 +55,12 @@ static void test_drawing(void) {
     CHECK(canvas_parse(old, strlen(old), &d) && d.items.count == 1 && d.items.items[0].colour == PEN_INK);
     canvas_free(&d);
 
+    // True white (0.8.5) is the last pen colour and is drawn as pure white.
+    const char* white = "{\"format\":2,\"items\":[{\"tool\":\"pen\",\"color\":\"white\",\"width\":4,\"points\":[[1,1,0.5],[9,9,0.5]]}]}";
+    CHECK(canvas_parse(white, strlen(white), &d) && d.items.count == 1 && !d.partial && d.items.items[0].colour == PEN_COLOUR_COUNT - 1);
+    CHECK(PEN_RGB[PEN_COLOUR_COUNT - 1] == 0xffffff);
+    canvas_free(&d);
+
     // Not a drawing at all.
     CHECK(!canvas_parse("[1,2", 4, &d));
     CHECK(!canvas_parse("", 0, &d));

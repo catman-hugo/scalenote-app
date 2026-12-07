@@ -913,6 +913,7 @@ body.block-dragging .float-bar { visibility: hidden; }
 .pen-charcoal { background: var(--pen-charcoal); }
 .pen-grey { background: var(--pen-grey); }
 .pen-silver { background: var(--pen-silver); }
+.pen-white { background: var(--pen-white); }
 .canvas-line { display: block; width: 16px; background: var(--text); border-radius: 999px; /* round ends, like the pen line it stands for */ }
 .canvas-line[data-size="0"] { height: 1px; }
 .canvas-line[data-size="1"] { height: 2px; }
@@ -1472,6 +1473,7 @@ body.block-dragging .float-bar { visibility: hidden; }
   --pen-charcoal: #373737;
   --pen-grey: #848e94;
   --pen-silver: #e3e3e3;
+  --pen-white: #ffffff;
   --sn-text-gray: #7d7a75;
   --sn-text-brown: #9f765a;
   --sn-text-orange: #bb6d28;

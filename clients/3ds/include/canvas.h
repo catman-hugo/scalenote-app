@@ -13,7 +13,7 @@
 #define CANVAS_ID 17
 
 // The pen colours, in the order of web/canvasrules.js PEN_COLOURS. "ink" follows the theme.
-#define PEN_COLOUR_COUNT 16
+#define PEN_COLOUR_COUNT 17
 #define PEN_INK 12
 extern const char* const PEN_NAMES[PEN_COLOUR_COUNT];
 extern const unsigned PEN_RGB[PEN_COLOUR_COUNT];  // 0xRRGGBB; ink is the light theme's text

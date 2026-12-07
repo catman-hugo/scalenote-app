@@ -10,11 +10,13 @@ const char* const PEN_NAMES[PEN_COLOUR_COUNT] = {
     "yellow", "orange", "pink", "red", "indigo", "purple",
     "raspberry", "navy", "blue", "sky", "green", "lime",
     "ink", "charcoal", "grey", "silver",
+    "white",
 };
 const unsigned PEN_RGB[PEN_COLOUR_COUNT] = {
     0xffc20e, 0xf7630c, 0xf50057, 0xe81123, 0x5c2d91, 0xb4009e,
     0xcc0066, 0x00539c, 0x009fdb, 0x33ccff, 0x008a3b, 0x66cc00,
     0x1a1816, 0x373737, 0x848e94, 0xe3e3e3,
+    0xffffff,
 };
 
 #define LIMIT_COORDINATE 1000000.0

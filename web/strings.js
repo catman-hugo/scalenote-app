@@ -681,7 +681,7 @@ export const strings = {
     colours: {
       yellow: "Yellow", orange: "Orange", pink: "Pink", red: "Red", indigo: "Dark purple", purple: "Purple",
       raspberry: "Raspberry", navy: "Dark blue", blue: "Blue", sky: "Light blue", green: "Green", lime: "Light green",
-      ink: "Black or white (follows the theme)", charcoal: "Dark grey", grey: "Grey", silver: "Light grey",
+      ink: "Black or white (follows the theme)", charcoal: "Dark grey", grey: "Grey", silver: "Light grey", white: "White",
     },
     widthPixels: "Line thickness in pixels",
     pixelUnit: "px",
