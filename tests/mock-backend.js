@@ -697,6 +697,7 @@
     },
   };
   window.__mock = {
+    folderIconsText: () => folderIcons.text,
     drawingHistory, cleanUps, calendarSubs, calendarTexts: {},
     offline,
     incoming,

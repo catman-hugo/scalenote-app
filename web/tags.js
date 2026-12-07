@@ -36,12 +36,16 @@ function tagsIn(block, start) {
   return findTags(text).map((tag) => ({ name: tag.name, from: where[tag.start], to: where[tag.end - 1] + 1 }));
 }
 
-function markTags(doc) {
+function markTags(doc, colourOf) {
   const marks = [];
   doc.descendants((node, pos) => {
     if (node.isTextblock) {
       if (!node.type.spec.code && node.textContent.includes("#")) {
-        for (const tag of tagsIn(node, pos + 1)) marks.push(Decoration.inline(tag.from, tag.to, { class: "tag", "data-tag": tag.name }));
+        for (const tag of tagsIn(node, pos + 1)) {
+          // The colour reaches the page only as a value taken from the fixed colour list (tagcolours.js).
+          const colour = colourOf(tag.name);
+          marks.push(Decoration.inline(tag.from, tag.to, colour ? { class: "tag", "data-tag": tag.name, style: `--tag-colour: ${colour}` } : { class: "tag", "data-tag": tag.name }));
+        }
       }
       return false;
     }
@@ -54,7 +58,17 @@ export const Tags = Extension.create({
   name: "tagMarks",
 
   addOptions() {
-    return { open: () => {} };
+    return { open: () => {}, colourOf: () => "" };
+  },
+
+  // Draws the tags again, for when a colour was changed and the text was not.
+  addCommands() {
+    return {
+      refreshTags: () => ({ tr, dispatch }) => {
+        if (dispatch) dispatch(tr.setMeta(markKey, true));
+        return true;
+      },
+    };
   },
 
   addProseMirrorPlugins() {
@@ -63,8 +77,8 @@ export const Tags = Extension.create({
       new Plugin({
         key: markKey,
         state: {
-          init: (_config, state) => markTags(state.doc),
-          apply: (tr, old, _before, state) => (tr.docChanged ? markTags(state.doc) : old),
+          init: (_config, state) => markTags(state.doc, options.colourOf),
+          apply: (tr, old, _before, state) => (tr.docChanged || tr.getMeta(markKey) ? markTags(state.doc, options.colourOf) : old),
         },
         props: {
           decorations: (state) => markKey.getState(state),

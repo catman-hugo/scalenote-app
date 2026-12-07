@@ -35,6 +35,7 @@ import { icon } from "./icons.js";
 import { renderTree } from "./sidebar.js";
 import { openIconMenu } from "./iconmenu.js";
 import { COLOURS, COLOUR_HEX, has, parseIcons, withIcon, withRenamed } from "./foldericons.js";
+import { hexOfTag, tagColours, withTagColour } from "./tagcolours.js";
 import { openContextMenu } from "./contextmenu.js";
 import { openPalette, SEARCH_LIMIT } from "./palette.js";
 import { openTrash } from "./trashdialog.js";
@@ -2141,10 +2142,29 @@ function toggleFavorite() {
   drawFavorite();
 }
 
+// The tag colours out of the folder looks file, worked out again only when the file was read again.
+let tagColourSource = null;
+let tagColourCache = Object.create(null);
+function currentTagColours() {
+  if (tagColourSource !== app.folderIcons) {
+    tagColourSource = app.folderIcons;
+    tagColourCache = tagColours(app.folderIcons);
+  }
+  return tagColourCache;
+}
+
 // The Tags box. The open page is saved first, so a tag that was just typed is in the list.
 async function openTagsDialog(select) {
   if (app.autosave) await app.autosave.flush();
+  await loadFolderIcons();
+  const done = () => app.editor?.commands.refreshTags();
+  el("tags").addEventListener("close", done, { once: true });
   return openTags(el("tags"), {
+    colours: currentTagColours,
+    setColour: async (name, colour) => {
+      const saved = await changeFolderIcons((parsed) => withTagColour(parsed, name, colour));
+      return saved ? currentTagColours() : null;
+    },
     load: async () => {
       const index = await backend.pageIndex();
       return { ...index, pages: withoutCalendar(index.pages) };
@@ -4188,6 +4208,7 @@ async function start() {
     notify: showToast,
     followLink,
     openTag: (name) => openTagsDialog(name),
+    tagColour: (name) => hexOfTag(currentTagColours(), name),
     onProblem: (code) => showBanner(strings.errors[code === "too_large" ? "too_large_picture" : code] || strings.errors.unknown),
     pdfDialog: () => el("pdfBox"),
     jobCard: () => el("pdfJob"),

@@ -512,7 +512,7 @@ export function createEditor(element, onChange, options = {}) {
         follow: options.followLink || (() => {}),
         renderPicker: () => renderSlashMenu(strings.wikilinks.noPages),
       }),
-      Tags.configure({ open: options.openTag || (() => {}) }),
+      Tags.configure({ open: options.openTag || (() => {}), colourOf: options.tagColour || (() => "") }),
       InlineMath,
       MathBlock,
       FootnoteRef,

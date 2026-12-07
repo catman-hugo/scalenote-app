@@ -3,6 +3,7 @@
 
 import { buildTagList, clickTag, pageTitle, parentTags, tagRows } from "./tagindex.js";
 import { icon } from "./icons.js";
+import { COLOURS, COLOUR_HEX } from "./foldericons.js";
 import { strings } from "./strings.js";
 
 // Drawing thousands of rows would make the box slow on a phone, so only this many are drawn.
@@ -24,9 +25,11 @@ const countText = (n) => (n === 1 ? strings.tags.pageCountOne : fill(strings.tag
 /**
  * Opens the Tags box in `dialog`. `load()` returns the page index ({ pages, truncated }),
  * `open(path)` opens a page, `onError(error)` logs a problem and returns the sentence to show,
- * and `select` is the tag to show first (when a tag in a page was clicked).
+ * and `select` is the tag to show first (when a tag in a page was clicked). `colours()` gives the
+ * tag colours ({ lower case name: colour name }) and `setColour(name, colour)` saves one and
+ * returns the colours now in effect, or null when it could not be saved.
  */
-export async function openTags(dialog, { load, open, onError, select }) {
+export async function openTags(dialog, { load, open, onError, select, colours = () => ({}), setColour = async () => null }) {
   const t = strings.tags;
   let list = [];
   let truncated = false;
@@ -66,6 +69,34 @@ export async function openTags(dialog, { load, open, onError, select }) {
     return pages;
   }
 
+  // The colours to pick from for the open tag: the sixteen of the folders and "No colour".
+  function colourRow(item) {
+    const row = make("div", "tag-colours");
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", fill(t.colourLabel, { tag: `#${item.name}` }));
+    const now = colours()[item.key] || "none";
+    for (const name of ["none", ...COLOURS]) {
+      const button = make("button", "tag-colour");
+      button.type = "button";
+      button.dataset.tagColour = name;
+      const label = name === "none" ? t.colourNone : strings.folderIcon.colours[name];
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.setAttribute("aria-pressed", String(name === now));
+      if (name !== "none") button.style.setProperty("--swatch", COLOUR_HEX[name]);
+      else button.append(icon("close"));
+      button.addEventListener("click", async () => {
+        const saved = await setColour(item.name, name);
+        message = saved ? "" : t.colourFailed;
+        drawList();
+        const again = listBox.querySelector(`.tag-colour[data-tag-colour="${name}"]`);
+        if (again) again.focus();
+      });
+      row.append(button);
+    }
+    return row;
+  }
+
   function drawList() {
     listBox.replaceChildren();
     if (message) {
@@ -102,7 +133,11 @@ export async function openTags(dialog, { load, open, onError, select }) {
         row.dataset.parent = "";
       }
       const name = make("span", "tag-label");
-      name.append(arrow, make("span", "tag-name", `#${item.name}`));
+      const colour = colours()[item.key];
+      const dot = make("span", "tag-dot");
+      if (colour && COLOUR_HEX[colour]) dot.style.setProperty("--swatch", COLOUR_HEX[colour]);
+      else dot.hidden = true;
+      name.append(arrow, make("span", "tag-name", `#${item.name}`), dot);
       row.append(name, make("span", "tag-count", countText(item.pages.length)));
       row.addEventListener("click", () => {
         ({ unfolded, selected } = clickTag(item, unfolded, selected));
@@ -114,7 +149,7 @@ export async function openTags(dialog, { load, open, onError, select }) {
       row.dataset.key = item.key;
       li.append(row);
       if (open) {
-        li.append(pageRows(item));
+        li.append(colourRow(item), pageRows(item));
         selectedRow = row;
       }
       ul.append(li);

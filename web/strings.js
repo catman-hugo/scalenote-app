@@ -1337,6 +1337,9 @@ export const strings = {
     morePages: "Only the first {count} pages are shown.",
     truncated: "Only part of the folder could be read, so this list may be incomplete.",
     loadFailed: "The tags could not be read.",
+    colourLabel: "Colour of {tag}",
+    colourNone: "No colour",
+    colourFailed: "The colour could not be saved.",
     close: "Close",
   },
 

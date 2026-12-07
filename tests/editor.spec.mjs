@@ -4447,6 +4447,31 @@ await test("the Tags box lists tags with page counts, nested tags count for thei
   assert.equal(await page.locator("#tags[open]").count(), 0);
 }, ctxOpts);
 
+await test("a tag can be given a colour: it shows in the Tags box and on the tag in a page, and is kept in the looks file", async (page) => {
+  await tagsVault(page);
+  await openTagged(page, "Tagged.md");
+  const chip = (name) => page.locator(`.note-body .tag[data-tag="${name}"]`).first();
+  assert.equal(await chip("Plan").evaluate((n) => n.style.getPropertyValue("--tag-colour")), "");
+  await page.click("#openTags");
+  await page.waitForSelector("#tags[open]");
+  await page.locator("#tags .tag-row", { hasText: "#plan" }).click();
+  await page.click("#tags .tag-colour[data-tag-colour='red']");
+  await page.waitForSelector("#tags .tag-row.selected .tag-dot:not([hidden])");
+  assert.equal(await page.locator("#tags .tag-colour[aria-pressed='true']").getAttribute("data-tag-colour"), "red");
+  const file = JSON.parse(await page.evaluate(() => window.__mock.folderIconsText()));
+  assert.deepEqual(file.icons[":tag:plan"], { style: "folder", colour: "red" });
+  await page.keyboard.press("Escape");
+  // The colour is by tag, not by spelling: the page writes "#Plan", the colour was given to "plan".
+  await page.waitForFunction(() => document.querySelector('.note-body .tag[data-tag="Plan"]')?.style.getPropertyValue("--tag-colour") === "#d9453b");
+  assert.equal(await chip("Plan").evaluate((n) => n.style.getPropertyValue("--tag-colour")), "#d9453b");
+  // Taking it away again.
+  await page.click("#openTags");
+  await page.locator("#tags .tag-row", { hasText: "#plan" }).click();
+  await page.click("#tags .tag-colour[data-tag-colour='none']");
+  await page.waitForSelector("#tags .tag-row.selected .tag-dot", { state: "hidden" });
+  assert.equal(await page.evaluate(() => window.__mock.folderIconsText()), '{"format":1,"icons":{}}');
+}, ctxOpts);
+
 await test("with no tags the Tags box says so, and a failing read says so calmly", async (page) => {
   await page.waitForSelector("#newNote");
   await page.click("#openTags");
