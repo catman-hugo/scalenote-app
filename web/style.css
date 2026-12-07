@@ -2733,3 +2733,14 @@ textarea.ev-field { width: 100%; resize: vertical; }
   .event-dialog { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 0; border-width: 1px 0 0; max-height: 92dvh; }
   .event-dialog::backdrop { background: rgb(0 0 0 / 0.4); }
 }
+
+/* Calendars from the internet (0.8.5) */
+.subs-title { margin: 0; font-size: var(--text-m, 1rem); font-weight: 600; }
+.dialog .subs-list { max-height: 14rem; }
+.subs-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); }
+.subs-row .icon-button { width: auto; flex: none; }
+.subs-row .ev-dot { flex: none; }
+.subs-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.subs-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subs-line { margin: 0; }
+.subs-notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow-y: auto; }

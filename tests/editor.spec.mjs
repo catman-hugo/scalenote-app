@@ -12495,6 +12495,91 @@ if (process.env.SHOTS_DIR && (!process.env.SHOTS_ONLY || process.env.SHOTS_ONLY 
   }
 }
 
+// ---------- calendars from the internet (0.8.5) ----------
+
+// A small calendar file with one event today, written for whatever day the test runs on.
+const calendarFile = (today) => {
+  const day = today.replaceAll("-", "");
+  return `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Study plan\r\nBEGIN:VEVENT\r\nUID:one@example.local\r\nSUMMARY:Self study block\r\nDTSTART;TZID=Europe/Amsterdam:${day}T090000\r\nDTEND;TZID=Europe/Amsterdam:${day}T103000\r\nLOCATION:Room 2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+};
+
+await test("calendars from the internet: add one, see its events read only, refresh, remove", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-grid");
+  const today = await todayIso(page);
+  const address = "https://calendar.example.local/private/secret-token/basic.ics";
+  await page.evaluate(([a, text]) => { window.__mock.calendarTexts[a] = text; }, [address, calendarFile(today)]);
+  await page.click("#calendarPage >> text=Calendars from the internet");
+  await page.waitForSelector("#eventBox[open] .subs-title");
+  assert.match(await page.textContent("#eventBox .subs-list"), /No calendars added yet/);
+  // A wrong address is explained and nothing is added.
+  await page.fill("#eventBox input[aria-label='Address']", "ftp://nowhere.example.local/a.ics");
+  await page.click("#eventBox >> text=Add calendar");
+  await page.waitForFunction(() => document.querySelector("#eventBox .dialog-error")?.textContent.length > 0);
+  assert.equal(await page.locator("#eventBox .subs-row").count(), 0);
+  // A good one: its name is kept, the address is cleared from the box, and the event shows.
+  await page.fill("#eventBox input[aria-label='Name']", "Study");
+  await page.fill("#eventBox input[aria-label='Address']", address);
+  await page.click("#eventBox >> text=Add calendar");
+  await page.waitForSelector("#eventBox .subs-row");
+  assert.equal(await page.inputValue("#eventBox input[aria-label='Address']"), "");
+  assert.match(await page.textContent("#eventBox .subs-list"), /Study/);
+  await page.click("#eventBox button[aria-label='Close']");
+  await page.waitForSelector("#calendarPage .cal-event:not([data-preview])");
+  assert.match(await page.textContent("#calendarPage .cal-event"), /09:00–10:30.*Self study block/);
+  // Nothing was written into the vault for it.
+  assert.deepEqual(Object.keys(await files(page)).filter((f) => f.startsWith("Calendar/")), []);
+  // Opening it shows the details and offers no way to change it.
+  await page.click("#calendarPage .cal-event-main");
+  await page.waitForSelector("#eventBox[open]");
+  const shown = await page.textContent("#eventBox");
+  assert.match(shown, /Self study block/);
+  assert.match(shown, /Room 2/);
+  assert.match(shown, /cannot be changed here/);
+  assert.equal(await page.locator("#eventBox #eventTitle, #eventBox >> text=Save").count(), 0);
+  await page.keyboard.press("Escape");
+  // Remove it: the events go, the vault is untouched.
+  await page.click("#calendarPage >> text=Calendars from the internet");
+  await page.click("#eventBox button[aria-label='Remove Study']");
+  await page.waitForFunction(() => /No calendars added yet/.test(document.querySelector("#eventBox .subs-list")?.textContent || ""));
+  await page.click("#eventBox button[aria-label='Close']");
+  await page.waitForFunction(() => !document.querySelector("#calendarPage .cal-event:not([data-preview])"));
+}, { settings: calendarUser(), files: { "Alpha.md": "a\n" } });
+
+// Screenshots of the screens added in 0.8.5; SHOTS_DIR_085 picks only these.
+const shots085 = process.env.SHOTS_DIR_085 || shots;
+if (shots085 && !process.env.SHOTS_ONLY && (!shots || !process.env.SHOTS_DIR_085 || true)) {
+  for (const scheme of ["light", "dark"]) {
+    const context = await browser.newContext({ viewport: { width: 1100, height: 760 }, colorScheme: scheme });
+    await context.addInitScript((text) => { window.__seedSettings = text; }, JSON.stringify(calendarUser()));
+    await context.addInitScript(() => { window.__seedFiles = { "Alpha.md": "a\n" }; });
+    await context.addInitScript({ path: path.join(here, "mock-backend.js") });
+    const page = await context.newPage();
+    await page.route("https://**/*", (route) => route.abort());
+    await page.goto(url);
+    await page.waitForSelector("#tree .tree-button");
+    await page.click("#openCalendar");
+    await page.waitForSelector("#calendarPage .cal-grid");
+    const today = await todayIso(page);
+    const address = "https://calendar.example.local/private/secret-token/basic.ics";
+    await page.evaluate(([a, text]) => { window.__mock.calendarTexts[a] = text; }, [address, calendarFile(today)]);
+    await page.click("#calendarPage >> text=Calendars from the internet");
+    await page.fill("#eventBox input[aria-label='Name']", "Study");
+    await page.fill("#eventBox input[aria-label='Address']", address);
+    await page.click("#eventBox >> text=Add calendar");
+    await page.waitForSelector("#eventBox .subs-row");
+    await page.screenshot({ path: `${shots085}/v085-${scheme}-1-calendars.png` });
+    await page.click("#eventBox button[aria-label='Close']");
+    await page.waitForSelector("#calendarPage .cal-event:not([data-preview])");
+    await page.screenshot({ path: `${shots085}/v085-${scheme}-2-calendar.png` });
+    await page.click("#calendarPage .cal-event-main");
+    await page.waitForSelector("#eventBox[open]");
+    await page.screenshot({ path: `${shots085}/v085-${scheme}-3-event.png` });
+    await context.close();
+  }
+}
+
 await browser.close();
 server.close();
 // Nothing should have gone over the local network (see serveApp); if something did, the

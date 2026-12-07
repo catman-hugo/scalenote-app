@@ -3788,7 +3788,7 @@ const showCalendar = () => openNote(CALENDAR_TAB);
 async function showCalendarPage() {
   if (!app.settings.calendar || app.calendar) return;
   try {
-    const [{ openCalendar }, store] = await Promise.all([import("./calendarview.js"), import("./calendarstore.js")]);
+    const [{ openCalendar }, store, subscribed] = await Promise.all([import("./calendarview.js"), import("./calendarstore.js"), import("./calendarsubs.js")]);
     await closeCurrentNote();
     // Another press, or another page, got here first.
     if (app.calendar || app.current) return;
@@ -3799,7 +3799,7 @@ async function showCalendarPage() {
     el("panes").hidden = true;
     el("viewTitle").hidden = false;
     el("calendarPage").hidden = false;
-    app.calendar = openCalendar(el("calendarPage"), el("eventBox"), calendarApi(store), calendarState);
+    app.calendar = openCalendar(el("calendarPage"), el("eventBox"), calendarApi(store, subscribed), calendarState);
     setTabs(showTab(app.tabs, CALENDAR_TAB, app.tabShown));
     app.tabShown = CALENDAR_TAB;
     recordVisit(CALENDAR_TAB);
@@ -3824,7 +3824,7 @@ function hideCalendar() {
   el("openCalendar").removeAttribute("aria-current");
 }
 
-function calendarApi(store) {
+function calendarApi(store, subscribed) {
   // The open page may be the event being changed: save it first, and read it again after.
   const change = async (work) => {
     if (app.autosave) await app.autosave.flush();
@@ -3836,7 +3836,28 @@ function calendarApi(store) {
     load: async () => {
       const { entries } = await backend.tree();
       const loaded = await store.loadEvents(backend, entries, app.offline.notHere);
-      return { ...loaded, calendars: await store.loadCalendars(backend, entries) };
+      // Events of calendars from the internet (0.8.5) come from the copies on this device.
+      const others = await subscribed.loadSubscribed({ list: backend.calsubList, read: backend.calsubRead });
+      return { ...loaded, events: subscribed.mergeEvents(loaded.events, others.events), calendars: await store.loadCalendars(backend, entries) };
+    },
+    subs: () => backend.calsubList(),
+    subAdd: (name, colour, address) => backend.calsubAdd(name, colour, address),
+    subRefresh: (id) => backend.calsubRefresh(id),
+    subRemove: (id) => backend.calsubRemove(id),
+    // Reads the calendars whose copy is old again. True when one of them was read.
+    refreshStale: async () => {
+      const old = subscribed.staleOnes(await backend.calsubList());
+      let read = false;
+      for (const sub of old) {
+        try {
+          await backend.calsubRefresh(sub.id);
+          read = true;
+        } catch (error) {
+          // The list of calendars shows what went wrong; here it is only noted.
+          logProblem("a calendar from the internet could not be read", error instanceof BackendError ? error.code : error);
+        }
+      }
+      return read;
     },
     saveCalendars: async (list) => {
       const { entries } = await backend.tree();

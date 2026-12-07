@@ -50,6 +50,7 @@
     return nextIncoming;
   };
   const shares = [];
+  const calendarSubs = [];
   const handlers = {
     share_page_open: ({ path }) => { window.__openPage = path; return null; },
     // Shares as Rust gives them; tests put invitations in window.__mock.shares.
@@ -218,6 +219,28 @@
     // installing fails. A success never returns in the real app (it closes or restarts).
     log_tail: () => "2026-11-20T08:00:00Z INFO ui: example line\n",
     install_kind: () => window.__installKind || null,
+    // Calendars from the internet (0.8.5). A test puts the text a web address gives in
+    // window.__mock.calendarTexts[address]; an address with no text is "not reachable".
+    calsub_list: () => calendarSubs.map(({ id, name, colour, fetched, error }) => ({ id, name, colour, fetched, error })),
+    calsub_add: ({ name, colour, url }) => {
+      if (!/^(https|webcal):\/\//i.test(url)) throw "calendar-address";
+      const text = window.__mock.calendarTexts[url];
+      if (text === undefined) throw "calendar-network";
+      const sub = { id: String(calendarSubs.length + 1).padStart(16, "a"), name, colour, fetched: Math.floor(Date.now() / 1000), error: "", url, text };
+      calendarSubs.push(sub);
+      return { id: sub.id, name, colour, fetched: sub.fetched, error: "" };
+    },
+    calsub_refresh: ({ id }) => {
+      const sub = calendarSubs.find((s) => s.id === id);
+      if (!sub) throw "calendar-unknown";
+      const text = window.__mock.calendarTexts[sub.url];
+      if (text === undefined) { sub.error = "calendar-network"; throw "calendar-network"; }
+      Object.assign(sub, { text, error: "", fetched: Math.floor(Date.now() / 1000) });
+      return { id, name: sub.name, colour: sub.colour, fetched: sub.fetched, error: "" };
+    },
+    calsub_edit: ({ id, name, colour }) => { Object.assign(calendarSubs.find((s) => s.id === id) || {}, { name, colour }); },
+    calsub_remove: ({ id }) => { const at = calendarSubs.findIndex((s) => s.id === id); if (at < 0) throw "calendar-unknown"; calendarSubs.splice(at, 1); },
+    calsub_read: ({ id }) => calendarSubs.find((s) => s.id === id)?.text ?? null,
     install_update: ({ version }) => { window.__mock.installed.push(version); if (window.__installFails) fail(window.__installFails); return new Promise(() => {}); },
     // The lock's rules (hash, waits) are Rust's and tested there; this keeps the plain secret
     // so the screens can be driven. A test can start with a lock by setting __seedLock.
@@ -674,7 +697,7 @@
     },
   };
   window.__mock = {
-    drawingHistory, cleanUps,
+    drawingHistory, cleanUps, calendarSubs, calendarTexts: {},
     offline,
     incoming,
     share: (item) => pushIncoming(item),

@@ -5,6 +5,7 @@
 import { addDays, addMonths, applyChange, DEFAULT_LENGTH, draggedTimes, eventColour, layoutDay, minutesOf, monthWeeks, occurrences, SNAP, timeAt, weekOf } from "./calendarrules.js";
 import { baseName, button, iconButton, make, resolveLink, say } from "./caldom.js";
 import { openEventBox } from "./eventbox.js";
+import { openSubscribedEvent, openSubscriptions } from "./subsbox.js";
 import { COLOUR_HEX } from "./foldericons.js";
 import { isoDate } from "./daynotes.js";
 import { icon } from "./icons.js";
@@ -29,6 +30,9 @@ const timeText = (event) => (event.start ? (event.end ? `${event.start}–${even
  * load() -> { events, truncated, calendars }, saveCalendars(list), pages() and folders() -> paths, colourOf(path) -> name or "",
  * save(event, title, fields, only), remove(event, only), openPage(path), openFolder(path),
  * openDaily(date) or null when daily notes are off, failed(error) -> sentence.
+ * Calendars from the internet (0.8.5): subs() -> list, subAdd(name, colour, address), subRefresh(id),
+ * subRemove(id), refreshStale() -> whether any was read again. Their events come in load() with
+ * `readOnly: true`; they open in a box that cannot change them.
  * `state` remembers the view, the chosen day and the scroll position while the app runs.
  */
 export function openCalendar(page, editor, api, state) {
@@ -89,12 +93,14 @@ export function openCalendar(page, editor, api, state) {
   const linkedPaths = (event) => event.links.map((link) => resolveLink(api.pages(), event.path, link)).filter(Boolean);
   const paint = (node, event) => {
     const calendar = calendars.find((item) => item.name === event.calendar);
-    const colour = eventColour(event, linkedPaths(event), api.colourOf, calendar?.colour);
+    const colour = eventColour(event, linkedPaths(event), api.colourOf, calendar?.colour || event.subColour);
     if (colour) node.style.setProperty("--event", COLOUR_HEX[colour]);
     return node;
   };
 
   function edit(event, draft, anchor) {
+    // An event from a calendar on the internet is only shown.
+    if (event?.readOnly) return openSubscribedEvent(editor, event);
     const dayBefore = state.day;
     const opener = page.contains(document.activeElement) ? labelOf(document.activeElement) : null;
     openEventBox(editor, api, {
@@ -362,7 +368,7 @@ export function openCalendar(page, editor, api, state) {
     switcher.setAttribute("role", "radiogroup");
     switcher.setAttribute("aria-label", t.view);
     const tools = make("div", "cal-tools");
-    tools.append(switcher);
+    tools.append(button(t.subs.button, () => openSubscriptions(editor, api, () => void reload())), switcher);
     // The week with hours has no panel for the chosen day, so its buttons are up here.
     if (hours) {
       if (api.openDaily) tools.append(button(t.dailyNote, () => leave(() => api.openDaily(state.day))));
@@ -394,11 +400,22 @@ export function openCalendar(page, editor, api, state) {
   draw();
   watcher.observe(page);
   void reload();
+  // Calendars from the internet are read again when their copy is old: now, and while the page stays open.
+  const refreshOld = async () => {
+    try {
+      if (!closed && (await api.refreshStale())) await reload();
+    } catch {
+      // A failed reading is shown in the list of calendars; the page goes on with the old copy.
+    }
+  };
+  void refreshOld();
+  const timer = setInterval(() => void refreshOld(), 5 * 60 * 1000);
 
   return {
     reload,
     close() {
       closed = true;
+      clearInterval(timer);
       watcher.disconnect();
       page.replaceChildren();
     },

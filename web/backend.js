@@ -28,6 +28,14 @@ export const backend = {
   // The folder "Use the default folder" would open, as text for the first-run screen.
   defaultVaultPath: () => call("default_vault_path"),
   tree: () => call("vault_tree"),
+  // Calendars from the internet (0.8.5). The address goes in once and never comes back out.
+  calsubList: () => call("calsub_list"),
+  calsubAdd: (name, colour, url) => call("calsub_add", { name, colour, url }),
+  calsubRefresh: (id) => call("calsub_refresh", { id }),
+  calsubEdit: (id, name, colour) => call("calsub_edit", { id, name, colour }),
+  calsubRemove: (id) => call("calsub_remove", { id }),
+  // The last copy of a calendar (the file's text), or null.
+  calsubRead: (id) => call("calsub_read", { id }),
   // Things shared from outside the window (0.6.6): [{ id, kind, label, size }] waiting in Rust.
   capturePending: () => call("capture_pending"),
   captureOfferText: (text, subject) => call("capture_offer_text", { text, subject: subject || null }),
