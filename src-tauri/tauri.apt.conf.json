@@ -1,0 +1,12 @@
+{
+  "bundle": {
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/keyrings/scalenote.gpg": "linux/apt/scalenote.gpg",
+          "/etc/apt/sources.list.d/scalenote.sources": "linux/apt/scalenote.sources"
+        }
+      }
+    }
+  }
+}

@@ -60,3 +60,11 @@ test("the Linux entry passes the chosen files and lists the kinds ScaleNote take
   for (const type of ["image/png", "image/jpeg", "application/pdf", "text/markdown"]) assert.ok(desktop.includes(type), type);
   assert.doesNotMatch(desktop, /text\/plain/, "not offered for every text file");
 });
+
+test("the .deb's update source is signed and matches the files the extra config adds", () => {
+  const files = JSON.parse(read("tauri.apt.conf.json")).bundle.linux.deb.files;
+  assert.deepEqual(Object.values(files), ["linux/apt/scalenote.gpg", "linux/apt/scalenote.sources"]);
+  const source = read("linux/apt/scalenote.sources");
+  assert.match(source, /^Signed-By: \/usr\/share\/keyrings\/scalenote\.gpg$/m);
+  assert.doesNotMatch(source, /Trusted: *yes/i);
+});

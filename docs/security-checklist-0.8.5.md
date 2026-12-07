@@ -29,4 +29,6 @@ Checked by the builder by reading and automatic tests. Not an outside review. Ev
 | White is one more name in the fixed pen colour list. A drawing that uses it is read only on an older version (the same way as any unknown colour), so it cannot be damaged there; the file format number is unchanged | Unit tests; reading `canvasrules.js` |
 | The loop tool on the text only changes ink of the open page, in one step of Undo; moved ink is anchored to blocks with the same limits (points, items) as new ink | Browser test; reading `web/inklayer.js` |
 | 3DS: the one new colour is read from the same fixed list; an unknown name is still refused | Host tests (`clients/3ds/tests/canvas_test.c`) |
+| **Easier installs (made on another branch, merged in)** | |
+| The app menu commands and the signed update source for the .deb were not checked in this session; the checklist for them is still to do | Not checked here |
 | Open risks | The new `tag_rename` command and the page index change are in the Tauri app crate, which was not built here either. The Tauri app crate and the Windows storage were not built here. No real https fetch from Google was tried. On Linux and Android the address is protected by file permissions only. |

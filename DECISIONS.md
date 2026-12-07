@@ -1220,3 +1220,11 @@ Cost. A move to a place where the text is very different can leave ink next to o
 
 ## 2026-12-07: tag suggestions are opt-in and only offer tags that exist
 Decision. Off until switched on in Settings, Look. They read the tags from the page index already in memory; nothing is fetched. At least one letter after the `#`, so a heading's `#` is left alone.
+
+## 2026-12-04: Easier installs and updates
+
+Context. The owner wants updates without passwords or scary windows, and `.deb` updates in the system's update program.
+
+Decision. Recommend `-setup.exe` and `.AppImage`, which update without administrator rights. The `.deb` adds a signed flat apt repository kept on the `apt` branch (free, nothing to switch on; the branch is replaced each release). No rule that lets a `.deb` install without a password: it would give any program administrator rights. Publisher name ScaleNote; no code signing yet. A typed name cannot remove the Windows warning: that needs a certificate. SignPath Foundation is free for open source but shows its own name and must accept the project; Microsoft's signing service is not open to individuals in the EU; other certificates cost money.
+
+Cost. A second signing key to keep safe. The `.deb` still asks for a password unless the system installs updates automatically. The Windows warning stays.

@@ -28,6 +28,18 @@ Owner, 2026-12-07: "I want it to be v0.8.5", with the calendars from the interne
 - **Tested here:** unit tests (468 pass), core Rust tests (390 pass) including the new tag, archive and rename tests, 3DS host tests (pass; the known quirc ubsan note is unchanged), the whole browser suite, and a browser test for each new feature. Design check: screenshots of the Tags box (colours, rename), the Archive box, tag suggestions, the loop bar and the colour menu with white, in light and dark; the colour dots in the Tags box were ovals and are now circles.
 - **Not tried:** the Tauri app crate (`calendars.rs`, `secure.rs`, the `tag_rename` command and the page index reply) was not compiled here (no WebKit libraries in this environment), so CI must build it. The Windows Credential Manager path. A real fetch from Google over https. All of it on a real device, in the packaged apps, with a pen on the loop tool.
 
+## Also in 0.8.5: easier installs and updates (built, not tried on a real device)
+
+Owner, 2026-12-04. Branch `feature/easier-installs`. It goes out with 0.8.5. Its notes are started in `docs/release-notes/0.8.5.md`.
+
+- AppImage: asks once to add itself to the app menu; switch in Settings, This device (`src-tauri/src/appmenu.rs`).
+- `.deb`: adds an update source, published by the release workflow on the `apt` branch. Needs the secret `APT_SIGNING_KEY` (`docs/linux-updates.md`); without it nothing changes.
+- Publisher name ScaleNote. This does not code-sign anything.
+- README lists and explains every file, recommends `-setup.exe` and `.AppImage`, and gives two ways to install the `.deb` with updates (owner: in the README, not on each release page).
+- **Tested here:** unit and browser tests; the two app menu tests in Rust on their own; the two source scripts with a throwaway key, a stand-in package and `apt-get update` and download.
+- **Not tried:** the real packaged AppImage menu entry, installing the real `.deb` with the source, the system's update program, the release workflow steps, the publisher name on Windows (also whether an installed copy updates cleanly over it).
+- **To check before 0.8.5:** the security checklist for the app menu commands and the update source.
+
 ## 0.8.4: redone, released 2026-12-04
 
 Owner, 2026-12-03, after seeing the released 0.8.3: "remake v0.8.3". The owner chose on 2026-12-04 to release it as 0.8.4; what was planned for 0.8.4 to 0.8.7 moves to 0.8.5 to 0.8.8. He then tried that release on Linux, asked for more, and wants it all in 0.8.4 (nobody else had it). Release notes `docs/release-notes/0.8.4.md`, security checklist `docs/security-checklist-0.8.4.md`. No 3DS change.
