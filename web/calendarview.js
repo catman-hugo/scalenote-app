@@ -35,6 +35,44 @@ const timeText = (event) => (event.start ? (event.end ? `${event.start}–${even
  * `readOnly: true`; they open in a box that cannot change them.
  * `state` remembers the view, the chosen day and the scroll position while the app runs.
  */
+/**
+ * The all-day events of a week, placed so an event on neighbouring days is one run in one lane.
+ * Returns lanes: each a list of runs { from, to (day numbers 0-6), byDay: Map date -> event }.
+ * Two events are the same run when they have the same name, calendar and source (an event of
+ * several days is one event on each of its days).
+ */
+export function allDayLanes(days, byDate) {
+  const runs = [];
+  const open = new Map();
+  days.forEach((date, index) => {
+    const seen = new Set();
+    for (const event of (byDate.get(date) || []).filter((item) => !item.start)) {
+      const key = `${event.calendar}|${event.uid || ""}|${event.title}`;
+      if (seen.has(key)) {
+        runs.push({ from: index, to: index, byDay: new Map([[date, event]]) });
+        continue;
+      }
+      seen.add(key);
+      const run = open.get(key);
+      if (run && run.to === index - 1) {
+        run.to = index;
+        run.byDay.set(date, event);
+      } else {
+        const fresh = { from: index, to: index, byDay: new Map([[date, event]]) };
+        runs.push(fresh);
+        open.set(key, fresh);
+      }
+    }
+  });
+  const lanes = [];
+  for (const run of [...runs].sort((a, b) => a.from - b.from || b.to - b.from - (a.to - a.from))) {
+    const lane = lanes.find((items) => items.every((item) => item.to < run.from || item.from > run.to));
+    if (lane) lane.push(run);
+    else lanes.push([run]);
+  }
+  return lanes;
+}
+
 export function openCalendar(page, editor, api, state) {
   const t = strings.calendar;
   const today = isoDate(new Date());
@@ -93,14 +131,46 @@ export function openCalendar(page, editor, api, state) {
   const linkedPaths = (event) => event.links.map((link) => resolveLink(api.pages(), event.path, link)).filter(Boolean);
   const paint = (node, event) => {
     const calendar = calendars.find((item) => item.name === event.calendar);
-    const colour = eventColour(event, linkedPaths(event), api.colourOf, calendar?.colour || event.subColour);
+    const own = event.readOnly ? api.subEventColour?.(event) || "" : "";
+    const colour = eventColour(own ? { ...event, color: own } : event, linkedPaths(event), api.colourOf, calendar?.colour || event.subColour);
     if (colour) node.style.setProperty("--event", COLOUR_HEX[colour]);
     return node;
   };
 
+  // Shift held at the press: the box opens even for an event that has a page.
+  let shiftHeld = false;
+  page.addEventListener("click", (e) => { shiftHeld = e.shiftKey; }, true);
+
+  // The page an event is linked to, if it has one that can be opened: pressing the event goes
+  // there straight away (0.8.6). Shift and the box's own button still give the box.
+  function pageOf(event) {
+    if (!event || !api.opensLinkedPage?.()) return "";
+    if (event.readOnly) {
+      const name = api.subEventPage?.(event);
+      return name ? api.pages().find((item) => item.replace(/\.md$/i, "") === name) || "" : "";
+    }
+    return linkedPaths(event)[0] || "";
+  }
+
   function edit(event, draft, anchor) {
+    const direct = !shiftHeld && pageOf(event);
+    shiftHeld = false;
+    if (direct) return leave(() => api.openPage(direct));
     // An event from a calendar on the internet is only shown.
-    if (event?.readOnly) return openSubscribedEvent(editor, event);
+    if (event?.readOnly) {
+      return openSubscribedEvent(editor, event, {
+        anchor,
+        pages: api.pages(),
+        page: api.subEventPage?.(event) || "",
+        setPage: (name) => api.setSubEventPage(event, name),
+        openPage: (path) => leave(() => api.openPage(path)),
+        colour: api.subEventColour?.(event) || "",
+        setColour: async (colour) => {
+          await api.setSubEventColour(event, colour);
+          void reload();
+        },
+      });
+    }
     const dayBefore = state.day;
     const opener = page.contains(document.activeElement) ? labelOf(document.activeElement) : null;
     openEventBox(editor, api, {
@@ -291,6 +361,7 @@ export function openCalendar(page, editor, api, state) {
     const whole = make("div", "wk-row wk-allday");
     heads.append(make("span"));
     whole.append(make("span", "wk-label", t.allDay));
+    const lanes = allDayLanes(days, byDate);
     for (const date of days) {
       const head = button("", () => pick(date), "wk-head");
       head.dataset.date = date;
@@ -304,8 +375,25 @@ export function openCalendar(page, editor, api, state) {
       cell.addEventListener("click", (e) => {
         if (e.target === cell) edit(null, { date, start: "", end: "" }, cell.getBoundingClientRect());
       });
-      for (const event of (byDate.get(date) || []).filter((item) => !item.start)) {
-        cell.append(markPending(paint(button(event.title, (e) => edit(event, null, e.currentTarget.getBoundingClientRect()), "wk-chip"), event), event));
+      const index = days.indexOf(date);
+      const runOn = (lane) => lane.find((item) => item.from <= index && index <= item.to);
+      // Empty places only before the last bar of the day, so a day with one event stays short.
+      const used = lanes.reduce((last, lane, at) => (runOn(lane) ? at : last), -1);
+      for (const lane of lanes.slice(0, used + 1)) {
+        const run = runOn(lane);
+        const event = run?.byDay.get(date);
+        if (!event) {
+          // An empty place keeps the bars of the other days at the same height.
+          cell.append(make("div", "wk-chip wk-spacer", "\u00a0"));
+          continue;
+        }
+        // A bar over several days says its name on the first day only, and runs on through the
+        // gaps between the cells, so it reads as one bar like in other calendars.
+        const chip = button(index === run.from ? event.title : "", (e) => edit(event, null, e.currentTarget.getBoundingClientRect()), "wk-chip");
+        chip.setAttribute("aria-label", event.title);
+        if (index > run.from) chip.classList.add("is-after");
+        if (index < run.to) chip.classList.add("is-before");
+        cell.append(markPending(paint(chip, event), event));
       }
       whole.append(cell);
     }
@@ -368,7 +456,7 @@ export function openCalendar(page, editor, api, state) {
     switcher.setAttribute("role", "radiogroup");
     switcher.setAttribute("aria-label", t.view);
     const tools = make("div", "cal-tools");
-    tools.append(button(t.subs.button, () => openSubscriptions(editor, api, () => void reload())), switcher);
+    tools.append(switcher);
     // The week with hours has no panel for the chosen day, so its buttons are up here.
     if (hours) {
       if (api.openDaily) tools.append(button(t.dailyNote, () => leave(() => api.openDaily(state.day))));
@@ -413,6 +501,8 @@ export function openCalendar(page, editor, api, state) {
 
   return {
     reload,
+    // The "Import calendar" button sits in the window's top bar, so main.js calls this.
+    importCalendar: () => openSubscriptions(editor, api, () => void reload()),
     close() {
       closed = true;
       clearInterval(timer);

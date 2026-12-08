@@ -4,9 +4,11 @@
 
 import { COLOURS, COLOUR_HEX } from "./foldericons.js";
 import { button, iconButton, make, say } from "./caldom.js";
+import { place } from "./eventbox.js";
 import { strings } from "./strings.js";
 
 const t = strings.calendar;
+const baseOf = (path) => path.replace(/\.md$/i, "").split("/").pop();
 const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]);
 const timeText = (event) => (event.start ? (event.end ? `${event.start}–${event.end}` : event.start) : t.allDay);
 // What a problem is called to the person: the sentence for its code, else a plain one.
@@ -147,7 +149,7 @@ export function openSubscriptions(dialog, api, changed) {
 }
 
 /** Shows one event of a subscribed calendar in `dialog`: read only. */
-export function openSubscribedEvent(dialog, event) {
+export function openSubscribedEvent(dialog, event, { anchor, colour = "", setColour, pages = [], page = "", setPage, openPage } = {}) {
   const box = make("div", "ev-form");
   const head = make("div", "ev-head");
   head.append(make("h2", "subs-title", event.title || t.untitled), iconButton("close", t.cancel, () => dialog.close()));
@@ -156,9 +158,79 @@ export function openSubscribedEvent(dialog, event) {
   for (const [text] of lines) if (text) box.append(make("p", "subs-line", text));
   if (event.notes) box.append(make("p", "subs-notes", event.notes));
   box.append(make("p", "ev-note", t.subs.readOnly));
-  dialog.classList.remove("is-floating");
-  dialog.style.left = "";
-  dialog.style.top = "";
+  // A page of the person's own can be linked to the event; pressing the event then opens it.
+  if (setPage && event.uid) {
+    const holder = make("div", "ev-links");
+    const draw = () => {
+      const name = page;
+      const path = name ? pages.find((item) => item.replace(/\.md$/i, "") === name || baseOf(item) === name) : "";
+      holder.replaceChildren();
+      if (name) {
+        const item = make("div", "ev-chip");
+        const open = button(name, () => {
+          dialog.close();
+          openPage(path);
+        }, "ev-open");
+        open.disabled = !path;
+        item.append(open, iconButton("close", t.removeLink.replace("{page}", name), async () => {
+          page = "";
+          await setPage("");
+          draw();
+        }));
+        holder.append(item);
+        return;
+      }
+      const search = make("input", "ev-field");
+      search.type = "text";
+      search.setAttribute("aria-label", t.subs.pagePlaceholder);
+      search.placeholder = t.subs.pagePlaceholder;
+      const found = make("ul", "ev-list ev-found");
+      found.hidden = true;
+      search.addEventListener("input", () => {
+        const wanted = search.value.trim().toLowerCase();
+        const hits = wanted ? pages.filter((item) => item.toLowerCase().includes(wanted)).slice(0, 6) : [];
+        found.hidden = hits.length === 0;
+        found.replaceChildren(
+          ...hits.map((item) => {
+            const row = make("li", "");
+            row.append(button(item.replace(/\.md$/i, ""), async () => {
+              page = item.replace(/\.md$/i, "");
+              await setPage(page);
+              draw();
+            }));
+            return row;
+          }),
+        );
+      });
+      holder.append(search, found);
+    };
+    draw();
+    box.append(make("p", "ev-note", t.subs.eventPage), holder);
+  }
+  // The colour of this one event is kept on this side (the calendar itself is never changed).
+  if (setColour && event.uid) {
+    let chosen = colour;
+    const swatches = make("div", "ev-swatches");
+    const drawSwatches = () => {
+      swatches.replaceChildren(
+        ...COLOURS.map((name) => {
+          const swatch = button("", async () => {
+            // Pressing the colour that is on takes it away, so the calendar's colour shows again.
+            chosen = chosen === name ? "" : name;
+            drawSwatches();
+            await setColour(chosen || "none");
+          }, "ev-swatch");
+          swatch.setAttribute("aria-pressed", String(name === chosen));
+          swatch.setAttribute("aria-label", strings.folderIcon.colours[name]);
+          swatch.style.setProperty("--event", COLOUR_HEX[name]);
+          return swatch;
+        }),
+      );
+    };
+    drawSwatches();
+    box.append(make("p", "ev-note", t.subs.eventColour), swatches);
+  }
   dialog.replaceChildren(box);
   dialog.showModal();
+  place(dialog, anchor);
 }

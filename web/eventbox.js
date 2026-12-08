@@ -116,7 +116,7 @@ function timeField(id, label, value, offers, changed) {
 }
 
 // Places the box next to `anchor` (a rectangle on screen), inside the window.
-function place(dialog, anchor) {
+export function place(dialog, anchor) {
   const floating = anchor && !window.matchMedia(NARROW).matches;
   dialog.classList.toggle("is-floating", floating);
   dialog.style.left = "";
