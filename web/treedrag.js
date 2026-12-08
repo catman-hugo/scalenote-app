@@ -24,6 +24,8 @@ const PICK_UP_MS = 350;
 const MENU_MS = 800;
 const DOUBLE_TAP_MS = 350;
 const EDGE_PX = 40;
+// The share of a folder row, from each edge, that means before or after it instead of into it.
+const EDGE_ZONE = 0.28;
 const EDGE_SPEED = 12;
 
 /** True when moving `path` into `folder` ("" is the top) would do something allowed. */
@@ -43,8 +45,9 @@ function scrollParent(node) {
 }
 
 /**
- * Lets entries in `container` be dragged onto folder rows or onto the empty space below the
- * list (the top of the vault). `onMove(path, folder)` does the work. Safe to call once per
+ * Lets entries in `container` be dragged onto folder rows, between rows, or onto the empty space
+ * below the list (the top of the vault). `onMove(path, folder, position)` does the work; `position`
+ * is null or { place: "before" | "after", ref: path of the entry it goes next to }. Safe to call once per
  * container: it listens on the container, so a redrawn list keeps working.
  */
 export function enableTreeDrag(container, onMove) {
@@ -191,28 +194,46 @@ export function enableTreeDrag(container, onMove) {
 
   // Which folder would receive the drop: the folder row under the pointer, or the top of the
   // vault when the pointer is over empty space in the list. Anything else is no target.
+  //
+  // Between rows (0.8.6): the top or bottom edge of a row means "put it here, before or after
+  // this entry", which also sets the order of the folder. The middle of a folder row still means
+  // "into this folder"; a page row has no middle, so its upper half is before and the lower after.
   function targetAt(x, y) {
     const under = document.elementFromPoint(x, y);
     if (!under || !container.contains(under)) return null;
     const row = under.closest(".tree-row");
     if (row) {
       const button = row.querySelector(".tree-button[data-path]");
-      if (button && button.dataset.kind === "folder" && canMoveInto(drag.path, button.dataset.path)) return { folder: button.dataset.path, row };
-      return null;
+      if (!button) return null;
+      const ref = button.dataset.path;
+      const isFolder = button.dataset.kind === "folder";
+      const box = row.getBoundingClientRect();
+      const part = box.height > 0 ? (y - box.top) / box.height : 0.5;
+      const into = isFolder && part >= EDGE_ZONE && part <= 1 - EDGE_ZONE;
+      if (into) return canMoveInto(drag.path, ref) ? { folder: ref, row } : null;
+      // Not onto itself or into what it contains, and not after a folder that is open (what
+      // follows it on screen is its first entry, so "after" would be misleading).
+      if (ref === drag.path || ref.startsWith(`${drag.path}/`)) return null;
+      const open = isFolder && row.parentElement?.getAttribute("aria-expanded") === "true";
+      const place = part < (isFolder ? EDGE_ZONE : 0.5) ? "before" : "after";
+      if (place === "after" && open) return null;
+      const slash = ref.lastIndexOf("/");
+      return { folder: slash === -1 ? "" : ref.slice(0, slash), row, place, ref };
     }
     // Only the empty space itself counts, not the gaps inside the list.
     return under === container && canMoveInto(drag.path, "") ? { folder: "", row: null } : null;
   }
 
   function setTarget(target) {
-    const same = target && drag.target && target.folder === drag.target.folder;
+    const same = target && drag.target && target.folder === drag.target.folder && target.place === drag.target.place && target.ref === drag.target.ref;
     if (same) return;
-    drag.targetRow?.classList.remove("drop-target");
+    drag.targetRow?.classList.remove("drop-target", "drop-before", "drop-after");
     container.classList.remove("drop-target");
     drag.target = target;
     drag.targetRow = target ? target.row : null;
     if (!target) return;
-    if (target.row) target.row.classList.add("drop-target");
+    if (target.row && target.place) target.row.classList.add(target.place === "before" ? "drop-before" : "drop-after");
+    else if (target.row) target.row.classList.add("drop-target");
     else container.classList.add("drop-target");
   }
 
@@ -221,7 +242,7 @@ export function enableTreeDrag(container, onMove) {
     const { path, target, active, touch, button } = drag;
     const quickTap = touch && !active && !drag.armed;
     finish();
-    if (active && target) onMove(path, target.folder);
+    if (active && target) onMove(path, target.folder, target.place ? { place: target.place, ref: target.ref } : null);
     if (quickTap) twoTaps(button, event.clientX, event.clientY);
   }
 

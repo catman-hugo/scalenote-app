@@ -88,6 +88,21 @@ export function hasRoom(parsed, path) {
 }
 
 /**
+ * The file text after changing the extra fields of one entry (the colour and the page of an event
+ * of a calendar from the internet, 0.8.6). `change(entry)` gets a copy of the entry (or {}) and
+ * returns the new one, or null to remove it. Fields this version does not know are kept.
+ */
+export function withEntryFields(parsed, key, change) {
+  if (parsed.readOnly || key.length === 0 || key.length > MAX_KEY || !hasRoom(parsed, key)) return null;
+  const raw = { ...parsed.raw };
+  const was = isObject(raw[key]) ? { ...raw[key] } : {};
+  const next = change(was);
+  if (next === null) delete raw[key];
+  else put(raw, key, next);
+  return write(raw);
+}
+
+/**
  * The file text after giving `path` the look `{style, colour}`. The default look (folder, no
  * colour) removes the entry. Returns null when the file must not be changed.
  */

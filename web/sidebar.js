@@ -3,9 +3,10 @@
 import { icon } from "./icons.js";
 import { COLOUR_HEX, has } from "./foldericons.js";
 import { strings } from "./strings.js";
+import { applyOrder } from "./treeorder.js";
 
 // Turns the flat, sorted list from Rust into nested folders.
-export function buildTree(entries) {
+export function buildTree(entries, orders = null) {
   const root = { path: "", children: [] };
   const folders = new Map([["", root]]);
   for (const entry of entries) {
@@ -21,6 +22,10 @@ export function buildTree(entries) {
     const order = (a, b) => (a.kind === "folder") !== (b.kind === "folder") ? (a.kind === "folder" ? -1 : 1) : a.name.toLowerCase() < b.name.toLowerCase() ? -1 : a.name.toLowerCase() > b.name.toLowerCase() ? 1 : 0;
     for (const folder of folders.values()) if (folder.children.some((c) => c.missing)) folder.children.sort(order);
   }
+  // A folder whose order was set by hand (0.8.6) lists its entries that way.
+  if (orders && orders.size) {
+    for (const [path, folder] of folders) if (orders.has(path)) folder.children = applyOrder(folder.children, orders.get(path));
+  }
   return root;
 }
 
@@ -35,7 +40,7 @@ export function buildTree(entries) {
  * `entryMenu(node, x, y, button)` opens the right-click menu; `renameEntry(node, button)` renames in place.
  */
 export function renderTree(container, entries, state, actions) {
-  const root = buildTree(entries);
+  const root = buildTree(entries, state.orders);
   container.replaceChildren();
   if (root.children.length === 0) {
     const empty = document.createElement("p");
