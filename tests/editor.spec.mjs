@@ -111,6 +111,18 @@ async function openSettingsTab(page, tab) {
   await page.click(`#settings [role="tab"][id="settingsTab-${tab}"]`);
 }
 
+// A new folder now starts with its name ready to type (0.8.6). Most tests only press "New folder" to
+// have the list drawn again, so they leave that box the way a person would who changed their mind.
+async function dismissRename(page) {
+  try {
+    await page.waitForSelector("#tree .inline-rename", { timeout: 1500 });
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector("#tree .inline-rename"));
+  } catch {
+    // No box came up: the folder was not made, or the page does not show a list.
+  }
+}
+
 await test("first run shows the disclosure, then the folder choice, then an empty list", async (page) => {
   await page.waitForSelector("#disclosure[open]");
   assert.match(await page.textContent("#disclosure"), /side project/);
@@ -182,7 +194,7 @@ await test("opening and leaving a tricky note changes nothing on disk", async (p
   await start(page);
   await seed(page, "Tricky.md", TRICKY);
   await page.evaluate(() => 0);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector(".tree-button");
   await page.click('.tree-button[data-path="Tricky.md"]');
   await page.waitForSelector("#editor .note-body");
@@ -196,7 +208,7 @@ await test("opening and leaving a tricky note changes nothing on disk", async (p
 await test("editing one paragraph leaves every other byte alone", async (page) => {
   await start(page);
   await seed(page, "Tricky.md", TRICKY);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Tricky.md"]');
   await page.waitForSelector("#editor .note-body");
   const para = page.locator(".note-body p", { hasText: "right below" });
@@ -213,7 +225,7 @@ await test("editing one paragraph leaves every other byte alone", async (page) =
 await test("a raw block can be edited as text and is saved exactly", async (page) => {
   await start(page);
   await seed(page, "R.md", "before\n\n<div>a</div>\n\nafter\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="R.md"]');
   await page.waitForSelector(".raw-text");
   await page.locator(".raw-text").click();
@@ -226,7 +238,7 @@ await test("a raw block can be edited as text and is saved exactly", async (page
 await test("a change made by another program becomes a conflict copy and the disk version loads", async (page) => {
   await start(page);
   await seed(page, "C.md", "original\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="C.md"]');
   await page.waitForSelector("#editor .note-body");
   await page.evaluate(() => window.__mock.files.set("C.md", "changed elsewhere\n"));
@@ -268,14 +280,13 @@ await test("empty, huge and odd input and rapid clicking do not raise errors", a
   await waitSaved(page);
   await page.fill("#title", "../../etc/passwd");
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(500);
   assert.equal(await page.evaluate(() => window.__mock.logs.filter((l) => l.startsWith("error")).length), 0);
 });
 
 await test("tablet width: the list slides over the note and closes after opening one", async (page) => {
   await start(page);
   await seed(page, "A.md", "text\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   assert.equal(await page.isVisible("#sidebar"), true);
   await page.click('.tree-button[data-path="A.md"]');
   await page.waitForSelector("#editor .note-body");
@@ -294,7 +305,7 @@ const RICH = [
 async function openSeeded(page, name, text) {
   await start(page);
   await seed(page, name, text);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click(`.tree-button[data-path="${name}"]`);
   await page.waitForSelector("#editor .note-body");
 }
@@ -764,7 +775,7 @@ await test("switching back reads the edited text as blocks again", async (page) 
 await test("source view keeps the mode when another note is opened, and edits in the editor show up", async (page) => {
   await openSeeded(page, "A.md", "first\n");
   await seed(page, "B.md", "second\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click("#sourceToggle");
   await page.click('.tree-button[data-path="B.md"]');
   await page.waitForFunction(() => document.getElementById("source").value === "second\n");
@@ -785,7 +796,7 @@ await test("a note with Windows line endings keeps them; a note that mixes both 
   await waitSaved(page);
   assert.equal((await files(page))["W.md"], "one\r\n\r\ntwo\r\nthree");
   await seed(page, "M.md", "a\r\nb\nc\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="M.md"]');
   await page.waitForFunction(() => document.getElementById("source").readOnly === true);
   assert.match(await page.textContent("#bannerText"), /mixes two kinds/);
@@ -1439,7 +1450,6 @@ await test("Not now hides the notice and remembers that version", async (page) =
 
 await test("a dismissed version is not offered again", async (page) => {
   await page.waitForSelector("#newNote");
-  await page.waitForTimeout(500);
   assert.equal(await page.isVisible("#updateNotice"), false);
 }, { settings: existingUser({ dismissedUpdate: "9.9.9" }), before: githubReturns(NEWER) });
 
@@ -1460,7 +1470,6 @@ await test("with the update setting off, nothing is requested and no notice appe
   await page.route(GITHUB, (route) => { asked++; route.abort(); });
   await page.reload();
   await page.waitForSelector("#newNote");
-  await page.waitForTimeout(500);
   assert.equal(asked, 0);
   assert.equal(await page.isVisible("#updateNotice"), false);
 }, { settings: existingUser({ updates: false }) });
@@ -1701,7 +1710,7 @@ await test("a passcode gets a keyboard, and where the device can, a fingerprint 
 await test("the folder name opens a menu with recent folders, and choosing one switches to it", async (page) => {
   await page.waitForSelector("#vaultButton");
   await page.evaluate(() => window.__mock.files.set("Page.md", "hello\n"));
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Page.md"]');
   await page.waitForSelector(".note-body");
   await page.click(".note-body p");
@@ -1898,7 +1907,7 @@ await test("a page opens with every toggle folded the first time, and as it was 
   await start(page);
   await seed(page, "T.md", TWO_TOGGLES);
   await seed(page, "Other.md", "Other page\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="T.md"]');
   await page.waitForSelector(".toggle");
   // Folded the first time, also the one the file marks as open.
@@ -1933,7 +1942,7 @@ await test("a page opens with every toggle folded the first time, and as it was 
   await page.reload();
   await start(page);
   await seed(page, "T.md", TWO_TOGGLES);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="T.md"]');
   await page.waitForSelector(".toggle");
   assert.deepEqual(await toggleStates(page), [FOLDED, FOLDED]);
@@ -1978,7 +1987,7 @@ await test("empty lines on a page are still there after opening another page and
   await start(page);
   await seed(page, "E.md", "First\n\nSecond\n");
   await seed(page, "Other.md", "Other page\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="E.md"]');
   await page.waitForSelector("#editor .note-body p");
   await clickLine(page.locator(".note-body p", { hasText: "First" }));
@@ -2024,7 +2033,7 @@ const treeNames = (page) => page.evaluate(() => [...document.querySelectorAll(".
 async function withFolderAndPage(page) {
   await page.waitForSelector("#newNote");
   await page.evaluate(() => { window.__mock.folders.add("Biology"); window.__mock.files.set("Biology/Cells.md", "cells\n"); window.__mock.files.set("Plan.md", "plan\n"); });
-  await page.click("#newFolder"); // draws the list again; also adds "New folder", which these tests ignore
+  await page.click("#newFolder"); await dismissRename(page); // draws the list again; also adds "New folder", which these tests ignore
   await page.waitForSelector('.tree-button[data-path="Biology"]');
 }
 
@@ -2078,7 +2087,7 @@ async function withPagesElsewhere(page) {
     window.__mock.offline.elsewhere.set("Biology/Old exam.md", "exam\n");
     window.__mock.offline.elsewhere.set("attachments/beach.png", "x");
   });
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="Home"][data-missing="1"]');
 }
 
@@ -2193,7 +2202,7 @@ await test("F2 renames the focused entry, and clicking inside the name field doe
 await test("a name that is taken or empty leaves things as they are and says so calmly", async (page) => {
   await withFolderAndPage(page);
   await page.evaluate(() => window.__mock.folders.add("Chemistry"));
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Biology"]', { button: "right" });
   await page.click(".context-menu .menu-item");
   await page.locator(".inline-rename").fill("Chemistry");
@@ -2243,7 +2252,7 @@ async function moveSetup(page) {
     window.__mock.files.set("Plan.md", "plan\n");
     window.__mock.files.set("Archive/Old/Deep.md", "deep\n");
   });
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="Biology"]');
 }
 
@@ -2260,6 +2269,27 @@ await test("dragging a page onto a folder moves it in, shows a preview while dra
   const state = await mockState(page);
   assert.ok(state.files.includes("Biology/Plan.md") && !state.files.includes("Plan.md"), JSON.stringify(state));
   assert.equal(await page.locator('.tree-button[data-path="Plan.md"]').count(), 0);
+}, { settings: existingUser({ updates: false }) });
+
+await test("dragging between rows puts an entry where the line shows, and the order stays", async (page) => {
+  await moveSetup(page);
+  const order = () => page.evaluate(() => [...document.querySelectorAll("#tree > ul > li > .tree-row > .tree-button")].map((b) => b.dataset.path));
+  const before = await order();
+  assert.equal(before[before.length - 1], "Plan.md", "pages come after folders until the order is set");
+  const plan = await page.locator('.tree-button[data-path="Plan.md"]').boundingBox();
+  const biology = await page.locator('.tree-row:has(> .tree-button[data-path="Biology"])').boundingBox();
+  await page.mouse.move(plan.x + 30, plan.y + plan.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(plan.x + 30, plan.y + plan.height / 2 - 20, { steps: 4 });
+  await page.mouse.move(biology.x + 40, biology.y + 2, { steps: 8 });
+  await page.waitForSelector(".tree-row.drop-before");
+  await page.mouse.up();
+  await page.waitForFunction(() => { const list = [...document.querySelectorAll("#tree > ul > li > .tree-row > .tree-button")].map((b) => b.dataset.path); return list.indexOf("Plan.md") === list.indexOf("Biology") - 1; });
+  const after = await order();
+  assert.equal(after.indexOf("Plan.md"), after.indexOf("Biology") - 1);
+  // The new order is kept in the looks file, and the entries did not move into a folder.
+  assert.match(await page.evaluate(() => window.__mock.folderIconsText()), /":order:":\{"style":"folder","colour":"none","order":\[[^\]]*"Plan\.md","Biology"/);
+  assert.ok((await mockState(page)).files.includes("Plan.md"));
 }, { settings: existingUser({ updates: false }) });
 
 await test("dragging a folder moves everything in it, and dragging to the empty space moves to the top", async (page) => {
@@ -2305,7 +2335,7 @@ await test("a drag does not open the page it started on, and a plain click still
 await test("a name that is already taken in the target stops the move and says so", async (page) => {
   await moveSetup(page);
   await page.evaluate(() => window.__mock.files.set("Biology/Plan.md", "other\n"));
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await dragEntry(page, "Plan.md", "Biology");
   await page.waitForSelector("#banner:not([hidden])");
   assert.match(await page.textContent("#bannerText"), /already exists/);
@@ -2529,7 +2559,6 @@ await test("styles inside a callout, a toggle and a table are kept when the bloc
     "",
   ].join("\n");
   await openSeeded(page, "Rich2.md", note);
-  await page.waitForTimeout(500);
   assert.equal((await files(page))["Rich2.md"], note, "an untouched note stays byte for byte");
   // Edit the callout text, then check nothing styled was lost anywhere. (A table with html in its
   // cells is kept as a raw block, so it is written back exactly as it was.)
@@ -2886,7 +2915,7 @@ await test("what was typed just before deleting is in the trash, and no conflict
 await test("Delete forever and Empty trash ask first, Cancel keeps everything, and Cancel has the focus", async (page) => {
   await start(page);
   await page.evaluate(() => { window.__mock.files.set("One.md", "1\n"); window.__mock.files.set("Two.md", "2\n"); });
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   for (const p of ["One.md", "Two.md"]) { await treeItem(page, p).focus(); await page.keyboard.press("Delete"); await page.waitForFunction((x) => !document.querySelector(`.tree-button[data-path="${x}"]`), p); }
   await page.click("#openTrash");
   await page.waitForSelector("#trash .trash-row");
@@ -2920,7 +2949,7 @@ await test("Delete forever and Empty trash ask first, Cancel keeps everything, a
 await test("restoring while the old name is taken keeps both, and an item that is already gone is explained inside the box", async (page) => {
   await start(page);
   await page.evaluate(() => window.__mock.files.set("Same.md", "old\n"));
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await treeItem(page, "Same.md").focus();
   await page.keyboard.press("Delete");
   await page.waitForFunction(() => !document.querySelector('.tree-button[data-path="Same.md"]'));
@@ -2934,7 +2963,7 @@ await test("restoring while the old name is taken keeps both, and an item that i
   // Another window emptied the trash in the meantime.
   await page.evaluate(() => window.__mock.files.set("Gone.md", "g\n"));
   await page.click('#trash button:has-text("Close")');
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await treeItem(page, "Gone.md").focus();
   await page.keyboard.press("Delete");
   await page.waitForFunction(() => !document.querySelector('.tree-button[data-path="Gone.md"]'));
@@ -2975,7 +3004,7 @@ async function searchVault(page) {
     f.set("Notes on plants.md", "x\n");
     f.set("Html.md", "<b>bold</b> <img src=x onerror=\"window.__pwned=1\"> text\n");
   });
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
 }
 
 await test("Ctrl+K opens the search box with recent pages and commands, and Escape closes it", async (page) => {
@@ -3181,6 +3210,20 @@ await test("on desktop the folder name keeps its arrow and opens the folder menu
 
 // ---------- 0.3.2: new entries at the top, and finger gestures in the page list ----------
 
+await test("renaming starts by double-clicking a page, and by making a folder", async (page) => {
+  await page.waitForSelector("#newNote");
+  await page.click("#newFolder");
+  await page.waitForSelector("#tree .inline-rename");
+  await page.keyboard.type("Zoology");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#tree .tree-button[data-path='Zoology']");
+  await page.dblclick("#tree .tree-button[data-kind='note']");
+  await page.waitForSelector("#tree .inline-rename");
+  await page.keyboard.type("Renamed page");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#tree .tree-button >> text=Renamed page");
+}, { settings: existingUser(), files: { "Alpha.md": "a\n" } });
+
 await test("New page and New folder go to the top when no folder is open, and into the open folder otherwise", async (page) => {
   await withFolderAndPage(page); // Biology/Cells.md and Plan.md; "New folder" is also made at the top
   await page.click('.tree-button[data-path="Biology"]'); // opens it and selects it
@@ -3191,7 +3234,7 @@ await test("New page and New folder go to the top when no folder is open, and in
   await page.click("#newNote");
   await page.waitForFunction(() => document.querySelector("#title").value === "Untitled" && document.querySelectorAll(".tree-button").length > 0);
   assert.ok("Untitled.md" in (await files(page)), "at the top: the folder is closed");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="New folder 2"], .tree-button[data-path="New folder"]');
   const folders = await page.evaluate(() => [...window.__mock.folders]);
   assert.ok(folders.every((f) => !f.startsWith("Biology/")), "no folder was made inside the closed folder: " + folders);
@@ -3209,7 +3252,7 @@ await test("New page and New folder go to the top when no folder is open, and in
 async function fingerSetup(page) {
   await start(page);
   await page.evaluate(() => { window.__mock.folders.add("Biology"); window.__mock.files.set("Plan.md", "plan\n"); window.__mock.files.set("Biology/Cells.md", "cells\n"); });
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   const cdp = await page.context().newCDPSession(page);
   const send = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
   const centre = async (p) => { const b = await page.locator(`.tree-button[data-path="${p}"]`).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
@@ -3221,7 +3264,6 @@ await test("on a touch screen, holding an entry and moving it onto a folder move
   const [px, py] = await centre("Plan.md");
   const [fx, fy] = await centre("Biology");
   await send("touchStart", px, py);
-  await page.waitForTimeout(500);
   assert.equal(await page.locator(".tree-row.picked-up").count(), 1, "picked up");
   assert.equal(await page.locator(".context-menu").count(), 0, "no system menu at this point");
   for (let i = 1; i <= 8; i++) { await send("touchMove", px + ((fx - px) * i) / 8, py + ((fy - py) * i) / 8); await page.waitForTimeout(30); }
@@ -3257,7 +3299,6 @@ await test("on a touch screen, two quick taps open the menu, and a folder is not
   assert.equal(await page.locator(".inline-rename").count(), 0);
   // Two slow taps are two separate taps, not a menu.
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(500);
   await send("touchStart", fx, fy); await send("touchEnd");
   await page.waitForTimeout(600);
   await send("touchStart", fx, fy); await send("touchEnd");
@@ -3270,7 +3311,6 @@ await test("on a touch screen, moving the finger at once scrolls instead of pick
   const [px, py] = await centre("Plan.md");
   await send("touchStart", px, py);
   for (let i = 1; i <= 5; i++) { await send("touchMove", px, py + i * 8); await page.waitForTimeout(20); }
-  await page.waitForTimeout(500);
   assert.equal(await page.locator(".tree-row.picked-up, .drag-preview, .context-menu").count(), 0);
   await send("touchEnd");
   assert.ok("Plan.md" in (await files(page)));
@@ -3488,7 +3528,7 @@ async function linksVault(page) {
     f.set("School/Biology.md", "see [[Plan]] and [[plan]]\n");
     f.set("Blank.md", "start\n");
   }, FILLER);
-  await page.click("#newFolder"); // draws the list again; also adds "New folder", which these tests ignore
+  await page.click("#newFolder"); await dismissRename(page); // draws the list again; also adds "New folder", which these tests ignore
   await page.waitForSelector('.tree-button[data-path="Home.md"]');
 }
 async function openLinked(page, name) {
@@ -3612,7 +3652,7 @@ await test("a link with a heading or a block id scrolls to it, and a missing one
   await page.waitForFunction(() => document.querySelector("#title").value === "Plan");
   await page.waitForFunction(() => { const p = [...document.querySelectorAll(".note-body p")].find((n) => n.textContent === "The last point"); return p && Math.abs(p.getBoundingClientRect().top - document.querySelector("#editor").getBoundingClientRect().top) < 80; });
   await seed(page, "Broken.md", "[[Plan#Nope]] and [[Plan#^nothing]]\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await openLinked(page, "Broken.md");
   await page.locator(".note-body .wikilink").first().click();
   await page.waitForFunction(() => document.querySelector("#title").value === "Plan");
@@ -3657,7 +3697,7 @@ await test("links inside bold or italic text, or a page of thousands of links, n
   const many = "[[a]] ".repeat(6000);
   await seed(page, "Styled.md", "**[[Plan]]** and *[[Plan]]* here\n\nother\n");
   await seed(page, "Many.md", `${many}\n\nend\n`);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await openLinked(page, "Styled.md");
   await page.locator(".note-body p").first().click({ position: { x: 600, y: 5 } }); // empty space after the text: the caret goes to the end, no link is hit
   await page.keyboard.press("End");
@@ -3731,7 +3771,7 @@ if (shots && !process.env.SHOTS_ONLY) {
       await page.waitForSelector("#newNote");
       await page.screenshot({ path: name("3-empty") });
       await page.evaluate((demo) => { window.__mock.folders.add("Biology"); window.__mock.files.set("Biology/Cells.md", demo); window.__mock.files.set("Biology/Notes week 2.md", "x\n"); window.__mock.files.set("Shopping.md", "x\n"); }, DEMO);
-      await page.click("#newFolder");
+      await page.click("#newFolder"); await dismissRename(page);
       await page.click('.tree-button[data-path="Biology"]').catch(() => {});
       await page.click('.tree-button[data-path="Biology/Cells.md"]');
       await page.waitForSelector(".note-body");
@@ -3760,7 +3800,7 @@ if (shots && !process.env.SHOTS_ONLY) {
   };
   const open = async (page) => {
     await page.evaluate(([note, picture]) => { window.__mock.files.set("Photosynthesis.md", note); window.__mock.attachments.set("attachments/leaf.png", picture); }, [NOTE, PICTURE]);
-    await page.click("#newFolder");
+    await page.click("#newFolder"); await dismissRename(page);
     await page.click('.tree-button[data-path="Photosynthesis.md"]');
     await page.waitForSelector(".note-body");
     await page.waitForSelector(".image-img[src]");
@@ -3834,7 +3874,7 @@ if (shots && !process.env.SHOTS_ONLY) {
         await page.goto(url);
         await page.waitForSelector("#newNote");
         await page.evaluate(([text]) => window.__mock.files.set("Alignment.md", text), [ALIGN]);
-        await page.click("#newFolder");
+        await page.click("#newFolder"); await dismissRename(page);
         await page.screenshot({ path: name(`1-sidebar-${width}`) });
         if (width === 200 || label === "phone") { await context.close(); continue; }
         await page.click('.tree-button[data-path="Alignment.md"]');
@@ -3919,7 +3959,7 @@ if (shots && !process.env.SHOTS_ONLY) {
         window.__mock.files.set("Plan.md", "plan\n");
         window.__mock.files.set("Notes.md", text);
       }, [GUT]);
-      await page.click("#newFolder");
+      await page.click("#newFolder"); await dismissRename(page);
       if (label === "desktop") {
         const from = await page.locator('.tree-button[data-path="Plan.md"]').boundingBox();
         const to = await page.locator('.tree-button[data-path="Biology"]').boundingBox();
@@ -3977,7 +4017,7 @@ if (shots && !process.env.SHOTS_ONLY) {
       await page.goto(url);
       await page.waitForSelector("#newNote");
       await page.evaluate(() => { window.__mock.folders.add("Biology"); window.__mock.files.set("Biology/Cells.md", "cells\n"); window.__mock.files.set("Plan.md", "plan\n"); });
-      await page.click("#newFolder");
+      await page.click("#newFolder"); await dismissRename(page);
       const row = page.locator('.tree-button[data-path="Biology"]');
       await row.click({ button: "right" });
       await page.waitForSelector(".context-menu");
@@ -4002,7 +4042,7 @@ if (shots && !process.env.SHOTS_ONLY) {
         await page.goto(url);
         await page.waitForSelector("#newNote");
         await page.evaluate(([text]) => window.__mock.files.set("Toggle page.md", text), [["Intro", "", "<details>", "<summary>Title of the toggle</summary>", "", "Hello", "", "flip", "", "</details>", ""].join("\n")]);
-        await page.click("#newFolder");
+        await page.click("#newFolder"); await dismissRename(page);
         await page.screenshot({ path: name("1-sidebar") });
         await page.click("#vaultButton");
         await page.waitForSelector(".folder-menu");
@@ -4054,7 +4094,7 @@ if (shots && !process.env.SHOTS_ONLY) {
     await page.goto(url);
     await page.waitForSelector("#newNote");
     await page.evaluate(([text]) => window.__mock.files.set("Long.md", text), [LONG]);
-    await page.click("#newFolder");
+    await page.click("#newFolder"); await dismissRename(page);
     await page.click("#sidebarToggle").catch(() => {});
     await page.click('.tree-button[data-path="Long.md"]');
     await page.waitForSelector("#editor .note-body");
@@ -4077,7 +4117,7 @@ if (shots && !process.env.SHOTS_ONLY) {
       await page.goto(url);
       await page.waitForSelector("#newNote");
       await page.evaluate(([text]) => window.__mock.files.set("Styles.md", text), [`${STYLED}\nText: ${COLOURS.map((c) => `<span class="sn-text-${c}">${c}</span>`).join(" ")}\n\nBackground: ${COLOURS.map((c) => `<span class="sn-bg-${c}">${c}</span>`).join(" ")}\n\nBoth: <span class="sn-text-red sn-bg-yellow">red on yellow</span> and ==plain highlight==\n`]);
-      await page.click("#newFolder");
+      await page.click("#newFolder"); await dismissRename(page);
       if (label === "phone") await page.click("#sidebarToggle").catch(() => {});
       await page.click('.tree-button[data-path="Styles.md"]');
       await page.waitForSelector("#editor .note-body");
@@ -4126,7 +4166,7 @@ if (shots && !process.env.SHOTS_ONLY) {
         f.set("Old folder/x.md", "x\n");
         window.__mock.folders.add("Old folder");
       });
-      await page.click("#newFolder");
+      await page.click("#newFolder"); await dismissRename(page);
       // On a phone the page list slides over the page: open it with the button, close it by tapping beside it.
       const list = async (open) => {
         if ((await page.evaluate(() => document.body.classList.contains("sidebar-open"))) === open) return;
@@ -4201,7 +4241,7 @@ async function coversVault(page) {
     f.set("Odd.md", "---\ncover:\n  - attachments/leaf.png\n---\n\nodd\n");
     f.set("Missing.md", "---\ncover: attachments/gone.png\n---\n\nm\n");
   }, PNG_B64);
-  await page.click("#newFolder"); // draws the list again; also adds "New folder", which these tests ignore
+  await page.click("#newFolder"); await dismissRename(page); // draws the list again; also adds "New folder", which these tests ignore
   await page.waitForSelector('.tree-button[data-path="Plain.md"]');
 }
 const openCover = async (page, name) => {
@@ -4354,7 +4394,7 @@ async function tagsVault(page) {
     f.set("Odd.md", "---\nfavorite:\n  - yes\n---\n\nodd\n");
     f.set("Fenced.md", "```\n#hidden\n```\n");
   });
-  await page.click("#newFolder"); // draws the list again; also adds "New folder", which these tests ignore
+  await page.click("#newFolder"); await dismissRename(page); // draws the list again; also adds "New folder", which these tests ignore
   await page.waitForSelector('.tree-button[data-path="Plain.md"]');
 }
 const openTagged = async (page, name) => {
@@ -4398,7 +4438,7 @@ await test("a tag typed into a page is marked at once and saved exactly as typed
 await test("tags inside a heading, a list and a quote are marked, and tags in code are not", async (page) => {
   await tagsVault(page);
   await seed(page, "Mixed.md", "# Title #head\n\n- item #list\n\n> quote #quote\n\nuse `#code` here\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await openTagged(page, "Mixed.md");
   assert.deepEqual(await tagMarks(page), ["#head", "#list", "#quote"]);
   assert.equal(await page.locator(".raw-block").count(), 0);
@@ -4722,7 +4762,7 @@ if (shots && !process.env.SHOTS_ONLY) {
         f.set("School/Biology.md", "Notes for week 2. Check the [[Plan]] before the test.\n");
         f.set("School/Maths.md", "Exercises are listed in [[Plan#Goals]] and [[Plan|the plan]] too.\n");
       });
-      await page.click("#newFolder");
+      await page.click("#newFolder"); await dismissRename(page);
       await page.click('.tree-button[data-path="Home.md"]');
       await page.waitForSelector(".note-body .wikilink");
       if (label === "phone") await page.evaluate(() => document.body.classList.remove("sidebar-open"));
@@ -4761,7 +4801,7 @@ if (shots && !process.env.SHOTS_ONLY) {
         window.__mock.files.set("Study plan.md", "---\nid: abc\ncover: attachments/leaf.png\n---\n\n# Study plan\n\nThe plan for this term, with a cover picture above it.\n");
         window.__mock.files.set("Plain page.md", "# Plain page\n\nThis page has no cover yet.\n");
       }, PNG_B64);
-      await page.click("#newFolder");
+      await page.click("#newFolder"); await dismissRename(page);
       await page.click('.tree-button[data-path="Study plan.md"]');
       await page.waitForSelector(".cover-image img[src]");
       if (label === "phone") await page.evaluate(() => document.body.classList.remove("sidebar-open"));
@@ -4801,7 +4841,7 @@ if (shots && !process.env.SHOTS_ONLY) {
         f.set("School/Biology.md", "Cells, week 2. #school/biology #todo\n");
         f.set("Ideas.md", "Plain page with no tags.\n");
       });
-      await page.click("#newFolder");
+      await page.click("#newFolder"); await dismissRename(page);
       await page.waitForSelector('#favorites .tree-button[data-path="Study plan.md"]');
       await page.click('#favorites .tree-button[data-path="Study plan.md"]');
       await page.waitForSelector(".note-body .tag");
@@ -4830,7 +4870,7 @@ async function historyVault(page) {
     window.__mock.files.set("Hist.md", nowText);
     window.__mock.history.set("Hist.md", [{ id: "1700000000000", time: 1700000000, text: oldText }]);
   }, [OLD_TEXT, NOW_TEXT]);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="Hist.md"]');
   await openTagged(page, "Hist.md");
 }
@@ -4900,7 +4940,7 @@ async function richHistory(page) {
     window.__mock.files.set("Rich.md", nowText);
     window.__mock.history.set("Rich.md", [{ id: "1700000000000", time: 1700000000, text: oldText }]);
   }, [RICH_OLD, RICH_NOW]);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await openTagged(page, "Rich.md");
 }
 
@@ -4963,7 +5003,7 @@ await test("a piece of history that starts with a rule line is shown whole, not 
     window.__mock.files.set("Rule.md", "top\n\nkeep\n");
     window.__mock.history.set("Rule.md", [{ id: "1700000000000", time: 1700000000, text: "top\n\n---\nhidden?\n---\n\nkeep\n" }]);
   });
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await openTagged(page, "Rule.md");
   await page.click("#historyButton");
   await page.click(".history-row");
@@ -4976,7 +5016,7 @@ async function renameVault(page) {
   await seed(page, "Cells.md", "# Cells\n\nself [[Cells#Top]]\n");
   await seed(page, "Notes.md", "See [[Cells]] and [[cells#Membrane|membrane]]\n\nunrelated [[Other]]\n");
   await seed(page, "Other.md", "Back to [[Notes]]\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="Cells.md"]');
 }
 
@@ -5130,7 +5170,7 @@ async function canvasVault(page, drawing) {
     window.__mock.files.set("Other.md", "Another page\n");
     if (text) window.__mock.canvases.set("Sketch.md", text);
   }, drawing || null);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="Sketch.md"]');
   await openTagged(page, "Sketch.md");
 }
@@ -6499,7 +6539,7 @@ async function idVault(page, files) {
   await page.evaluate((list) => {
     for (const [name, text] of Object.entries(list)) window.__mock.files.set(name, text);
   }, files);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector(`.tree-button[data-path="Home.md"]`);
 }
 
@@ -6784,7 +6824,7 @@ await test("choosing the plain folder with no colour removes the entry again", a
 await test("the icon is kept after the list is drawn again, and follows a renamed folder", async (page) => {
   await withFolderAndPage(page);
   await page.evaluate(() => { window.__mock.folderIcons.text = JSON.stringify({ format: 1, icons: { Biology: { style: "notebook", colour: "green" } } }); });
-  await page.click("#newFolder"); // draws the list again
+  await page.click("#newFolder"); await dismissRename(page); // draws the list again
   await page.waitForSelector('.tree-button[data-path="Biology"]');
   assert.equal((await glyphColour(page, "Biology")).colour, "rgb(47, 158, 68)");
   await rightClick(page, "Biology");
@@ -6799,7 +6839,7 @@ await test("the icon is kept after the list is drawn again, and follows a rename
 await test("a page can be given an icon and a colour, keeps them when renamed, and a folder entry is untouched", async (page) => {
   await withFolderAndPage(page);
   await page.evaluate(() => { window.__mock.folderIcons.text = JSON.stringify({ format: 1, icons: { Biology: { style: "notebook", colour: "green" } } }); });
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="Plan.md"]');
   await rightClick(page, "Plan.md");
   // 0.6.9: pages have the same Icon item as folders, with the shapes drawn as pages.
@@ -6834,7 +6874,7 @@ await test("a page can be given an icon and a colour, keeps them when renamed, a
 await test("a damaged icon file shows plain folders, is left alone and says so when a change is tried", async (page) => {
   await withFolderAndPage(page);
   await page.evaluate(() => { window.__mock.folderIcons.text = "{ not json"; });
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="Biology"]');
   await openIconMenuFor(page, "Biology");
   await page.click('.icon-menu [data-icon-colour="red"]');
@@ -6845,7 +6885,7 @@ await test("a damaged icon file shows plain folders, is left alone and says so w
 await test("entries this version does not understand are kept when another folder changes", async (page) => {
   await withFolderAndPage(page);
   await page.evaluate(() => { window.__mock.folderIcons.text = JSON.stringify({ format: 1, icons: { Old: { style: "star", colour: "pink" } } }); });
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="Biology"]');
   await openIconMenuFor(page, "Biology");
   await page.click('.icon-menu [data-icon-colour="teal"]');
@@ -6855,7 +6895,7 @@ await test("entries this version does not understand are kept when another folde
 await test("a folder called __proto__ can have an icon, and rapid clicking in the menu stays consistent", async (page) => {
   await page.waitForSelector("#newNote");
   await page.evaluate(() => { window.__mock.folders.add("__proto__"); });
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="__proto__"]');
   await openIconMenuFor(page, "__proto__");
   for (const name of ["red", "blue", "tan", "silver", "apple", "none", "magenta"]) await page.click(`.icon-menu [data-icon-colour="${name}"]`, { noWaitAfter: true });
@@ -7233,7 +7273,7 @@ if (shots && (!process.env.SHOTS_ONLY || process.env.SHOTS_ONLY === "045")) {
     });
     // On a phone the page list is a drawer that is closed after the vault is set up.
     if (!(await page.isVisible("#newFolder"))) await page.click("#toggle");
-    await page.click("#newFolder");
+    await page.click("#newFolder"); await dismissRename(page);
     await page.waitForSelector('.tree-button[data-path="notebook yellow"]');
     await page.screenshot({ path: name("5-folder-icons") });
     await openIconMenuFor(page, "notebook yellow");
@@ -7375,7 +7415,7 @@ await test("a bulleted, a numbered and a to-do list in a row open as three lists
   await page.waitForSelector("#newNote");
   const text = "Plain\n\n- a\n- b\n\n1. one\n2. two\n\n- [ ] todo\n- [x] done\n";
   await seed(page, "Lists.md", text);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Lists.md"]');
   await page.waitForSelector("#editor .note-body");
   assert.equal(await page.locator(".raw-block").count(), 0, await page.locator(".raw-block").evaluateAll((n) => n.map((x) => x.textContent + "|" + (x.querySelector(".raw-text") ? x.querySelector(".raw-text").value || x.querySelector(".raw-text").textContent : "")).join(" // ")));
@@ -7412,7 +7452,7 @@ const SKIN = [
 await test("a toggle with callouts inside opens as a toggle with the callouts in it, and editing keeps the layout", async (page) => {
   await page.waitForSelector("#newNote");
   await seed(page, "Skin.md", SKIN);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Skin.md"]');
   await page.waitForSelector("#editor .note-body");
   assert.equal(await page.locator(".raw-block").count(), 0, "no kept-as-written block");
@@ -7473,7 +7513,7 @@ if (shots && (!process.env.SHOTS_ONLY || process.env.SHOTS_ONLY === "048")) {
 async function colsOpen(page, text) {
   await page.waitForSelector("#newNote");
   await page.evaluate((body) => window.__mock.files.set("Cols.md", body), text);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="Cols.md"]');
   await openTagged(page, "Cols.md");
 }
@@ -7650,7 +7690,7 @@ async function inkVault(page, drawing, text = INK_PAGE) {
     window.__mock.files.set("Sketch.md", body);
     if (saved) window.__mock.canvases.set("Sketch.md", saved);
   }, [text, drawing || null]);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="Sketch.md"]');
   await openTagged(page, "Sketch.md");
 }
@@ -7661,7 +7701,7 @@ const startInk = async (page) => {
 await test("drawing over the text cancels touches only while drawing; with it off, a finger scrolls the page as usual", async (page) => {
   await page.waitForSelector("#newNote");
   await page.evaluate(() => window.__mock.files.set("Sketch.md", "One\n\nTwo\n"));
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Sketch.md"]');
   await page.waitForSelector(".note-body");
   await startInk(page);
@@ -7790,7 +7830,7 @@ await test("the inbox and Shared with me are at the top of the page list, above 
       for (let i = 1; i < parts.length; i++) window.__mock.folders.add(parts.slice(0, i).join("/"));
     }
   });
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="Inbox"]');
   // (New folder is the one the button above the list just made to read the list again.)
   const top = await page.evaluate(() => [...document.querySelectorAll("#tree > .tree-list > li > .tree-row > .tree-button")].map((b) => b.dataset.path).filter((p) => !p.startsWith("New folder")));
@@ -7807,7 +7847,7 @@ await test("a page's icon lines up with the folder icons next to it, and an empt
     window.__mock.files.set("School/Week 1.md", "x\n");
     window.__mock.files.set("School/Cell biology/Week 2.md", "x\n");
   });
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="School"]');
   await page.waitForSelector('.tree-button[data-path="School/Week 1.md"]');
   const left = (path) => page.evaluate((p) => {
@@ -7828,7 +7868,7 @@ await test("a page's icon lines up with the folder icons next to it, and an empt
 
 await test("a ticked item of a menu starts at the same place as the others, with the tick at the end", async (page) => {
   await withFolderAndPage(page);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="Plan.md"]');
   await rightClick(page, "Plan.md");
   const starts = await page.evaluate(() => [...document.querySelectorAll(".context-menu .menu-item")].map((item) => {
@@ -7882,7 +7922,7 @@ await test("a conflicts button shows next to the sync status while there are con
     ];
   });
   await seed(page, "Week 3.md", "x\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector("#conflictsButton:not([hidden])");
   assert.equal(await page.textContent("#conflictsButton"), "2 conflicts");
   await shotBoth(page, "conflicts-button");
@@ -7892,11 +7932,11 @@ await test("a conflicts button shows next to the sync status while there are con
   // One dealt with somewhere: the count follows the next time the page list is read.
   await page.evaluate(() => { window.__conflicts.pop(); });
   await seed(page, "New.md", "x\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForFunction(() => document.querySelector("#conflictsButton").textContent === "1 conflict");
   await page.evaluate(() => { window.__conflicts = []; });
   await seed(page, "Newer.md", "x\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector("#conflictsButton", { state: "hidden" });
 });
 
@@ -7907,7 +7947,7 @@ await test("going to another page and back puts the page at the height where it 
   const long = Array.from({ length: 80 }, (_, i) => `Line number ${i} of a long page.`).join("\n\n") + "\n";
   await seed(page, "Long.md", long);
   await seed(page, "Other.md", "Another page.\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Long.md"]');
   await page.waitForSelector(".note-body");
   // The cursor at the top, then reading further down.
@@ -8305,7 +8345,7 @@ if (shots && (!process.env.SHOTS_ONLY || process.env.SHOTS_ONLY === "049")) {
     await page.waitForSelector("#newNote");
     await seed(page, "Skin.md", SKIN);
     await seed(page, "Odd.md", "Plain text\n\n- a\n\n- b loose list item that is quite long so that it has to wrap onto a second line when the window is narrow\n\n<div>html the editor does not know</div>\n");
-    await page.click("#newFolder");
+    await page.click("#newFolder"); await dismissRename(page);
     await page.click('.tree-button[data-path="Skin.md"]');
     await page.waitForSelector("#editor .note-body");
     await page.click("#editor .toggle-head [aria-expanded]");
@@ -8348,7 +8388,7 @@ if (shots && (!process.env.SHOTS_ONLY || process.env.SHOTS_ONLY === "0410")) {
     await page.click("#inkButton");
     await page.evaluate(() => window.__mock.files.set("Cols.md", "# Columns\n\n> [!columns]\n> > [!column]\n> > ## Left\n> >\n> > A paragraph in the first column, long enough to wrap onto a second line.\n>\n> > [!column]\n> > ## Right\n> >\n> > - one\n> > - two\n\nA block under the columns.\n\nA block to drag.\n"));
     if (label === "desktop") {
-    await page.click("#newFolder");
+    await page.click("#newFolder"); await dismissRename(page);
     await page.click('.tree-button[data-path="Cols.md"]');
     await page.waitForSelector("#editor .columns");
     await page.waitForTimeout(150);
@@ -8386,7 +8426,7 @@ async function picVault(page, line = "![leaf](attachments/leaf.png)") {
   await start(page);
   await page.evaluate(([picture]) => window.__mock.attachments.set("attachments/leaf.png", picture), [PIC_200x100]);
   await seed(page, "Pic.md", `before\n\n${line}\n\nafter\n`);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Pic.md"]');
   await page.waitForSelector(".image-img[src]");
   await page.waitForFunction(() => document.querySelector(".image-img").naturalWidth === 200);
@@ -8425,7 +8465,7 @@ await test("a corner scales the picture with its proportions and writes only the
   assert.equal(await picLine(page), "![leaf|320](attachments/leaf.png)");
   assert.deepEqual(await picBox(page).then((b) => [b.width, b.height]), [320, 160]);
   // The size comes back when the page is opened again.
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Pic.md"]');
   await page.waitForSelector(".image-img[src]");
   assert.deepEqual(await picBox(page).then((b) => [b.width, b.height]), [320, 160]);
@@ -8439,7 +8479,7 @@ await test("Apply to all slides gives every page of the same PDF the size of the
     for (const name of ["Lecture-p1.jpg", "Lecture-p2.jpg", "Lecture-p3.jpg", "leaf.png"]) window.__mock.attachments.set(`attachments/${name}`, png);
     window.__mock.files.set("Slides.md", body);
   }, [PIC_200x100, page3]);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Slides.md"]');
   await page.waitForFunction(() => [...document.querySelectorAll(".image-img")].every((img) => img.naturalWidth > 0));
   await page.locator(".image-img").first().click();
@@ -8581,7 +8621,7 @@ async function blockVault(page, drawing, text = BLOCK_PAGE) {
     window.__mock.files.set("Sketch.md", note);
     if (canvas) window.__mock.canvases.set("Sketch.md", canvas);
   }, [text, drawing]);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="Sketch.md"]');
   await page.click('.tree-button[data-path="Sketch.md"]');
   await page.waitForSelector(".note-body");
@@ -8709,7 +8749,7 @@ await test("an animation block shows the first step with its caption, and a calm
     ] }] });
   const body = "Intro\n\n```scalenote-animation\nid: srp00001\nshow: steps\nfps: 2\nhold-last: 3\n```\n\n```scalenote-animation\nid: gone0001\n```\n";
   await page.evaluate(([d, b]) => { window.__mock.canvases.set("Cell.md", d); window.__mock.files.set("Cell.md", b); }, [drawing, body]);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Cell.md"]');
   await page.waitForSelector(".animation-block-surface:not([hidden])");
   assert.equal(await page.locator(".animation-block-title").first().textContent(), "1. Translation starts");
@@ -8748,7 +8788,7 @@ const ANIM_DRAWING = JSON.stringify({ format: 7, items: [], animations: [{
 async function animationPage(page, drawing = ANIM_DRAWING) {
   await page.waitForSelector("#newNote");
   await page.evaluate(([d]) => { window.__mock.canvases.set("Cell.md", d); window.__mock.files.set("Cell.md", "Intro\n\n```scalenote-animation\nid: srp00001\nshow: steps\nfps: 2\n```\n"); }, [drawing]);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Cell.md"]');
   await page.waitForSelector(".animation-block-surface:not([hidden])");
 }
@@ -8862,7 +8902,7 @@ await test("a video or a loop does not show Step 1 of 2; a title of the step's o
     window.__mock.files.set("Other.md", "x\n");
     window.__mock.files.set("Cell.md", "Intro\n\n```scalenote-animation\nid: srp00001\nshow: steps\nfps: 2\n```\n\n```scalenote-animation\nid: srp00001\nshow: video\nfps: 2\n```\n");
   });
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Other.md"]');
   await page.click('.tree-button[data-path="Cell.md"]');
   await page.waitForFunction(() => document.querySelectorAll(".animation-block-surface:not([hidden])").length === 2);
@@ -9044,7 +9084,7 @@ async function showPage(page, show = "steps", fps = 2, before = "Intro") {
     window.__mock.canvases.set("Cell.md", d);
     window.__mock.files.set("Cell.md", `${b}\n\n\`\`\`scalenote-animation\nid: srp00001\nshow: ${s}\nfps: ${f}\n\`\`\`\n`);
   }, [THREE_STEPS, show, fps, before]);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Cell.md"]');
   await page.waitForSelector(".animation-block-surface:not([hidden])");
 }
@@ -9541,7 +9581,7 @@ await test("a page with a PDF in it comes back after reopening, byte for byte", 
   await page.waitForSelector(".pdf-page");
   await waitSaved(page);
   const saved = (await files(page))["Untitled.md"];
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Untitled.md"]');
   await page.waitForSelector(".pdf-page");
   await page.waitForFunction(() => document.querySelector(".pdf-page-canvas").width > 0);
@@ -9559,7 +9599,7 @@ await test("Pages as images makes one picture per page with an empty line after 
   const text = (await files(page))["Untitled.md"];
   // Each picture is followed by an empty line of its own, which is where text goes.
   assert.match(text, /before\n\n!\[Page 1 of Lecture 1\]\(attachments\/Lecture-1-p1\.jpg\)\n\n\n!\[Page 2 of Lecture 1\]\(attachments\/Lecture-1-p2\.jpg\)\n\n\n!\[Page 3 of Lecture 1\]\(attachments\/Lecture-1-p3\.jpg\)/);
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Untitled.md"]');
   await page.waitForFunction(() => document.querySelectorAll(".image-block").length === 3);
   const stored = await page.evaluate(() => [...window.__mock.attachments.entries()].map(([k, v]) => [k, v.slice(0, 4)]));
@@ -9755,7 +9795,7 @@ await test("a PDF can sit inside a callout, and is written back as it was", asyn
   const note = "> [!note] Slides\n> ![Notes](attachments/n.pdf)\n\nafter\n";
   await seed(page, "In.md", note);
   await page.evaluate((b64) => window.__mock.attachments.set("attachments/n.pdf", b64), makePdf(2).toString("base64"));
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="In.md"]');
   await page.waitForSelector(".callout .pdf-block .pdf-page");
   await page.waitForFunction(() => document.querySelector(".pdf-page-canvas").width > 0);
@@ -9813,7 +9853,7 @@ await test("canvas blocks inside a callout, a toggle and a column show the drawi
 await test("/canvas is offered inside a callout and makes a region whose block is written inside it", async (page) => {
   await start(page);
   await seed(page, "In.md", "> [!note] Cell\n> text\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="In.md"]');
   await page.waitForSelector(".callout");
   await page.click(".callout p");
@@ -9836,7 +9876,7 @@ await test("/canvas is offered inside a callout and makes a region whose block i
 await test("each page reopens in the view it was left in; a page never opened uses Open pages in", async (page) => {
   await openSeeded(page, "A.md", "alpha\n");
   await seed(page, "B.md", "beta\n");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click("#viewButton");
   await page.click('.context-menu button:has-text("Split")');
   await page.waitForFunction(() => document.body.dataset.mode === "split" || document.querySelector("#canvasHost:not([hidden])"));
@@ -10107,7 +10147,7 @@ await test("search finds pages on other devices by title, and asks the other dev
     window.__mock.offline.elsewhere.set("Biology/Plants.md", "plant cells\n");
   });
   // A new folder redraws the page list, which reads what is on other devices again.
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="Biology"][data-missing="1"]');
   await page.click("#openSearch");
   await page.fill("#palette input", "cells");
@@ -10168,7 +10208,7 @@ await test("a file from Open with asks where it goes: a new page in the inbox, o
 
 await test("New page from the tray or the shortcut makes an empty page in the inbox folder chosen in Settings", async (page) => {
   await page.waitForSelector("#newNote");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.waitForSelector('.tree-button[data-path="New folder"]');
   await openSettingsTab(page, "files");
   await page.waitForSelector('#inboxFolder option[value="New folder"]', { state: "attached" });
@@ -10768,7 +10808,7 @@ await test("a PDF block whose file is missing or damaged says so instead of brea
   await start(page);
   await seed(page, "Pdf.md", "before\n\n![gone](attachments/gone.pdf)\n\n![bad](attachments/bad.pdf)\n\nafter\n");
   await page.evaluate(() => window.__mock.attachments.set("attachments/bad.pdf", btoa("%PDF-1.4 damaged")));
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Pdf.md"]');
   await page.waitForFunction(() => [...document.querySelectorAll(".pdf-block-message")].filter((m) => !m.hidden).length === 2);
   const messages = await page.evaluate(() => [...document.querySelectorAll(".pdf-block-message")].map((m) => m.textContent));
@@ -10916,7 +10956,6 @@ await test("a press inside a region (not on its border) still draws the loop, it
   await page.mouse.down();
   await page.mouse.move(cx + 30, cy + 20, { steps: 4 });
   await page.mouse.up();
-  await page.waitForTimeout(500);
   assert.equal((await savedFrame(page)).x, 300);
 });
 
@@ -11068,7 +11107,7 @@ if (process.env.SHOTS_DIR || process.env.ONLY_SHOTS) {
       await start(page);
       await withFolderAndPage(page);
       await page.evaluate(() => { window.__mock.folderIcons.text = JSON.stringify({ format: 1, icons: { Biology: { style: "notebook", colour: "green" }, "Plan.md": { colour: "red" } } }); });
-      await page.click("#newFolder");
+      await page.click("#newFolder"); await dismissRename(page);
       await page.waitForSelector('.tree-button[data-path="Plan.md"]');
       if (label === "phone") await page.evaluate(() => document.body.classList.add("sidebar-open"));
       await rightClick(page, "Plan.md");
@@ -11113,7 +11152,7 @@ async function findOpen(page, text, extra = {}) {
   await page.waitForSelector("#newNote");
   await seed(page, "Find.md", text);
   if (extra.pdf) await page.evaluate((b64) => window.__mock.attachments.set("attachments/n.pdf", b64), makePdf(3).toString("base64"));
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Find.md"]');
   await page.waitForSelector(".note-body");
   if (extra.pdf) await page.waitForSelector(".pdf-text span");
@@ -11356,7 +11395,7 @@ await test("Ctrl+F is left alone in the markdown view", async (page) => {
 await test("a selected word starts the search, and the bar closes when another page opens", async (page) => {
   await findOpen(page, "alpha beta gamma\n");
   await page.evaluate(() => window.__mock.files.set("Other.md", "beta again\n"));
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.dblclick(".note-body p");
   await findKey(page);
   assert.equal(await page.locator(".find-input").inputValue().then((v) => v.trim()), await page.evaluate(() => window.getSelection().toString().trim()) || "alpha");
@@ -11512,7 +11551,7 @@ if (process.env.SHOTS_DIR || process.env.ONLY_SHOTS) {
         window.__mock.attachments.set("attachments/n.pdf", b64);
         window.__mock.files.set("Slides.md", "Notes from the lecture\n\n![Lecture 1](attachments/n.pdf)\n");
       }, makePdf(3).toString("base64"));
-      await page.click("#newFolder");
+      await page.click("#newFolder"); await dismissRename(page);
       await page.click('.tree-button[data-path="Slides.md"]');
       await page.waitForSelector(".pdf-text span");
       await page.keyboard.press("Control+f");
@@ -11613,7 +11652,7 @@ await test("tabs: Ctrl+click opens a page beside the open one, switching keeps w
     window.__mock.files.set("Beta.md", "second\n");
     window.__mock.files.set("Gamma.md", "third\n");
   });
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   const entry = (name) => page.locator('#tree .tree-button[data-kind="note"]', { hasText: name });
   const names = () => page.locator("#tabbar .tab-name").allTextContents();
   await entry("Alpha").click();
@@ -11657,7 +11696,7 @@ await test("tabs are not offered on a narrow screen", async (page) => {
   await page.waitForSelector("#newNote", { state: "attached" });
   await page.evaluate(() => window.__mock.files.set("Alpha.md", "first\n"));
   if (!(await page.isVisible("#newFolder"))) await page.click("#toggle");
-  await page.click("#newFolder");
+  await page.click("#newFolder"); await dismissRename(page);
   await page.locator('#tree .tree-button[data-kind="note"]', { hasText: "Alpha" }).click({ button: "right" });
   await page.waitForSelector(".context-menu");
   assert.doesNotMatch(await page.textContent(".context-menu"), /new tab/);
@@ -11904,13 +11943,11 @@ await test("the app starts on the page that was open last, unless that is turned
 
 await test("starting on the last page: off means no page, and a missing page or another folder opens nothing", async (page) => {
   await page.waitForSelector("#newNote");
-  await page.waitForTimeout(500);
   assert.equal(await page.isVisible("#editor"), false);
 }, { settings: existingUser({ updates: false, reopenLast: false, lastPage: { vault: "/vault", path: "Plan.md" } }), files: { "Plan.md": "---\n---\n\nplan\n" } });
 
 await test("starting on the last page: a page that is gone opens nothing and says nothing", async (page) => {
   await page.waitForSelector("#newNote");
-  await page.waitForTimeout(500);
   assert.equal(await page.isVisible("#editor"), false);
   assert.equal(await page.isVisible("#banner"), false);
 }, { settings: existingUser({ updates: false, lastPage: { vault: "/vault", path: "Gone.md" } }), files: { "Other.md": "---\n---\n\nx\n" } });
@@ -12188,7 +12225,7 @@ if (process.env.SHOTS_DIR && (!process.env.SHOTS_ONLY || process.env.SHOTS_ONLY 
         window.__mock.shares.push({ id: "e".repeat(32), item: "Chemistry", folder: true, path: "Chemistry", state: "active", mine: true, ownerName: "Alice", people: ["Sam"] });
         window.__mock.folders.add("Chemistry");
       });
-      await page.click("#newFolder");
+      await page.click("#newFolder"); await dismissRename(page);
       await page.waitForSelector('.tree-button[data-path="Biology"]');
       if (label === "phone" && !(await page.isVisible('.tree-button[data-path="Biology"]'))) await page.click("#sidebarToggle").catch(() => {});
       await page.waitForSelector('.tree-button[data-path="Chemistry"][data-shared="1"]');
@@ -12244,7 +12281,7 @@ if (process.env.SHOTS_DIR && (!process.env.SHOTS_ONLY || process.env.SHOTS_ONLY 
       await page.waitForSelector("#storageList .storage-row");
       await page.screenshot({ path: name("1-storage") });
       await page.keyboard.press("Escape");
-      await page.click("#newFolder");
+      await page.click("#newFolder"); await dismissRename(page);
       await page.waitForSelector('.tree-button[data-path="Biology"]');
       await page.click("#openSearch").catch(async () => { await page.keyboard.press("Control+K"); });
       await page.fill("#palette input", "cells");
@@ -12414,7 +12451,8 @@ await test("calendar: add an event with a link that gives it its colour, overrid
   assert.match(await page.textContent("#calendarPage .cal-event"), /09:00–10:30.*Exam.*Cells.*Biology/);
   assert.equal(await eventColour(page, "#calendarPage .cal-event"), green);
   // Another colour, another title and the whole day.
-  await page.click("#calendarPage .cal-event-main");
+  // An event with a page opens that page; Shift gives the box.
+  await page.click("#calendarPage .cal-event-main", { modifiers: ["Shift"] });
   await page.click("#eventBox [data-colour='red']");
   await page.fill("#eventTitle", "Exam cells");
   await page.check("#eventAllDay");
@@ -12424,7 +12462,7 @@ await test("calendar: add an event with a link that gives it its colour, overrid
   assert.notEqual(await eventColour(page, "#calendarPage .cal-event"), green);
   assert.ok(!("Calendar/Exam.md" in (await files(page))));
   // A link in the event box goes to the page; what was changed is saved on the way.
-  await page.click("#calendarPage .cal-event-main");
+  await page.click("#calendarPage .cal-event-main", { modifiers: ["Shift"] });
   await page.fill("#eventLocation", "Room 2");
   await page.click("#eventBox .ev-open >> text=Cells");
   await page.waitForFunction(() => document.getElementById("title").value === "Cells");
@@ -12435,11 +12473,11 @@ await test("calendar: add an event with a link that gives it its colour, overrid
   await page.click("#calendarPage .cal-link >> text=Cells");
   await page.waitForFunction(() => document.getElementById("title").value === "Cells");
   await page.click("#openCalendar");
-  await page.click("#calendarPage .cal-event-main");
-  // A press outside closes an unchanged box.
+  await page.click("#calendarPage .cal-event-main", { modifiers: ["Shift"] });
+
   await page.mouse.click(5, 5);
   assert.equal(await page.isVisible("#eventBox"), false);
-  await page.click("#calendarPage .cal-event-main");
+  await page.click("#calendarPage .cal-event-main", { modifiers: ["Shift"] });
   await page.click("#eventBox [aria-label='Delete']");
   await page.waitForFunction(() => /Nothing on this day/.test(document.getElementById("calendarPage").textContent));
   assert.ok(!("Calendar/Exam cells.md" in (await files(page))));
@@ -12554,7 +12592,6 @@ await test("calendar: events are not pages in the list, and have a location and 
   assert.doesNotMatch(await page.textContent("#tree"), /Calendar/);
   await page.keyboard.press("Control+K");
   await page.fill("#palette input", "Lecture");
-  await page.waitForTimeout(500);
   assert.equal(await page.locator("#palette").getByText("Lecture", { exact: true }).count(), 0);
   await page.keyboard.press("Escape");
   await page.click("#openCalendar");
@@ -12662,7 +12699,7 @@ await test("calendar: month and week, moving around, and a day's daily note", as
   // Wide: the same week has hours, with the three whole-day events above them.
   await page.setViewportSize({ width: 1100, height: 760 });
   await page.waitForSelector("#calendarPage .wk");
-  assert.equal(await page.locator("#calendarPage .wk-chip").count(), 3);
+  assert.equal(await page.locator("#calendarPage .wk-chip:not(.wk-spacer)").count(), 3);
   await page.click("#calendarPage >> text=Daily note");
   await page.waitForFunction(() => document.getElementById("title").value === "2027-01-12");
   assert.equal(await page.isVisible("#calendarPage"), false);
@@ -12726,7 +12763,7 @@ await test("calendars from the internet: add one, see its events read only, refr
   const today = await todayIso(page);
   const address = "https://calendar.example.local/private/secret-token/basic.ics";
   await page.evaluate(([a, text]) => { window.__mock.calendarTexts[a] = text; }, [address, calendarFile(today)]);
-  await page.click("#calendarPage >> text=Calendars from the internet");
+  await page.click("#calendarImport");
   await page.waitForSelector("#eventBox[open] .subs-title");
   assert.match(await page.textContent("#eventBox .subs-list"), /No calendars added yet/);
   // A wrong address is explained and nothing is added.
@@ -12754,13 +12791,77 @@ await test("calendars from the internet: add one, see its events read only, refr
   assert.match(shown, /Room 2/);
   assert.match(shown, /cannot be changed here/);
   assert.equal(await page.locator("#eventBox #eventTitle, #eventBox >> text=Save").count(), 0);
+  // Its colour can be changed on this side; the file of the calendar is not touched.
+  await page.click("#eventBox .ev-swatch:nth-child(3)");
+  await page.waitForFunction(() => /1\.|rgb|#/.test(document.querySelector("#calendarPage .cal-event")?.style.getPropertyValue("--event") || ""));
+  const picked = await page.evaluate(() => document.querySelector("#calendarPage .cal-event").style.getPropertyValue("--event"));
+  assert.ok(picked);
   await page.keyboard.press("Escape");
   // Remove it: the events go, the vault is untouched.
-  await page.click("#calendarPage >> text=Calendars from the internet");
+  await page.click("#calendarImport");
   await page.click("#eventBox button[aria-label='Remove Study']");
   await page.waitForFunction(() => /No calendars added yet/.test(document.querySelector("#eventBox .subs-list")?.textContent || ""));
   await page.click("#eventBox button[aria-label='Close']");
   await page.waitForFunction(() => !document.querySelector("#calendarPage .cal-event:not([data-preview])"));
+}, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
+
+await test("calendar: an all-day event over several days is one bar in the week", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-grid");
+  await page.click("#calendarPage >> text=Week");
+  await page.waitForSelector("#calendarPage .wk-allday");
+  const monday = await page.evaluate(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const two = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}`;
+  });
+  const saturday = await page.evaluate((m) => {
+    const d = new Date(Number(m.slice(0, 4)), Number(m.slice(4, 6)) - 1, Number(m.slice(6)) + 5);
+    const two = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}`;
+  }, monday);
+  const text = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:week@example.local\r\nSUMMARY:Week 5\r\nDTSTART;VALUE=DATE:${monday}\r\nDTEND;VALUE=DATE:${saturday}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+  const address = "https://calendar.example.local/private/secret-token/weeks.ics";
+  await page.evaluate(([a, body]) => { window.__mock.calendarTexts[a] = body; }, [address, text]);
+  await page.click("#calendarImport");
+  await page.fill("#eventBox input[aria-label='Address']", address);
+  await page.click("#eventBox >> text=Add calendar");
+  await page.waitForSelector("#eventBox .subs-row");
+  await page.click("#eventBox button[aria-label='Close']");
+  await page.waitForSelector("#calendarPage .wk-allday .wk-chip:not(.wk-spacer)");
+  assert.equal(await page.locator("#calendarPage .wk-allday .wk-chip:not(.wk-spacer)").count(), 5);
+  assert.equal(await page.locator("#calendarPage .wk-allday .wk-chip.is-after").count(), 4);
+  assert.equal(await page.locator("#calendarPage .wk-allday .wk-chip.is-before").count(), 4);
+  // The name is written once, on the first day.
+  assert.deepEqual(await page.locator("#calendarPage .wk-allday .wk-chip:not(.wk-spacer)").allTextContents(), ["Week 5", "", "", "", ""]);
+}, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
+
+await test("calendar: pressing an event with a linked page opens the page, for own and internet events", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-grid");
+  const today = await todayIso(page);
+  const address = "https://calendar.example.local/private/secret-token/basic.ics";
+  await page.evaluate(([a, text]) => { window.__mock.calendarTexts[a] = text; }, [address, calendarFile(today)]);
+  await page.click("#calendarImport");
+  await page.fill("#eventBox input[aria-label='Address']", address);
+  await page.click("#eventBox >> text=Add calendar");
+  await page.waitForSelector("#eventBox .subs-row");
+  await page.click("#eventBox button[aria-label='Close']");
+  await page.waitForSelector("#calendarPage .cal-event:not([data-preview])");
+  // Without a page the box opens; link one there.
+  await page.click("#calendarPage .cal-event-main");
+  await page.fill("#eventBox input[aria-label='Link a page']", "Alpha");
+  await page.click("#eventBox .ev-found button >> text=Alpha");
+  await page.waitForSelector("#eventBox .ev-chip");
+  await page.keyboard.press("Escape");
+  // Now pressing the event goes to the page, and the link is in the looks file, not the calendar.
+  await page.click("#calendarPage .cal-event-main");
+  await page.waitForSelector("#editor .note-body");
+  assert.match(await page.inputValue("#title"), /Alpha/);
+  assert.match(await page.evaluate(() => window.__mock.folderIconsText()), /"page":"Alpha"/);
 }, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
 
 // Screenshots of the screens added in 0.8.5; SHOTS_DIR_085 picks only these.
@@ -12780,7 +12881,7 @@ if (shots085 && !process.env.SHOTS_ONLY && (!shots || !process.env.SHOTS_DIR_085
     const today = await todayIso(page);
     const address = "https://calendar.example.local/private/secret-token/basic.ics";
     await page.evaluate(([a, text]) => { window.__mock.calendarTexts[a] = text; }, [address, calendarFile(today)]);
-    await page.click("#calendarPage >> text=Calendars from the internet");
+    await page.click("#calendarImport");
     await page.fill("#eventBox input[aria-label='Name']", "Study");
     await page.fill("#eventBox input[aria-label='Address']", address);
     await page.click("#eventBox >> text=Add calendar");
@@ -12846,6 +12947,41 @@ if (shots085 && !process.env.SHOTS_ONLY) {
     await page.screenshot({ path: `${shots085}/v085-${scheme}-8-loop.png` });
     await page.click('.ink-bar [aria-label="Colour"]');
     await page.screenshot({ path: `${shots085}/v085-${scheme}-9-colours.png` });
+    await context.close();
+  }
+}
+
+// Screenshots of the screens changed in 0.8.6; SHOTS_DIR_086 picks only these.
+const shots086 = process.env.SHOTS_DIR_086;
+if (shots086) {
+  for (const scheme of ["light", "dark"]) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: scheme, timezoneId: "Europe/Amsterdam" });
+    await context.addInitScript((text) => { window.__seedSettings = text; }, JSON.stringify(calendarUser()));
+    await context.addInitScript(() => { window.__seedFiles = { "Alpha.md": "a\n", "Plan.md": "p\n" }; });
+    await context.addInitScript({ path: path.join(here, "mock-backend.js") });
+    const page = await context.newPage();
+    await page.route("https://**/*", (route) => route.abort());
+    await page.goto(url);
+    await page.waitForSelector("#tree .tree-button");
+    await page.click("#openCalendar");
+    await page.waitForSelector("#calendarPage .cal-grid");
+    await page.click("#calendarPage >> text=Week");
+    const day = (offset) => page.evaluate((o) => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + o); const two = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}`; }, offset);
+    const text = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:w@example.local\r\nSUMMARY:Week 5\r\nDTSTART;VALUE=DATE:${await day(0)}\r\nDTEND;VALUE=DATE:${await day(5)}\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:t@example.local\r\nSUMMARY:Theory\r\nDTSTART;TZID=Europe/Amsterdam:${await day(1)}T100000\r\nDTEND;TZID=Europe/Amsterdam:${await day(1)}T113000\r\nLOCATION:Room 2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+    const address = "https://calendar.example.local/private/secret-token/shots.ics";
+    await page.evaluate(([a, body]) => { window.__mock.calendarTexts[a] = body; }, [address, text]);
+    await page.click("#calendarImport");
+    await page.fill("#eventBox input[aria-label='Address']", address);
+    await page.click("#eventBox >> text=Add calendar");
+    await page.waitForSelector("#eventBox .subs-row");
+    await page.click("#eventBox button[aria-label='Close']");
+    await page.waitForSelector("#calendarPage .wk-event");
+    await page.screenshot({ path: `${shots086}/v086-${scheme}-1-week.png` });
+    await page.click("#calendarPage .wk-event");
+    await page.waitForSelector("#eventBox[open]");
+    await page.screenshot({ path: `${shots086}/v086-${scheme}-2-event.png` });
+    await page.keyboard.press("Escape");
+    await page.click("#openCalendar").catch(() => {});
     await context.close();
   }
 }

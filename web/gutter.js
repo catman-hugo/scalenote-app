@@ -57,6 +57,7 @@ function el(tag, className, text) {
 }
 
 export function attachGutter(editor, { scroller, noteTitle, notify }) {
+  let overBar = false;
   const g = strings.gutter;
   const handle = el("button", "gutter-handle");
   handle.append(icon("grip"));
@@ -155,7 +156,7 @@ export function attachGutter(editor, { scroller, noteTitle, notify }) {
     const units = unitsOf(editor.state.doc);
     const unit = units[active];
     const dom = unit && blockDom(unit);
-    const visible = unit && dom instanceof HTMLElement && (editor.isFocused || hovering || !menu.hidden || drag || handle.matches(":focus"));
+    const visible = !overBar && unit && dom instanceof HTMLElement && (editor.isFocused || hovering || !menu.hidden || drag || handle.matches(":focus"));
     if (!visible) {
       handle.hidden = true;
       plus.hidden = true;
@@ -226,6 +227,14 @@ export function attachGutter(editor, { scroller, noteTitle, notify }) {
   });
   scroller.addEventListener("pointermove", (event) => {
     if (event.pointerType !== "mouse" || drag) return;
+    // Over the pen bar and its menus the block handle goes away: its tip would cover them.
+    if (event.target instanceof Element && event.target.closest(".ink-bar, .ink-menus")) {
+      hovering = false;
+      overBar = true;
+      refresh();
+      return;
+    }
+    overBar = false;
     hovering = true;
     const child = innerAt(event.clientX, event.clientY);
     if (child) {

@@ -403,6 +403,9 @@ body.tree-dragging .tree-button { cursor: grabbing; }
 .drag-preview span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-row.drop-target > .tree-button { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
 .tree.drop-target { box-shadow: inset 0 0 0 2px var(--accent); }
+/* Between rows: a line at the edge of the row where the entry will go. */
+.tree-row.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.tree-row.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
 
 .tree-empty {
   color: var(--text-soft);
@@ -1470,7 +1473,7 @@ body.block-dragging .float-bar { visibility: hidden; }
   --pen-sky: #33ccff;
   --pen-green: #008a3b;
   --pen-lime: #66cc00;
-  --pen-charcoal: #373737;
+  --pen-charcoal: #5e5e5e;
   --pen-grey: #848e94;
   --pen-silver: #e3e3e3;
   --pen-white: #ffffff;
@@ -2555,11 +2558,11 @@ button.storage-row:hover { background: var(--bg-hover); }
 
 /* The calendar is a page: it sits where a note does, beside the sidebar. What it shows depends
    on its own width (the container queries below), not on the window's. */
-.calendar-page { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; padding: var(--space-3) var(--space-5) var(--space-4); container: calendar / inline-size; }
+.calendar-page { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; padding: var(--space-2) var(--space-4) var(--space-2); container: calendar / inline-size; }
 .calendar-page[hidden] { display: none; }
 .view-title { border-color: transparent !important; }
 #openCalendar[aria-current="page"] { background: var(--accent-soft); }
-.cal-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
+.cal-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-2); }
 .cal-head h2 { margin: 0; font-size: var(--text-l); }
 .cal-turns, .cal-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .cal-tools { margin-left: auto; }
@@ -2627,6 +2630,12 @@ button.storage-row:hover { background: var(--bg-hover); }
 .wk-head.is-today .wk-number { color: var(--accent); font-weight: 600; }
 .wk-label { font-size: var(--text-s); color: var(--text-soft); padding: var(--space-1); text-align: right; }
 .wk-allday-cell { display: flex; flex-direction: column; gap: 2px; min-height: 1.75rem; max-height: 6rem; overflow-y: auto; padding: 2px; border-left: 1px solid var(--line); }
+.wk-spacer { visibility: hidden; }
+/* A part of a bar with no name still has the height of a line. */
+.wk-chip.is-after::before { content: "\00a0"; }
+/* A bar over several days: the chip runs across the cell's padding and the line between cells. */
+.wk-chip.is-before { margin-right: -2px; border-top-right-radius: 0; border-bottom-right-radius: 0; position: relative; z-index: 1; }
+.wk-chip.is-after { margin-left: -2px; border-left-color: transparent; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .wk-chip { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 0; }
 .wk-labels span { display: block; height: 48px; padding-right: var(--space-2); transform: translateY(-0.6em); text-align: right; font-size: var(--text-s); color: var(--text-soft); }
 .wk-column {
@@ -2639,10 +2648,10 @@ button.storage-row:hover { background: var(--bg-hover); }
   -webkit-user-select: none;
 }
 .wk-event { position: absolute; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; overflow: hidden; min-height: 0; margin: 1px 0 0; line-height: 1.25; }
-.wk-event-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-event-title { flex: none; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wk-event-time { color: var(--text-soft); white-space: nowrap; }
 .wk-ghost { position: absolute; left: 0; right: 3px; pointer-events: none; overflow: hidden; }
-.wk-now { position: absolute; left: 0; right: 0; border-top: 2px solid var(--accent); pointer-events: none; }
+.wk-now { position: absolute; left: 0; right: 0; z-index: 2; border-top: 2px solid var(--accent); pointer-events: none; }
 
 /* ---- the event box ---- */
 .event-dialog { width: 24rem; max-width: calc(100% - 2 * var(--space-4)); max-height: calc(100dvh - 2 * var(--space-4)); overflow-y: auto; padding: var(--space-4); }

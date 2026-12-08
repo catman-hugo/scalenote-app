@@ -1295,7 +1295,10 @@ export const strings = {
     failed: "That did not work.",
     truncated: "Only the first 2000 events are shown.",
     subs: {
-      button: "Calendars from the internet",
+      button: "Import calendar",
+      eventColour: "Colour of this event",
+      eventPage: "Page for this event",
+      pagePlaceholder: "Link a page",
       title: "Calendars from the internet",
       intro: "Add a calendar by its address and its events show here. They are only read, never changed, and the address stays on this device.",
       help: "In Google Calendar: Settings, the calendar, \"Integrate calendar\", \"Secret address in iCal format\". Anyone with that address can read the calendar, so keep it to yourself.",
