@@ -32,9 +32,11 @@ import { readCover, withCover, withoutCover } from "./coverrules.js";
 import { updateWikilinks } from "./wikilinks.js";
 import { createResolver } from "./wikilinkrules.js";
 import { icon } from "./icons.js";
-import { renderTree } from "./sidebar.js";
+import { buildTree, renderTree } from "./sidebar.js";
 import { openIconMenu } from "./iconmenu.js";
 import { COLOURS, COLOUR_HEX, has, parseIcons, withIcon, withRenamed } from "./foldericons.js";
+import { ORDER_PREFIX, ordersOf, withOrderMoved, withPlacement } from "./treeorder.js";
+import { colourOfEvent, pageOfEvent, withEventColour, withEventPage } from "./eventpages.js";
 import { hexOfTag, tagColours, withTagColour, withTagMoved } from "./tagcolours.js";
 import { openArchive } from "./archivedialog.js";
 import { openContextMenu } from "./contextmenu.js";
@@ -2140,8 +2142,14 @@ async function changeFolderIcons(compute) {
 
 // A renamed or moved folder keeps its icon, and so do the folders inside it.
 async function carryFolderIcons(oldPath, newPath) {
-  const known = Object.keys(app.folderIcons.raw).some((path) => path === oldPath || path.startsWith(`${oldPath}/`));
-  if (known) await changeFolderIcons((parsed) => withRenamed(parsed, oldPath, newPath));
+  const known = Object.keys(app.folderIcons.raw).some((path) => path === oldPath || path.startsWith(`${oldPath}/`) || path.startsWith(ORDER_PREFIX));
+  if (!known) return;
+  await changeFolderIcons((parsed) => {
+    // The look of the entry follows it, and so does its place in the lists of hand-set order.
+    const first = withRenamed(parsed, oldPath, newPath);
+    const second = withOrderMoved(first ? parseIcons(first) : parsed, oldPath, newPath);
+    return second ?? first;
+  });
 }
 
 function openFolderIconMenu(node, x, y, button) {
@@ -2645,6 +2653,7 @@ function drawTree() {
       currentPath: app.current ? app.current.path : null,
       selectedFolder: app.selectedFolder,
       icons: app.folderIcons.icons,
+      orders: ordersOf(app.folderIcons),
       shared: sharedPaths(),
       // The inbox and Shared with me go above the other folders, so they are noticed (0.6.9).
       pinned: [app.settings.inboxFolder, SHARED_WITH_ME].filter((path) => path && !path.includes("/")),
@@ -2730,20 +2739,43 @@ function moveTargets(path) {
 }
 
 // Moves a page or folder into another folder (from a drag or from the menu).
-async function moveEntry(path, folder) {
+// `position` ({ place: "before" | "after", ref: path }) puts the entry next to another one, in
+// the folder `folder`, and keeps that order (0.8.6). Without it the entry is only moved.
+async function moveEntry(path, folder, position = null) {
   try {
     // An open page is saved first, so nothing typed so far is written to the old place.
     if (app.autosave) await app.autosave.flush();
-    const newPath = await backend.move(path, folder);
-    remapPaths(path, newPath);
-    await carryFolderIcons(path, newPath);
-    await carryEventFolders(path, newPath);
+    let newPath = path;
+    if (parentOf(path) !== folder) {
+      newPath = await backend.move(path, folder);
+      remapPaths(path, newPath);
+      await carryFolderIcons(path, newPath);
+      await carryEventFolders(path, newPath);
+    }
+    if (position) await placeEntry(newPath, folder, position);
     if (folder) app.expanded.add(folder); // so the result can be seen
   } catch (error) {
     logProblem("move failed", error);
     showBanner(errorText(error));
   }
   await refreshTree();
+}
+
+// Puts an entry before or after another in a folder's list. What is shown now becomes the saved
+// order, so only the entry that was dragged changes place.
+async function placeEntry(path, folder, { place, ref }) {
+  const shown = (renderedChildren(folder) || []).map((name) => name);
+  const moved = path.slice(path.lastIndexOf("/") + 1);
+  const refName = ref.slice(ref.lastIndexOf("/") + 1);
+  await changeFolderIcons((parsed) => withPlacement(parsed, folder, shown.includes(moved) ? shown : [...shown, moved], moved, place, refName));
+}
+
+// The names inside a folder in the order the sidebar shows them now.
+function renderedChildren(folder) {
+  const root = buildTree(withMissing(app.entries, app.offline.notHere), ordersOf(app.folderIcons));
+  let node = root;
+  for (const part of folder ? folder.split("/") : []) node = node.children.find((child) => child.kind === "folder" && child.name === part);
+  return node ? node.children.map((child) => child.name) : null;
 }
 
 // Renames a folder or a page in the list, in place. Enter keeps the new name, Escape or
@@ -3153,6 +3185,8 @@ function hideNoteParts() {
   el("inkButton").hidden = true;
   el("canvasHost").hidden = true;
   el("title").hidden = true;
+  // The block handle is fixed on screen, so it would stay over the calendar once the note is gone.
+  for (const node of document.querySelectorAll(".gutter-handle, .gutter-plus, .gutter-menu")) node.hidden = true;
   drawFavorite();
   drawHistoryButton();
   setStatus("");
@@ -3911,7 +3945,11 @@ async function createFolder() {
     const parent = creationFolder();
     const path = await backend.createFolder(parent, strings.newFolderName);
     app.selectedFolder = path;
+    for (let dir = parentOf(path); dir; dir = parentOf(dir)) app.expanded.add(dir);
     await refreshTree();
+    // The name is ready to type over straight away, like a new page's title.
+    const made = [...el("tree").querySelectorAll("button.tree-button")].find((b) => b.dataset.path === path);
+    if (made) renameEntryInline({ path, kind: "folder" }, made);
   } catch (error) {
     logProblem("create folder failed", error);
     showBanner(errorText(error));
@@ -4033,6 +4071,7 @@ async function showCalendarPage() {
     el("empty").hidden = true;
     el("panes").hidden = true;
     el("viewTitle").hidden = false;
+    el("calendarImport").hidden = false;
     el("calendarPage").hidden = false;
     app.calendar = openCalendar(el("calendarPage"), el("eventBox"), calendarApi(store, subscribed), calendarState);
     setTabs(showTab(app.tabs, CALENDAR_TAB, app.tabShown));
@@ -4055,6 +4094,7 @@ function hideCalendar() {
   app.calendar = null;
   el("calendarPage").hidden = true;
   el("viewTitle").hidden = true;
+  el("calendarImport").hidden = true;
   el("panes").hidden = false;
   el("openCalendar").removeAttribute("aria-current");
 }
@@ -4103,6 +4143,14 @@ function calendarApi(store, subscribed) {
     pages: notePaths,
     folders: folderPaths,
     // The colour chosen for a folder or page in the list, or "".
+    // The colour of one event of a calendar from the internet, and the page it is linked to, are
+    // kept in the looks file (see eventpages.js), so they follow the event when the calendar is
+    // read again, and sync.
+    subEventColour: (event) => colourOfEvent(app.folderIcons, event),
+    setSubEventColour: (event, colour) => changeFolderIcons((parsed) => withEventColour(parsed, event, colour)),
+    opensLinkedPage: () => true,
+    subEventPage: (event) => pageOfEvent(app.folderIcons, event),
+    setSubEventPage: (event, page) => changeFolderIcons((parsed) => withEventPage(parsed, event, page)),
     colourOf: (path) => {
       const look = has(app.folderIcons.icons, path) ? app.folderIcons.icons[path] : null;
       return look && look.colour !== "none" ? look.colour : "";
@@ -4246,6 +4294,8 @@ function fillStaticText() {
   });
   el("empty").textContent = strings.editor.noNoteOpen;
   el("viewTitle").textContent = strings.calendar.button;
+  el("calendarImport").textContent = strings.calendar.subs.button;
+  el("calendarImport").addEventListener("click", () => app.calendar?.importCalendar());
   el("title").setAttribute("aria-label", strings.editor.titleLabel);
   el("toggle").replaceChildren(icon("menu"));
   for (const [id, name, text] of [["navBack", "arrowLeft", strings.navigation.back], ["navForward", "arrowRight", strings.navigation.forward], ["findButton", "search", strings.navigation.find]]) {
@@ -4336,6 +4386,12 @@ function keepCaretVisible() {
 function wireEvents() {
   guardFileDrops();
   enableTreeDrag(el("tree"), moveEntry);
+  // Two clicks on a page start renaming it, as on a folder. This listens on the whole list, since
+  // the first click opens the page and the list may be drawn again before the second one.
+  el("tree").addEventListener("dblclick", (event) => {
+    const button = event.target instanceof Element ? event.target.closest('.tree-button[data-kind="note"]') : null;
+    if (button?.dataset.path) renameEntryInline({ path: button.dataset.path, kind: "note" }, button);
+  });
   el("openSearch").addEventListener("click", openSearch);
   el("openTrash").addEventListener("click", openTrashDialog);
   el("openTags").addEventListener("click", () => openTagsDialog());

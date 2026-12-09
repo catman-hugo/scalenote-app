@@ -37,16 +37,15 @@
 // saves over the steps.
 
 export const FORMAT = 7;
-// The pen colours, in the order of the picker: rows of six, the last row with white (0.8.5, true
+// The pen colours, in the order of the picker, along the colour wheel then the greys: rows of six, the last row with white (0.8.5, true
 // white #ffffff; "silver" is a light grey). A drawing that uses white opens read-only in a version
 // before 0.8.5, like any colour that version does not know, so it is never saved over. The first
 // version had only ink, red, blue, green, orange and purple; those names still mean the same
 // colour family, so older drawings open as before (a little brighter than they were).
 export const PEN_COLOURS = [
-  "yellow", "orange", "pink", "red", "indigo", "purple",
-  "raspberry", "navy", "blue", "sky", "green", "lime",
-  "ink", "charcoal", "grey", "silver",
-  "white",
+  "red", "orange", "yellow", "lime", "green", "sky",
+  "blue", "navy", "indigo", "purple", "raspberry", "pink",
+  "ink", "charcoal", "grey", "silver", "white",
 ];
 // Six line widths, picked with a slider. 0.7.11 added a finer line (1) for small labels and
 // dropped the thickest (12); 0.8.2 brought that one back, because it was in use. Any width up to

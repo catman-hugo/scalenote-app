@@ -6,7 +6,7 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 
 ## Current progress
 
-*Last updated: 2026-12-07. Latest version: 0.8.5, built and waiting to be merged and released (a Google Calendar or any other calendar shown by its address, read only; colours, renaming and merging for tags; an archive; tag suggestions while typing; a loop to select ink over the text; a white pen colour). 0.8.4 is the latest release.*
+*Last updated: 2026-12-08. Latest version: 0.8.6, built and waiting to be merged (your own order in the page list; pages and colours for events of calendars on the internet; one bar for long all-day events; double-click to rename; a calmer calendar layout). 0.8.5 was merged and is not tried on a real device; 0.8.4 is the latest release.*
 
 - **Done:**
   - a block editor with math, code, tables and footnotes, arrows as you type, and tabs on computers;
@@ -18,7 +18,8 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
   - sharing pages with people nearby;
   - a 3DS app that reads your notes: the same folders, pages, pictures, drawings and animations, synced from your computer after pairing with a QR code, and updated from inside the app.
 - **Built for 0.8.5, not released yet:** the AppImage can add itself to the app menu, the publisher name ScaleNote on Windows, and updates of the `.deb` through the system's update program once its key is set up.
-- **Working on next (0.8.6):** a theme maker.
+- **Built for 0.8.6, not tried on a real device:** your own order in the page list, pages for calendar events, bars for long all-day events, double-click rename, the calendar layout.
+- **Working on next:** a theme maker.
 - **Not tried on a real device yet:** most of what came after 0.6.7, all of 0.8.3, what was added to 0.8.4 after its first release, and all of 0.8.5: calendars from the internet (the app part was not built here, and no real address has been read yet), tag colours, archive, renaming tags, tag suggestions, the loop over text and white. Updating the 3DS app from inside it and its pairing camera have been tried; syncing the 3DS has not worked yet and 0.8.3 is meant to fix it.
 
 The details, version by version, are in [PROGRESS.md](PROGRESS.md).

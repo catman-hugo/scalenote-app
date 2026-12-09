@@ -12,6 +12,12 @@ Alternatives. What was not done, and why.
 Cost. What this gives up, and what it would take to undo it.
 ```
 
+## 2026-12-08: Hand-set order, event pages and event colours live in the looks file
+Context. The owner wanted pages and folders in his own order in the list, a page linked to an event of a calendar on the internet, and a colour for one such event. Those calendars are read only and never written to the vault, so nothing there can hold a link or a colour. A new hidden file would need new Rust code, a size limit, and a new sync rule.
+Decision. Everything goes in `.scalenote/folder-icons.json`, which already syncs entry by entry and has a size limit and a version check. The order of a folder is the entry `:order:<folder>` with a field `order` (names); an event is `:event:<calendar id>:<uid>` with `colour` and `page`. Each entry keeps `style` and `colour`, so older versions read it and ignore the rest. A name missing from a list goes after the listed ones, so a stale list hides nothing. Pressing an event with a linked page opens the page; Shift opens the box.
+Alternatives. A new file (more code and sync rules for little data); order as a number in each page's properties (changes the owner's notes, which this project avoids); a setting to turn "open the page" off (not built yet).
+Cost. Two devices that reorder the same folder at once end with one list, the newer. Linked page names do not follow a rename of the page. An event whose calendar gives no id cannot have a colour or a page. Undoing it means ignoring these keys.
+
 ## 2026-12-04: The calendar remake is 0.8.4, not a replaced 0.8.3
 Context. The owner asked to remake 0.8.3 after it had been released.
 Decision. Release it as 0.8.4. Later planned versions move up by one.
