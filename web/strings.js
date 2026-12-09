@@ -19,7 +19,7 @@ export const strings = {
       "ScaleNote is a personal side project. Most of the code is written by AI tools. A person decides what is built and tests it on real devices.",
       "Nothing has been reviewed by an independent security expert yet. Expect bugs. Some may damage or lose pages.",
       "Keep your own backups. Your pages are plain files in a folder, so any backup tool works.",
-      "ScaleNote looks for new versions on GitHub when it starts. That only asks for the public list of releases and sends nothing from your pages, but GitHub can see your internet address, like any website. You can turn this off in Settings.",
+      "ScaleNote looks for new versions on GitHub when it starts. That only asks for the public list of releases and sends nothing from your pages, but GitHub can see your internet address, like any website. You can turn this off in Settings, under Updates.",
     ],
     accept: "I understand",
   },

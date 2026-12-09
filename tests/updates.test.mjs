@@ -56,7 +56,7 @@ test("the request asks only for the public list and sends nothing else", async (
   assert.equal(seen.init.referrerPolicy, "no-referrer");
   assert.equal(seen.init.body, undefined);
   assert.deepEqual(Object.keys(seen.init.headers), ["Accept"]);
-  assert.equal(new URL(seen.url).search, "?per_page=20");
+  assert.equal(new URL(seen.url).search, "?per_page=8");
 });
 
 test("a newer release is found through the real check function", async () => {
@@ -143,4 +143,13 @@ test("a found release carries the file for the system, or null when there is non
 test("checkForUpdate passes the system on, so the answer carries the right file", async () => {
   const out = await checkForUpdate({ current: "0.2.0", platform: "windows", fetchImpl: answer([release("v0.3.0", { assets: ASSETS })]) });
   assert.equal(out.release.downloadUrl, `${FILES}/ScaleNote_0.3.0_x64_en-US.msi`);
+});
+
+test("a list of releases as long as GitHub's real one (about 525 KB for 20 releases) is read", async () => {
+  const filler = "x".repeat(26 * 1024);
+  const list = Array.from({ length: 20 }, (_, i) => ({ tag_name: `v0.8.${i}`, prerelease: true, draft: false, body: filler, assets: [] }));
+  const text = JSON.stringify(list);
+  assert.ok(text.length > 512 * 1024, "bigger than the old limit");
+  const response = await checkForUpdate({ current: "0.8.0", platform: "linux", fetchImpl: async () => new Response(text, { status: 200 }) });
+  assert.ok(response.release);
 });
