@@ -184,6 +184,13 @@ function logProblem(what, error) {
   backend.log("warn", `${what}: ${code}`);
 }
 
+// The log says why an update check failed ("update list answered 403", "update list too large",
+// "Failed to fetch"). Those messages come from this app or the browser and hold no page text.
+function logUpdateProblem(error) {
+  const why = error instanceof BackendError ? error.code : String(error?.message || "unexpected").slice(0, 120);
+  backend.log("warn", `ui: update check failed: ${why}`);
+}
+
 function showBanner(text) {
   el("bannerText").textContent = text;
   el("banner").hidden = false;
@@ -387,7 +394,7 @@ async function checkQuietly() {
     if (release && release.version !== app.settings.dismissedUpdate) showUpdateNotice(release);
   } catch (error) {
     // Offline or GitHub unreachable is normal; it is logged and nothing is shown.
-    logProblem("update check failed", error);
+    logUpdateProblem(error);
   }
 }
 
@@ -646,7 +653,7 @@ function updateSettingsRows() {
       if (release) showUpdateNotice(release);
       showRelease(release);
     } catch (error) {
-      logProblem("update check failed", error);
+      logUpdateProblem(error);
       result.textContent = s.checkFailed;
     }
   });
