@@ -118,6 +118,9 @@ async function dismissRename(page) {
     await page.waitForSelector("#tree .inline-rename", { timeout: 1500 });
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.querySelector("#tree .inline-rename"));
+    // Leaving the box draws the list again; wait for that to settle so a test that measures a row
+    // next does not measure one that is about to be replaced.
+    await page.waitForTimeout(300);
   } catch {
     // No box came up: the folder was not made, or the page does not show a list.
   }
@@ -280,6 +283,7 @@ await test("empty, huge and odd input and rapid clicking do not raise errors", a
   await waitSaved(page);
   await page.fill("#title", "../../etc/passwd");
   await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
   assert.equal(await page.evaluate(() => window.__mock.logs.filter((l) => l.startsWith("error")).length), 0);
 });
 
@@ -1450,6 +1454,7 @@ await test("Not now hides the notice and remembers that version", async (page) =
 
 await test("a dismissed version is not offered again", async (page) => {
   await page.waitForSelector("#newNote");
+  await page.waitForTimeout(500);
   assert.equal(await page.isVisible("#updateNotice"), false);
 }, { settings: existingUser({ dismissedUpdate: "9.9.9" }), before: githubReturns(NEWER) });
 
@@ -1470,6 +1475,7 @@ await test("with the update setting off, nothing is requested and no notice appe
   await page.route(GITHUB, (route) => { asked++; route.abort(); });
   await page.reload();
   await page.waitForSelector("#newNote");
+  await page.waitForTimeout(500);
   assert.equal(asked, 0);
   assert.equal(await page.isVisible("#updateNotice"), false);
 }, { settings: existingUser({ updates: false }) });
@@ -2559,6 +2565,7 @@ await test("styles inside a callout, a toggle and a table are kept when the bloc
     "",
   ].join("\n");
   await openSeeded(page, "Rich2.md", note);
+  await page.waitForTimeout(500);
   assert.equal((await files(page))["Rich2.md"], note, "an untouched note stays byte for byte");
   // Edit the callout text, then check nothing styled was lost anywhere. (A table with html in its
   // cells is kept as a raw block, so it is written back exactly as it was.)
@@ -3264,6 +3271,7 @@ await test("on a touch screen, holding an entry and moving it onto a folder move
   const [px, py] = await centre("Plan.md");
   const [fx, fy] = await centre("Biology");
   await send("touchStart", px, py);
+  await page.waitForTimeout(500);
   assert.equal(await page.locator(".tree-row.picked-up").count(), 1, "picked up");
   assert.equal(await page.locator(".context-menu").count(), 0, "no system menu at this point");
   for (let i = 1; i <= 8; i++) { await send("touchMove", px + ((fx - px) * i) / 8, py + ((fy - py) * i) / 8); await page.waitForTimeout(30); }
@@ -3299,6 +3307,7 @@ await test("on a touch screen, two quick taps open the menu, and a folder is not
   assert.equal(await page.locator(".inline-rename").count(), 0);
   // Two slow taps are two separate taps, not a menu.
   await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
   await send("touchStart", fx, fy); await send("touchEnd");
   await page.waitForTimeout(600);
   await send("touchStart", fx, fy); await send("touchEnd");
@@ -3311,6 +3320,7 @@ await test("on a touch screen, moving the finger at once scrolls instead of pick
   const [px, py] = await centre("Plan.md");
   await send("touchStart", px, py);
   for (let i = 1; i <= 5; i++) { await send("touchMove", px, py + i * 8); await page.waitForTimeout(20); }
+  await page.waitForTimeout(500);
   assert.equal(await page.locator(".tree-row.picked-up, .drag-preview, .context-menu").count(), 0);
   await send("touchEnd");
   assert.ok("Plan.md" in (await files(page)));
@@ -10956,6 +10966,7 @@ await test("a press inside a region (not on its border) still draws the loop, it
   await page.mouse.down();
   await page.mouse.move(cx + 30, cy + 20, { steps: 4 });
   await page.mouse.up();
+  await page.waitForTimeout(500);
   assert.equal((await savedFrame(page)).x, 300);
 });
 
@@ -11943,11 +11954,13 @@ await test("the app starts on the page that was open last, unless that is turned
 
 await test("starting on the last page: off means no page, and a missing page or another folder opens nothing", async (page) => {
   await page.waitForSelector("#newNote");
+  await page.waitForTimeout(500);
   assert.equal(await page.isVisible("#editor"), false);
 }, { settings: existingUser({ updates: false, reopenLast: false, lastPage: { vault: "/vault", path: "Plan.md" } }), files: { "Plan.md": "---\n---\n\nplan\n" } });
 
 await test("starting on the last page: a page that is gone opens nothing and says nothing", async (page) => {
   await page.waitForSelector("#newNote");
+  await page.waitForTimeout(500);
   assert.equal(await page.isVisible("#editor"), false);
   assert.equal(await page.isVisible("#banner"), false);
 }, { settings: existingUser({ updates: false, lastPage: { vault: "/vault", path: "Gone.md" } }), files: { "Other.md": "---\n---\n\nx\n" } });
@@ -12592,6 +12605,7 @@ await test("calendar: events are not pages in the list, and have a location and 
   assert.doesNotMatch(await page.textContent("#tree"), /Calendar/);
   await page.keyboard.press("Control+K");
   await page.fill("#palette input", "Lecture");
+  await page.waitForTimeout(500);
   assert.equal(await page.locator("#palette").getByText("Lecture", { exact: true }).count(), 0);
   await page.keyboard.press("Escape");
   await page.click("#openCalendar");
