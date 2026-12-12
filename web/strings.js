@@ -426,6 +426,7 @@ export const strings = {
     command: "Import notes",
     hint: "Bring pages in from another app. They go into a new folder, so nothing you already have changes.",
     kinds: {
+      evernote: { name: "Evernote", hint: "A notebook exported as .enex. Each notebook becomes a folder and each note a page, with its tags, date and pictures.", folder: "Imported from Evernote" },
       csv: { name: "CSV table", hint: "A spreadsheet saved as .csv. Each file becomes a page with a table.", folder: "Imported from CSV" },
     },
     reading: "Reading the file",
@@ -449,6 +450,10 @@ export const strings = {
       picture_refused: "{name}: a picture of a type that cannot be kept here.",
       picture_too_large: "{name}: a picture that is too big.",
       too_many_pictures: "{name}: too many pictures in this import.",
+      not_enex: "{name}: this is not an Evernote export.",
+      note_unreadable: "A note that could not be read.",
+      encrypted: "{name}: text that was locked in Evernote cannot be read, so it is left out.",
+      attachment_type: "{name}: an attached file of a type that cannot be kept here, so only its name is in the page.",
       other: "{name}: left out.",
     },
     errors: {

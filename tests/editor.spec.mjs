@@ -11021,6 +11021,36 @@ await test("import: a csv file becomes a page with a table in a new folder, and 
   assert.equal(await page.locator("#editor table tr").count(), 3);
 }, { settings: existingUser({ updates: false }), files: { "Existing.md": "keep me\n" } });
 
+await test("import: an Evernote notebook becomes a folder of pages that read the way the note did", async (page) => {
+  await page.waitForSelector('.tree-button[data-path="Existing.md"]');
+  const { createHash } = await import("node:crypto");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  const hash = createHash("md5").update(png).digest("hex");
+  const body = `<div>Costs $5 and *not bold* [x]</div><div><en-todo checked="true"/>packed</div><div><en-todo/>tickets</div><div><en-media hash="${hash}" type="image/png"/></div>`;
+  const enex = `<?xml version="1.0"?><en-export><note><title>Trip</title><created>20240512T093000Z</created><tag>travel plans</tag><content><![CDATA[<?xml version="1.0"?><!DOCTYPE en-note SYSTEM "x.dtd"><en-note>${body}</en-note>]]></content><resource><data encoding="base64">${png.toString("base64")}</data><mime>image/png</mime><resource-attributes><file-name>dot.png</file-name></resource-attributes></resource></note></en-export>`;
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  await page.click("#settings >> text=Files");
+  await page.getByRole("button", { name: "Import from another app" }).click();
+  await page.waitForSelector("#importBox[open] .import-kind");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click('#importBox .import-kind[data-kind="evernote"]')]);
+  await chooser.setFiles({ name: "Holidays.enex", mimeType: "application/xml", buffer: Buffer.from(enex) });
+  await page.waitForSelector("#importBox .import-status:has-text('1 pages and 1 pictures')");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.waitForSelector("#importBox .import-status:has-text('Done')");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.click('.tree-button:has-text("Imported from Evernote")');
+  await page.click('.tree-button:has-text("Holidays")');
+  await page.click('.tree-button:has-text("Trip")');
+  await page.waitForSelector("#editor .ProseMirror");
+  const text = await page.locator("#editor .ProseMirror").innerText();
+  assert.match(text, /Costs \$5 and \*not bold\* \[x\]/);
+  assert.match(text, /packed/);
+  assert.equal(await page.locator("#editor .ProseMirror img").count(), 1);
+  assert.equal(await page.locator('#editor .ProseMirror input[type="checkbox"]').count(), 2);
+  assert.equal(await page.locator('#editor .ProseMirror input[type="checkbox"]:checked').count(), 1);
+}, { settings: existingUser({ updates: false }), files: { "Existing.md": "keep me\n" } });
+
 await test("a PDF dropped on the page asks how to add it, like the slash menu", async (page) => {
   await start(page);
   await page.click("#newNote");

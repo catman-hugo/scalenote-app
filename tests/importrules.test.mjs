@@ -133,6 +133,6 @@ test("the csv importer makes one page per file and says what it left out", () =>
     { name: "people.csv", bytes: enc.encode("a;b\n1;2\n") },
   ]);
   assert.deepEqual(plan.pages.map((p) => p.title), ["people", "people 2"]);
-  assert.match(plan.pages[0].markdown, /^# people\n\n\| name \| age \|/);
+  assert.match(plan.pages[0].markdown, /^\| name \| age \|/);
   assert.deepEqual(plan.skipped, [{ name: "empty.csv", reason: "empty" }]);
 });

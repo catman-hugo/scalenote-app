@@ -21,7 +21,7 @@ export function planCsv(files) {
       continue;
     }
     const title = name("", stem(file.name));
-    if (!addPage(plan, { title, markdown: `# ${title}\n\n${markdown}` })) break;
+    if (!addPage(plan, { title, markdown })) break;
     if (cut) plan.skipped.push({ name: file.name, reason: "rows_cut" });
   }
   return plan;
