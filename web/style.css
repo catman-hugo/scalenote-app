@@ -538,6 +538,28 @@ button.home-day:hover { background: var(--bg-hover); }
 .home-day[aria-current="date"] { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 .home-weekday { font-size: 0.8em; color: var(--text-soft); }
 
+/* ---------- statistics (off until switched on in Settings) ---------- */
+
+.stats-body { display: flex; flex-direction: column; gap: var(--space-3); overflow-y: auto; max-height: calc(100dvh - 14rem); margin-top: var(--space-3); }
+.stat-title { margin: 0 0 var(--space-2); font-size: 0.95em; font-weight: 600; }
+.stat-row { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.stat-figure { display: flex; flex-direction: column; min-width: 6rem; }
+.stat-value { font-size: 1.4em; font-weight: 600; }
+.stat-label { color: var(--text-soft); font-size: 0.9em; }
+.stat-line { margin: 0; }
+.heat-grid { display: flex; gap: 3px; overflow-x: auto; padding-bottom: var(--space-1); }
+.heat-week { display: flex; flex-direction: column; gap: 3px; }
+/* Solid mixes of the accent into the page, so every step is one flat colour that follows the theme. */
+.heat-cell { width: 12px; height: 12px; border-radius: 2px; background: var(--bg-hover); }
+.heat-cell[data-level="none"] { background: transparent; }
+.heat-cell[data-level="1"] { background: color-mix(in srgb, var(--accent) 25%, var(--bg)); }
+.heat-cell[data-level="2"] { background: color-mix(in srgb, var(--accent) 50%, var(--bg)); }
+.heat-cell[data-level="3"] { background: color-mix(in srgb, var(--accent) 75%, var(--bg)); }
+.heat-cell[data-level="4"] { background: var(--accent); }
+.hour-chart { display: flex; align-items: flex-end; gap: 2px; height: 4rem; border-bottom: 1px solid var(--line); }
+.hour-bar { flex: 1; min-height: 1px; background: var(--accent); }
+.hour-axis { display: flex; justify-content: space-between; color: var(--text-soft); font-size: 0.8em; }
+
 /* ---------- editor ---------- */
 
 .editor {

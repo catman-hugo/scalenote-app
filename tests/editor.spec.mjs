@@ -10920,6 +10920,44 @@ await test("the home screen: off until switched on, shows its widgets when no pa
   assert.equal(await page.isVisible("#empty"), true);
 }, { settings: existingUser({ updates: false }) });
 
+await test("statistics: nothing is counted until switched on, then writing is counted and shown, and the numbers can be cleared", async (page) => {
+  await page.waitForSelector("#newNote");
+  // Off: no button, no command, nothing counted.
+  await page.click("#newNote");
+  await page.waitForSelector("#editor .ProseMirror");
+  await page.click("#editor .ProseMirror");
+  await page.keyboard.type("one two three four five six");
+  await page.waitForTimeout(1500);
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  assert.equal(await page.isVisible("#statsShow"), false);
+  await page.check("#statsOn");
+  assert.equal(await page.isVisible("#statsShow"), true);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("settings").open);
+  // On: the words written after this are counted.
+  await page.click("#editor .ProseMirror");
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" seven eight nine ten");
+  await page.waitForTimeout(1500);
+  await page.click("#openSettings");
+  await page.click("#statsShow");
+  await page.waitForSelector("#statsBox[open]");
+  const figures = await page.locator("#statsBox .stat-section").first().locator(".stat-value").allTextContents();
+  assert.equal(figures[0], "4", "four words were written after it was turned on, not the six before");
+  assert.equal(await page.locator("#statsBox .heat-week").count(), 26);
+  assert.equal(await page.locator("#statsBox .hour-bar").count(), 24);
+  assert.equal(await page.locator('#statsBox .heat-cell:not([data-level="0"]):not([data-level="none"])').count(), 1);
+  assert.equal(await page.locator("#statsBox .stat-title", { hasText: "Writing streak" }).count(), 0);
+  if (shots) await page.screenshot({ path: `${shots}/v087-statistics.png` });
+  // Clear asks twice.
+  await page.click('#statsBox button:has-text("Clear the numbers")');
+  assert.equal((await page.locator("#statsBox .stat-value").first().textContent()), "4");
+  await page.click('#statsBox button:has-text("Press again to clear")');
+  await page.waitForFunction(() => document.querySelector("#statsBox .stat-value")?.textContent === "0");
+  await page.click('#statsBox button:has-text("Close")');
+}, { settings: existingUser({ updates: false }) });
+
 await test("a PDF dropped on the page asks how to add it, like the slash menu", async (page) => {
   await start(page);
   await page.click("#newNote");

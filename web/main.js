@@ -5,6 +5,8 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { applyLayout } from "./layoutrules.js";
 import { DEFAULT_HOME, normalizeHome } from "./homerules.js";
 import { homeSettingsRows } from "./homesettings.js";
+import { DEFAULT_STATS, normalizeStats, recordWriting } from "./statsrules.js";
+import { statsSettingsRows } from "./statssettings.js";
 import { applyAppearance, DEFAULT_APPEARANCE, followSystem, nextZoom, normalizeAppearance } from "./appearance.js";
 import { writeImage } from "./richblocks.js";
 import { openSettingsAt, openSettings } from "./settings.js";
@@ -108,7 +110,7 @@ const app = {
   calendar: null,
   // The page that was in split view before its Markdown or the pen over its text was opened.
   backToSplit: null,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, home: DEFAULT_HOME, keepDays: KEEP_DEFAULT, keepSince: 0 },
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, keepDays: KEEP_DEFAULT, keepSince: 0 },
   entries: [],
   // Everything in the folder, and what of it belongs to the calendar and is not shown as pages.
   allEntries: [],
@@ -270,6 +272,8 @@ async function loadSettings() {
       templates: parsed.templates === true,
       // The home screen, shown when no page is open. Off until turned on.
       home: normalizeHome(parsed.home),
+      // Statistics: nothing is counted until turned on.
+      stats: normalizeStats(parsed.stats),
       // Shapes snap to a grid unless turned off.
       snapShapes: parsed.snapShapes !== false,
       // Ink on a picture keeps the colours of a light page in a dark theme. Off unless turned on.
@@ -632,7 +636,15 @@ function writingRows() {
       if (!app.current && !app.calendar) void showHomeOrEmpty();
     },
   );
-  return [row, suggestRow, ...rows, homeRows];
+  const statsRows = statsSettingsRows(
+    () => app.settings.stats,
+    (next) => {
+      app.settings.stats = normalizeStats(next);
+      saveSettings();
+    },
+    () => void openStatsDialog(),
+  );
+  return [row, suggestRow, ...rows, homeRows, statsRows];
 }
 
 function updateSettingsRows() {
@@ -3009,6 +3021,7 @@ function openSearch() {
     { label: c.archive, run: openArchiveDialog },
     { label: c.sidebar, run: toggleSidebar },
   ];
+  if (app.settings.stats.on) commands.push({ label: strings.stats.command, run: () => void openStatsDialog() });
   if (app.settings.home.on) commands.push({ label: strings.home.command, run: () => void showNoNote() });
   if (app.settings.dailyNotes) commands.push({ label: c.daily, run: () => openDailyNote() });
   if (app.settings.templates) commands.push({ label: c.template, run: openTemplatesDialog });
@@ -3941,8 +3954,10 @@ async function saveCurrent() {
   const text = app.mode === "source" ? sourceText() : currentText();
   if (text === app.lastSavedText) return;
   try {
+    const before = app.lastSavedText;
     current.version = await backend.writeNote(path, text, current.version);
     app.lastSavedText = text;
+    countWriting(before, text);
   } catch (error) {
     if (error instanceof BackendError && error.code === "conflict") {
       await resolveConflict(path, text);
@@ -3950,6 +3965,41 @@ async function saveCurrent() {
     }
     logProblem("save failed", error);
     throw error;
+  }
+}
+
+// Statistics (off until turned on): the words a save added are counted for today and this hour. The numbers
+// are written to the settings at most once in half a minute, not on every save.
+let statsTimer = null;
+function countWriting(before, after) {
+  if (!app.settings.stats.on || typeof before !== "string") return;
+  const now = new Date();
+  const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  app.settings.stats = recordWriting(app.settings.stats, { iso, hour: now.getHours(), before, after });
+  if (statsTimer) return;
+  statsTimer = setTimeout(() => {
+    statsTimer = null;
+    saveSettings();
+  }, 30000);
+}
+
+async function openStatsDialog() {
+  try {
+    const { openStats } = await import("./statsview.js");
+    openStats(el("statsBox"), {
+      stats: () => app.settings.stats,
+      today: () => {
+        const now = new Date();
+        return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      },
+      clear: async () => {
+        app.settings.stats = { ...app.settings.stats, days: {} };
+        await saveSettings();
+      },
+    });
+  } catch (error) {
+    logProblem("statistics failed", error);
+    showToast(strings.stats.failed);
   }
 }
 
@@ -4496,7 +4546,7 @@ function wireEvents() {
   // Settings and What's new can be closed by clicking outside the box (or Escape, or Close).
   // The first-run screens cannot: they need an answer.
   // The phone's back gesture closes these the way Escape does. The first-run screens are left out.
-  for (const id of ["settings", "whatsnew", "trash", "tags", "historyBox", "palette", "pdfBox", "templateBox", "eventBox"]) closeOnBack(el(id));
+  for (const id of ["settings", "whatsnew", "trash", "tags", "historyBox", "palette", "pdfBox", "templateBox", "eventBox", "statsBox"]) closeOnBack(el(id));
   for (const id of ["settings", "whatsnew", "trash", "tags", "palette", "templateBox"]) {
     const dialog = el(id);
     dialog.addEventListener("click", (event) => {
