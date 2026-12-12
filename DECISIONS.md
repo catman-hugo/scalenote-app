@@ -1234,3 +1234,15 @@ Context. The owner wants updates without passwords or scary windows, and `.deb` 
 Decision. Recommend `-setup.exe` and `.AppImage`, which update without administrator rights. The `.deb` adds a signed flat apt repository kept on the `apt` branch (free, nothing to switch on; the branch is replaced each release). No rule that lets a `.deb` install without a password: it would give any program administrator rights. Publisher name ScaleNote; no code signing yet. A typed name cannot remove the Windows warning: that needs a certificate. SignPath Foundation is free for open source but shows its own name and must accept the project; Microsoft's signing service is not open to individuals in the EU; other certificates cost money.
 
 Cost. A second signing key to keep safe. The `.deb` still asks for a password unless the system installs updates automatically. The Windows warning stays.
+
+## 2026-12-12: 0.8.7 holds the theme maker group and the home screen group
+Context. 0.8.6 was used for calendar and page-list fixes, so the groups planned for 0.8.6 (theme maker, contrast check, theme codes, customisable toolbar and sidebar) and 0.8.7 (home screen, statistics, graph view) had no version. The owner asked for all of it to be one version, 0.8.7, and to start building.
+Decision. One release, 0.8.7, built in slices on one branch. The importers move to 0.8.8. The home screen, statistics and graph view stay off until switched on.
+Alternatives. Two versions, as the older plan had (rejected by the owner).
+Cost. A large release to try on a device at once.
+
+## 2026-12-12: a made theme sits on the built-in theme of its kind
+Context. Many rules in style.css are written for `data-theme="light"` and `"dark"`, and some for single theme names.
+Decision. A made theme sets `data-theme` to its kind (`light` or `dark`) and `data-custom="true"`, and puts its own colours on the page as inline properties. Choosing a built-in theme removes them. A theme code carries only three colours, the kind and a short name; the other colours are worked out and nudged until readable, so a code can never carry a colour that is not a six-digit hex value or any other content.
+Alternatives. A made theme with its own `data-theme` value (every rule written for light or dark would have missed it).
+Cost. One made theme at a time. A page colour that does not fit its kind (a dark page called light) can still fail the check; the check then says which pair is too faint instead of hiding it.
