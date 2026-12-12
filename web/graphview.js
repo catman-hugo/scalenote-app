@@ -73,7 +73,7 @@ export async function openGraph(dialog, { load, current, open }) {
       return;
     }
     status.textContent = fill(t.summary, { pages: graph.nodes.length, links: graph.edges.length }) + (graph.left ? ` ${fill(t.left, { count: graph.left })}` : "");
-    const spots = layoutGraph(graph, { width: WIDTH, height: HEIGHT });
+    const spots = layoutGraph(graph, { width: WIDTH, height: HEIGHT, margin: 44 });
     const svg = shape("svg", { viewBox: `0 0 ${WIDTH} ${HEIGHT}`, class: "graph-svg", role: "group", "aria-label": t.label });
     for (const edge of graph.edges) {
       const a = spots.get(edge.from);

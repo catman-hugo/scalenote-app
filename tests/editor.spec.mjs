@@ -13191,6 +13191,52 @@ if (shots086) {
   }
 }
 
+// Screenshots of the screens new in 0.8.7, light and dark; SHOTS_DIR_087 picks only these.
+const shots087 = process.env.SHOTS_DIR_087;
+if (shots087) {
+  for (const scheme of ["light", "dark"]) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: scheme, timezoneId: "Europe/Amsterdam" });
+    const days = {};
+    for (let i = 0; i < 120; i++) {
+      const d = new Date(Date.now() - i * 86400000);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      if (i % 3 !== 2) days[key] = { hours: Array.from({ length: 24 }, (_, h) => (h >= 8 && h <= 22 ? ((i * 7 + h * 13) % 90) : 0)) };
+    }
+    const settings = existingUser({ home: { on: true, widgets: { week: true, today: true, recent: true, favourites: true } }, stats: { on: true, streak: true, days }, graphView: true });
+    await context.addInitScript((text) => { window.__seedSettings = text; }, JSON.stringify(settings));
+    await context.addInitScript(() => { window.__seedFiles = { "Cells.md": "Plants are made of [[Plants|cells]].\n", "Plants.md": "See [[Cells]] and [[Soil]].\n", "Soil.md": "Soil feeds [[Plants]] and [[Water]].\n", "Water.md": "Water reaches [[Soil]].\n", "Lonely.md": "Nothing here.\n" }; });
+    await context.addInitScript({ path: path.join(here, "mock-backend.js") });
+    const page = await context.newPage();
+    await page.route("https://**/*", (route) => route.abort());
+    await page.goto(url);
+    await page.waitForSelector("#homePage:not([hidden])");
+    await page.screenshot({ path: `${shots087}/v087-${scheme}-1-home.png` });
+    await page.keyboard.press("Control+k");
+    await page.waitForSelector("#palette[open] .palette-input");
+    await page.fill(".palette-input", "Statistics");
+    await page.click("#palette .palette-row:has-text('Statistics')");
+    await page.waitForSelector("#statsBox[open] .heat-cell, #statsBox[open] .stat-card, #statsBox[open]");
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${shots087}/v087-${scheme}-2-statistics.png` });
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("statsBox").open);
+    await page.keyboard.press("Control+k");
+    await page.waitForSelector("#palette[open] .palette-input");
+    await page.fill(".palette-input", "Graph");
+    await page.click("#palette .palette-row:has-text('Graph view')");
+    await page.waitForSelector("#graphBox[open] .graph-svg");
+    await page.screenshot({ path: `${shots087}/v087-${scheme}-3-graph.png` });
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("graphBox").open);
+    await page.click("#openSettings");
+    await page.waitForSelector("#settings[open]");
+    await page.click("#settings >> text=Look");
+    await page.locator("#settings .layout-settings, #settings .maker-button >> nth=0").first().scrollIntoViewIfNeeded().catch(() => {});
+    await page.screenshot({ path: `${shots087}/v087-${scheme}-4-settings-look.png` });
+    await context.close();
+  }
+}
+
 await browser.close();
 server.close();
 // Nothing should have gone over the local network (see serveApp); if something did, the
