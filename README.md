@@ -6,7 +6,7 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 
 ## Current progress
 
-*Last updated: 2026-12-09. Latest version: 0.8.6, built and waiting to be merged (your own order in the page list; pages and colours for events of calendars on the internet; one bar for long all-day events; double-click to rename; a calmer calendar layout; the update check works again after GitHub's list of releases grew too large). 0.8.5 was merged and is not tried on a real device; 0.8.4 is the latest release.*
+*Last updated: 2026-12-12. Latest version: 0.8.7, built and waiting to be merged (a theme maker with a contrast check and theme codes; choose and move buttons; an optional home screen, statistics and graph view). 0.8.6, built before it (your own order in the page list; pages and colours for events of calendars on the internet; one bar for long all-day events; double-click to rename; a calmer calendar layout; the update check works again after GitHub's list of releases grew too large). 0.8.5 was merged and is not tried on a real device; 0.8.4 is the latest release.*
 
 - **Done:**
   - a block editor with math, code, tables and footnotes, arrows as you type, and tabs on computers;
@@ -18,15 +18,17 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
   - sharing pages with people nearby;
   - a 3DS app that reads your notes: the same folders, pages, pictures, drawings and animations, synced from your computer after pairing with a QR code, and updated from inside the app.
 - **Built for 0.8.5, not released yet:** the AppImage can add itself to the app menu, the publisher name ScaleNote on Windows, and updates of the `.deb` through the system's update program once its key is set up.
+- **Built for 0.8.7, not tried on a real device:** the theme maker (three colours, a contrast check, theme codes to share), choosing and moving the top bar and page list buttons, and an optional home screen, statistics and graph view (each off until switched on).
 - **Built for 0.8.6, not tried on a real device:** your own order in the page list, pages for calendar events, bars for long all-day events, double-click rename, the calendar layout.
-- **Working on next:** a theme maker.
+- **Working on next:** importers from other apps (0.8.8).
 - **Not tried on a real device yet:** most of what came after 0.6.7, all of 0.8.3, what was added to 0.8.4 after its first release, and all of 0.8.5: calendars from the internet (the app part was not built here, and no real address has been read yet), tag colours, archive, renaming tags, tag suggestions, the loop over text and white. Updating the 3DS app from inside it and its pairing camera have been tried; syncing the 3DS has not worked yet and 0.8.3 is meant to fix it.
 
 The details, version by version, are in [PROGRESS.md](PROGRESS.md).
 
 ## What is planned
 
-- **0.8.6 to 0.8.8:** a theme maker; a home screen, statistics and a graph view; importers from other apps.
+- **0.8.7 (built):** a theme maker, a customisable toolbar and sidebar, a home screen, statistics and a graph view.
+- **0.8.8:** importers from other apps.
 - **0.9.0:** writing on the 3DS, over the text and on the canvas, synced back; reminders, calendar import, flashcards and quizzes.
 - **1.0.0:** notes, drawing and sync working well on phone, tablet, laptop and desktop.
 - **Later:** an optional study assistant (off by default, and completely absent until you turn it on). The public release is 2.0.0, after a security review.

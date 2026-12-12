@@ -2,6 +2,8 @@
 // from the screens so they can be tested on their own.
 
 import { DEFAULT_APPEARANCE } from "./appearance.js";
+import { DEFAULT_HOME } from "./homerules.js";
+import { DEFAULT_STATS } from "./statsrules.js";
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
@@ -35,11 +37,14 @@ export const RESETTABLE = {
   calendar: false,
   dailyNotes: false,
   templates: false,
+  home: DEFAULT_HOME,
+  graphView: false,
 };
 
 /** A copy of `settings` with the resettable ones at their defaults and everything else untouched. */
 export function resetSettings(settings) {
-  return { ...settings, ...RESETTABLE };
+  // Statistics are switched off, but the numbers already counted are the person's own and stay until they clear them.
+  return { ...settings, ...RESETTABLE, stats: { ...DEFAULT_STATS, days: settings.stats?.days || {} } };
 }
 
 // How long old versions, deleted items and unused pictures are kept, in days. 0 is for ever.

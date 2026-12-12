@@ -2,6 +2,12 @@
 
 import { cleanPenKey, PEN_KEY_ACTIONS, PEN_KEY_SETTINGS, penKeyAction } from "./penkeys.js";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { applyLayout } from "./layoutrules.js";
+import { DEFAULT_HOME, normalizeHome } from "./homerules.js";
+import { homeSettingsRows } from "./homesettings.js";
+import { DEFAULT_STATS, normalizeStats, recordWriting } from "./statsrules.js";
+import { statsSettingsRows } from "./statssettings.js";
+import { graphSettingsRows } from "./graphsettings.js";
 import { applyAppearance, DEFAULT_APPEARANCE, followSystem, nextZoom, normalizeAppearance } from "./appearance.js";
 import { writeImage } from "./richblocks.js";
 import { openSettingsAt, openSettings } from "./settings.js";
@@ -105,7 +111,7 @@ const app = {
   calendar: null,
   // The page that was in split view before its Markdown or the pen over its text was opened.
   backToSplit: null,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, keepDays: KEEP_DEFAULT, keepSince: 0 },
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, graphView: false, keepDays: KEEP_DEFAULT, keepSince: 0 },
   entries: [],
   // Everything in the folder, and what of it belongs to the calendar and is not shown as pages.
   allEntries: [],
@@ -265,6 +271,12 @@ async function loadSettings() {
       calendar: parsed.calendar === true,
       dailyNotes: parsed.dailyNotes === true,
       templates: parsed.templates === true,
+      // The home screen, shown when no page is open. Off until turned on.
+      home: normalizeHome(parsed.home),
+      // Statistics: nothing is counted until turned on.
+      stats: normalizeStats(parsed.stats),
+      // The graph view: off until turned on.
+      graphView: parsed.graphView === true,
       // Shapes snap to a grid unless turned off.
       snapShapes: parsed.snapShapes !== false,
       // Ink on a picture keeps the colours of a light page in a dark theme. Off unless turned on.
@@ -619,7 +631,35 @@ function writingRows() {
     line.append(textElement("span", label, "setting-label"), check);
     return line;
   });
-  return [row, suggestRow, ...rows];
+  const homeRows = homeSettingsRows(
+    () => app.settings.home,
+    (next) => {
+      app.settings.home = normalizeHome(next);
+      saveSettings();
+      if (!app.current && !app.calendar) void showHomeOrEmpty();
+    },
+  );
+  const statsRows = statsSettingsRows(
+    () => app.settings.stats,
+    (next) => {
+      app.settings.stats = normalizeStats(next);
+      saveSettings();
+    },
+    () => void openStatsDialog(),
+  );
+  const graphRows = graphSettingsRows(
+    () => app.settings.graphView,
+    (on) => {
+      app.settings.graphView = on === true;
+      saveSettings();
+    },
+    () => {
+      // Settings makes way for the graph, so the pages behind it can be opened from it.
+      if (el("settings").open) el("settings").close();
+      void openGraphDialog();
+    },
+  );
+  return [row, suggestRow, ...rows, homeRows, statsRows, graphRows];
 }
 
 function updateSettingsRows() {
@@ -1608,8 +1648,8 @@ async function showWhatsNewOnce(freshInstall) {
 }
 
 function appearanceOf(settings) {
-  const { theme, lightTheme, darkTheme, fontSize, editorWidth, sidebarWidth, zoom } = settings;
-  return { theme, lightTheme, darkTheme, fontSize, editorWidth, sidebarWidth, zoom };
+  const { theme, lightTheme, darkTheme, customTheme, layout, fontSize, editorWidth, sidebarWidth, zoom } = settings;
+  return { theme, lightTheme, darkTheme, customTheme, layout, fontSize, editorWidth, sidebarWidth, zoom };
 }
 
 // Puts the look settings on the page, and the zoom on the window. On a computer the window itself
@@ -1618,6 +1658,7 @@ function appearanceOf(settings) {
 let shownZoom = null;
 function applyLook() {
   applyAppearance(document.documentElement, app.settings);
+  applyLayout(document, app.settings.layout);
   const zoom = app.settings.zoom || 100;
   document.documentElement.style.setProperty("--zoom", isAndroid ? String(zoom / 100) : "1");
   if (isAndroid || zoom === shownZoom) return;
@@ -2995,6 +3036,9 @@ function openSearch() {
     { label: c.archive, run: openArchiveDialog },
     { label: c.sidebar, run: toggleSidebar },
   ];
+  if (app.settings.graphView) commands.push({ label: strings.graph.command, run: () => void openGraphDialog() });
+  if (app.settings.stats.on) commands.push({ label: strings.stats.command, run: () => void openStatsDialog() });
+  if (app.settings.home.on) commands.push({ label: strings.home.command, run: () => void showNoNote() });
   if (app.settings.dailyNotes) commands.push({ label: c.daily, run: () => openDailyNote() });
   if (app.settings.templates) commands.push({ label: c.template, run: openTemplatesDialog });
   if (app.settings.calendar) commands.push({ label: c.calendar, run: showCalendar });
@@ -3178,8 +3222,49 @@ function tabShortcut(event) {
 async function showNoNote() {
   await closeCurrentNote();
   tellOpenPage(null);
-  el("empty").hidden = false;
   hideNoteParts();
+  await showHomeOrEmpty();
+}
+
+// With nothing open the page shows the home screen when it is switched on, and a short line when not.
+// The home screen's code is fetched only the first time it is wanted.
+async function showHomeOrEmpty() {
+  const home = normalizeHome(app.settings.home);
+  if (!home.on) {
+    el("homePage").hidden = true;
+    el("empty").hidden = false;
+    return;
+  }
+  try {
+    const [{ drawHome }, rules, { isoDate }] = await Promise.all([import("./homeview.js"), import("./homerules.js"), import("./daynotes.js")]);
+    // A page was opened while this was loading.
+    if (app.current || app.calendar) return;
+    const today = isoDate(new Date());
+    const have = new Set(app.entries.filter((entry) => entry.kind === "note").map((entry) => entry.path));
+    const titled = (paths) => rules.listedPages(paths, (path) => have.has(path)).map((path) => ({ path, title: noteTitle(path) }));
+    let events = null;
+    if (app.settings.calendar && home.widgets.today) events = rules.todaysEvents(await homeEvents(), today);
+    if (app.current || app.calendar) return;
+    drawHome(el("homePage"), { widgets: home.widgets, strip: rules.weekStrip(today), events, recent: titled(app.recent), favourites: titled([...app.favorites]), dailyOn: app.settings.dailyNotes }, { openPage: (path) => openNote(path), openDay: (iso) => openDailyNote(iso) });
+    el("empty").hidden = true;
+    el("homePage").hidden = false;
+  } catch (error) {
+    logProblem("home screen failed", error);
+    el("homePage").hidden = true;
+    el("empty").hidden = false;
+  }
+}
+
+// The events of the calendar and of calendars from the internet, for the home screen's Today.
+async function homeEvents() {
+  const [store, subscribed, { entries }] = await Promise.all([import("./calendarstore.js"), import("./calendarsubs.js"), backend.tree()]);
+  const own = await store.loadEvents(backend, entries, app.offline.notHere);
+  const others = await subscribed.loadSubscribed({ list: backend.calsubList, read: backend.calsubRead });
+  return subscribed.mergeEvents(own.events, others.events);
+}
+
+function hideHome() {
+  el("homePage").hidden = true;
 }
 
 // Everything that belongs to a note: its text, drawing and the buttons above it.
@@ -3364,6 +3449,7 @@ function showNote(path, note) {
   syncLinks();
   putInEditor(doc);
   el("empty").hidden = true;
+  hideHome();
   el("title").hidden = false;
   el("sourceToggle").hidden = false;
   fillSource(note.text);
@@ -3884,8 +3970,10 @@ async function saveCurrent() {
   const text = app.mode === "source" ? sourceText() : currentText();
   if (text === app.lastSavedText) return;
   try {
+    const before = app.lastSavedText;
     current.version = await backend.writeNote(path, text, current.version);
     app.lastSavedText = text;
+    countWriting(before, text);
   } catch (error) {
     if (error instanceof BackendError && error.code === "conflict") {
       await resolveConflict(path, text);
@@ -3893,6 +3981,66 @@ async function saveCurrent() {
     }
     logProblem("save failed", error);
     throw error;
+  }
+}
+
+// Statistics (off until turned on): the words a save added are counted for today and this hour. The numbers
+// are written to the settings at most once in half a minute, not on every save.
+let statsTimer = null;
+function countWriting(before, after) {
+  if (!app.settings.stats.on || typeof before !== "string") return;
+  const now = new Date();
+  const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  app.settings.stats = recordWriting(app.settings.stats, { iso, hour: now.getHours(), before, after });
+  if (statsTimer) return;
+  statsTimer = setTimeout(() => {
+    statsTimer = null;
+    saveSettings();
+  }, 30000);
+}
+
+// The graph view reads the pages of the open folder (up to a limit) the first time it is opened, and not before.
+async function openGraphDialog() {
+  try {
+    if (app.autosave) await app.autosave.flush();
+    const { openGraph } = await import("./graphview.js");
+    const { MAX_NODES } = await import("./graphrules.js");
+    await openGraph(el("graphBox"), {
+      load: async () => {
+        const paths = app.entries.filter((entry) => entry.kind === "note" && !app.offline.notHere.includes(entry.path)).map((entry) => entry.path);
+        const pages = [];
+        for (let i = 0; i < Math.min(paths.length, MAX_NODES + 25); i += 20) {
+          const batch = await Promise.all(paths.slice(i, i + 20).map(async (path) => ({ path, text: (await backend.readNote(path).catch(() => ({ text: "" }))).text })));
+          pages.push(...batch);
+        }
+        return pages;
+      },
+      current: () => app.current?.path ?? null,
+      open: (path) => openNote(path),
+    });
+  } catch (error) {
+    logProblem("graph failed", error);
+    showToast(strings.graph.failed);
+  }
+}
+
+async function openStatsDialog() {
+  try {
+    const { openStats } = await import("./statsview.js");
+    openStats(el("statsBox"), {
+      stats: () => app.settings.stats,
+      today: () => {
+        const now = new Date();
+        return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      },
+      clear: async () => {
+        app.settings.stats = { ...app.settings.stats, days: {} };
+        await saveSettings();
+      },
+    });
+  } catch (error) {
+    logProblem("statistics failed", error);
+    showToast(strings.stats.failed);
   }
 }
 
@@ -4076,6 +4224,7 @@ async function showCalendarPage() {
     hideNoteParts();
     tellOpenPage(null);
     el("empty").hidden = true;
+    hideHome();
     el("panes").hidden = true;
     el("viewTitle").hidden = false;
     el("calendarImport").hidden = false;
@@ -4438,7 +4587,7 @@ function wireEvents() {
   // Settings and What's new can be closed by clicking outside the box (or Escape, or Close).
   // The first-run screens cannot: they need an answer.
   // The phone's back gesture closes these the way Escape does. The first-run screens are left out.
-  for (const id of ["settings", "whatsnew", "trash", "tags", "historyBox", "palette", "pdfBox", "templateBox", "eventBox"]) closeOnBack(el(id));
+  for (const id of ["settings", "whatsnew", "trash", "tags", "historyBox", "palette", "pdfBox", "templateBox", "eventBox", "statsBox", "graphBox"]) closeOnBack(el(id));
   for (const id of ["settings", "whatsnew", "trash", "tags", "palette", "templateBox"]) {
     const dialog = el(id);
     dialog.addEventListener("click", (event) => {

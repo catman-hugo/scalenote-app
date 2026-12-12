@@ -1234,3 +1234,33 @@ Context. The owner wants updates without passwords or scary windows, and `.deb` 
 Decision. Recommend `-setup.exe` and `.AppImage`, which update without administrator rights. The `.deb` adds a signed flat apt repository kept on the `apt` branch (free, nothing to switch on; the branch is replaced each release). No rule that lets a `.deb` install without a password: it would give any program administrator rights. Publisher name ScaleNote; no code signing yet. A typed name cannot remove the Windows warning: that needs a certificate. SignPath Foundation is free for open source but shows its own name and must accept the project; Microsoft's signing service is not open to individuals in the EU; other certificates cost money.
 
 Cost. A second signing key to keep safe. The `.deb` still asks for a password unless the system installs updates automatically. The Windows warning stays.
+
+## 2026-12-12: 0.8.7 holds the theme maker group and the home screen group
+Context. 0.8.6 was used for calendar and page-list fixes, so the groups planned for 0.8.6 (theme maker, contrast check, theme codes, customisable toolbar and sidebar) and 0.8.7 (home screen, statistics, graph view) had no version. The owner asked for all of it to be one version, 0.8.7, and to start building.
+Decision. One release, 0.8.7, built in slices on one branch. The importers move to 0.8.8. The home screen, statistics and graph view stay off until switched on.
+Alternatives. Two versions, as the older plan had (rejected by the owner).
+Cost. A large release to try on a device at once.
+
+## 2026-12-12: a made theme sits on the built-in theme of its kind
+Context. Many rules in style.css are written for `data-theme="light"` and `"dark"`, and some for single theme names.
+Decision. A made theme sets `data-theme` to its kind (`light` or `dark`) and `data-custom="true"`, and puts its own colours on the page as inline properties. Choosing a built-in theme removes them. A theme code carries only three colours, the kind and a short name; the other colours are worked out and nudged until readable, so a code can never carry a colour that is not a six-digit hex value or any other content.
+Alternatives. A made theme with its own `data-theme` value (every rule written for light or dark would have missed it).
+Cost. One made theme at a time. A page colour that does not fit its kind (a dark page called light) can still fail the check; the check then says which pair is too faint instead of hiding it.
+
+## 2026-12-12: home screen, statistics and graph view are off until switched on, and each loads only when used
+Context. The opt-in rule says anything that suggests, shows or collects on its own is off until switched on, and when off its code and interface are absent.
+Decision. Each has a switch in Settings, Look. While off there is no button, no search command and no code fetched (the views are loaded with a dynamic import). Statistics keeps only counts of words per hour, never text. The graph reads pages only when opened, up to 400.
+Alternatives. A home screen and graph always on (rejected: they show and read on their own). Counting statistics from the start so the numbers exist when switched on (rejected: it would collect while off).
+Cost. Statistics start empty on the day it is switched on. A large folder is cut at 400 pages in the graph.
+
+## 2026-12-12: "Reset to defaults" switches the opt-in features off but keeps the statistics numbers
+Context. The numbers cannot be rebuilt once cleared, and reset is about settings.
+Decision. Reset turns off home, statistics and graph view and keeps the counted days. "Clear the numbers" in the Statistics box is the only way to remove them.
+Alternatives. Clearing the numbers on reset (rejected: easy to lose a long history by accident).
+Cost. Someone who wants a clean start must clear the numbers as a second step.
+
+## 2026-12-12: buttons are customised by hiding and ordering, not by removing
+Context. Several buttons have no other way to reach their action on a phone.
+Decision. A hidden button gets a `layout-hidden` class and a CSS order; it still exists, and its action stays in the search box. The page list button, back, forward and Settings cannot be hidden, so Settings can always be reached to undo a choice.
+Alternatives. Removing the elements (rejected: code elsewhere expects them to exist).
+Cost. Moving is by Up and Down, not dragging.

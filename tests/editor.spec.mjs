@@ -13,6 +13,7 @@ import { COLOURS } from "../web/inlinestyles.js";
 import { pageFill, parseCanvas } from "../web/canvasrules.js";
 import { blockTag } from "../web/textink.js";
 import { appNotes, notesFor } from "../web/whatsnew.js";
+import { encodeThemeCode } from "../web/themerules.js";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -9950,7 +9951,7 @@ await test("Settings has tabs: Look first, one tab shown at a time, arrow keys m
   assert.equal(await page.getAttribute('#settingsTab-look', "aria-selected"), "true");
   assert.equal(await page.locator('#settings .settings-body:visible').count(), 1, "one tab shown at a time");
   assert.equal(await page.locator("#settings h2").textContent(), "Look");
-  assert.equal(await page.locator('#settings .settings-body:visible select').count(), 3, "text size, zoom and page width are on Look, next to the theme cards");
+  assert.equal(await page.locator('#settings .settings-body:visible select').count(), 4, "text size, zoom, page width and the top bar position are on Look, next to the theme cards");
   assert.equal(await page.locator("#settings .settings-body:visible .theme-card").count(), 10, "the theme cards are on Look");
   await page.focus("#settingsTab-look");
   await page.keyboard.press("ArrowDown");
@@ -10800,6 +10801,196 @@ await test("the theme cards: True black is listed under Dark themes, a card swit
   assert.equal(await page.isVisible("#settings .theme-picker"), true);
   if (shots) await page.screenshot({ path: `${shots}/v054-settings-theme-cards.png` });
 }, { settings: existingUser({ updates: false }) });
+
+await test("the theme maker: a made theme shows in the list, is checked for contrast, takes a pasted code, and can be removed", async (page) => {
+  await page.waitForSelector("#newNote");
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  assert.equal(await page.isVisible("#settings .maker-check"), false);
+  await page.click('#settings .maker-button:has-text("Make a theme")');
+  // It starts from the colours on the page, sits on the built-in theme of its kind, and is the chosen theme.
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.custom), "true");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+  assert.deepEqual(await page.locator("#settings .theme-group").nth(0).locator(".theme-name").allTextContents(), ["Light", "Sepia", "Sage", "Lavender", "True white", "My theme"]);
+  assert.equal(await page.getAttribute('#settings .theme-card[data-theme="custom"]', "aria-checked"), "true");
+  assert.equal(await page.locator("#settings .maker-check li").count(), 10);
+  assert.equal(await page.locator("#settings .maker-fail").count(), 0);
+  // Changing a colour changes the page at once and keeps the check honest.
+  await page.evaluate(() => {
+    const input = document.querySelectorAll("#settings .maker-colour input")[0];
+    input.value = "#e8f0e4";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "#e8f0e4");
+  assert.equal(await page.locator("#settings .maker-fail").count(), 0);
+  // A code from someone else is used; a bad one says so and changes nothing.
+  const code = encodeThemeCode({ name: "Night ink", kind: "dark", bg: "#10141c", text: "#dfe6f0", accent: "#4aa3ff" });
+  await page.fill('#settings input[aria-label="Use a theme code"]', "SN1.not-a-code");
+  await page.click('#settings .maker-button:has-text("Use this code")');
+  assert.equal(await page.locator("#settings .maker-note").last().textContent(), "That is not a theme code.");
+  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "#e8f0e4");
+  await page.fill('#settings input[aria-label="Use a theme code"]', code);
+  await page.click('#settings .maker-button:has-text("Use this code")');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "#10141c");
+  assert.deepEqual(await page.locator("#settings .theme-group").nth(1).locator(".theme-name").allTextContents(), ["Dark", "Midnight", "Forest", "Dusk", "True black", "Night ink"]);
+  assert.equal(await page.locator("#settings .theme-group").nth(0).locator(".theme-name").count(), 5);
+  if (shots) await page.screenshot({ path: `${shots}/v087-theme-maker-dark.png` });
+  // A built-in card takes the page back and clears the made colours; removing the theme takes its card away.
+  await page.click('#settings .theme-card[data-theme="sepia"]');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.custom ?? "none"), "none");
+  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "");
+  await page.click('#settings .theme-card[data-theme="custom"]');
+  await page.click('#settings .maker-button:has-text("Remove this theme")');
+  assert.equal(await page.locator('#settings .theme-card[data-theme="custom"]').count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.custom ?? "none"), "none");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+}, { settings: existingUser({ updates: false }) });
+
+await test("Settings, Look, Buttons: hide and move buttons, the top bar at the bottom, and a hidden button still works from the search box", async (page) => {
+  await page.waitForSelector("#newNote");
+  await page.click("#newNote");
+  await page.waitForSelector("#editor .ProseMirror");
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  const items = await page.locator("#settings .layout-item").allTextContents();
+  assert.deepEqual(items.map((t) => t.replace(/UpDown$/, "")).slice(0, 6), ["Find in page", "Favourite", "History", "Draw over the text", "Page view", "Markdown view"]);
+  // Tags is hidden from the page list, but the search box still finds it.
+  const tags = page.locator("#settings .layout-item", { hasText: "Tags" }).locator("input");
+  await tags.uncheck();
+  assert.equal(await page.isVisible("#openTags"), false);
+  assert.equal(await page.isVisible("#openTrash"), true);
+  // Moving Trash up puts it before Archive.
+  await page.click('#settings button[aria-label="Up: Trash"]');
+  const order = await page.evaluate(() => ["openArchive", "openTrash"].map((id) => Number(document.getElementById(id).style.order)));
+  assert.ok(order[1] < order[0], JSON.stringify(order));
+  // The bar at the bottom: below the page, not above it.
+  const topBefore = await page.evaluate(() => document.querySelector(".topbar").getBoundingClientRect().top);
+  await page.selectOption('#settings select[aria-label="Top bar position"]', "bottom");
+  const place = await page.evaluate(() => ({ bar: document.querySelector(".topbar").getBoundingClientRect().top, panes: document.getElementById("panes").getBoundingClientRect().top, attr: document.documentElement.dataset.toolbar }));
+  assert.ok(topBefore < 100 && place.bar > place.panes && place.attr === "bottom", JSON.stringify({ topBefore, place }));
+  // The pinned buttons are not in the list, so they cannot be hidden.
+  assert.equal(await page.locator('#settings .layout-item', { hasText: "Settings" }).count(), 0);
+  if (shots) await page.screenshot({ path: `${shots}/v087-buttons-settings.png` });
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("settings").open);
+  assert.equal(await page.isVisible("#openSettings"), true);
+  await page.keyboard.press("Control+k");
+  await page.waitForSelector("#palette[open]");
+  await page.fill("#palette input", "tags");
+  assert.equal(await page.locator("#palette .palette-command", { hasText: "Tags" }).count() > 0, true);
+}, { settings: existingUser({ updates: false }) });
+
+await test("the home screen: off until switched on, shows its widgets when no page is open, and Home in the search box brings it back", async (page) => {
+  await page.waitForSelector("#newNote");
+  // Off: the plain line, nothing of the home screen on the page.
+  assert.equal(await page.isVisible("#empty"), true);
+  assert.equal(await page.isVisible("#homePage"), false);
+  assert.equal(await page.evaluate(() => document.getElementById("homePage").children.length), 0);
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  await page.check("#homeOn");
+  await page.waitForSelector("#homePage:not([hidden])");
+  assert.equal(await page.isVisible("#empty"), false);
+  assert.deepEqual(await page.locator("#homePage .home-title").allTextContents(), ["This week", "Today", "Recent pages", "Favourites"]);
+  assert.equal(await page.locator("#homePage .home-day").count(), 7);
+  assert.equal(await page.locator('#homePage .home-day[aria-current="date"]').count(), 1);
+  assert.match(await page.locator('#homePage [data-widget="today"]').textContent(), /Turn the calendar on/);
+  // A widget can be switched off.
+  await page.uncheck('#settings .home-settings label:has-text("Favourites") input');
+  await page.waitForFunction(() => document.querySelectorAll("#homePage .home-widget").length === 3);
+  if (shots) await page.screenshot({ path: `${shots}/v087-home.png` });
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("settings").open);
+  if (shots) await page.screenshot({ path: `${shots}/v087-home-page.png` });
+  // A page opens over it; the recent list then holds that page, and Home brings the screen back.
+  await page.click("#newNote");
+  await page.waitForSelector("#editor .ProseMirror");
+  assert.equal(await page.isVisible("#homePage"), false);
+  await page.keyboard.press("Control+k");
+  await page.waitForSelector("#palette[open]");
+  await page.fill("#palette input", "home");
+  await page.click('#palette .palette-command:has-text("Home")');
+  await page.waitForSelector("#homePage:not([hidden])");
+  assert.equal(await page.locator('#homePage [data-widget="recent"] .home-link').count(), 1);
+  // Switching it off again puts the plain line back.
+  await page.click("#openSettings");
+  await page.uncheck("#homeOn");
+  assert.equal(await page.isVisible("#homePage"), false);
+  assert.equal(await page.isVisible("#empty"), true);
+}, { settings: existingUser({ updates: false }) });
+
+await test("statistics: nothing is counted until switched on, then writing is counted and shown, and the numbers can be cleared", async (page) => {
+  await page.waitForSelector("#newNote");
+  // Off: no button, no command, nothing counted.
+  await page.click("#newNote");
+  await page.waitForSelector("#editor .ProseMirror");
+  await page.click("#editor .ProseMirror");
+  await page.keyboard.type("one two three four five six");
+  await page.waitForTimeout(1500);
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  assert.equal(await page.isVisible("#statsShow"), false);
+  await page.check("#statsOn");
+  assert.equal(await page.isVisible("#statsShow"), true);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("settings").open);
+  // On: the words written after this are counted.
+  await page.click("#editor .ProseMirror");
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" seven eight nine ten");
+  await page.waitForTimeout(1500);
+  await page.click("#openSettings");
+  await page.click("#statsShow");
+  await page.waitForSelector("#statsBox[open]");
+  const figures = await page.locator("#statsBox .stat-section").first().locator(".stat-value").allTextContents();
+  assert.equal(figures[0], "4", "four words were written after it was turned on, not the six before");
+  assert.equal(await page.locator("#statsBox .heat-week").count(), 26);
+  assert.equal(await page.locator("#statsBox .hour-bar").count(), 24);
+  assert.equal(await page.locator('#statsBox .heat-cell:not([data-level="0"]):not([data-level="none"])').count(), 1);
+  assert.equal(await page.locator("#statsBox .stat-title", { hasText: "Writing streak" }).count(), 0);
+  if (shots) await page.screenshot({ path: `${shots}/v087-statistics.png` });
+  // Clear asks twice.
+  await page.click('#statsBox button:has-text("Clear the numbers")');
+  assert.equal((await page.locator("#statsBox .stat-value").first().textContent()), "4");
+  await page.click('#statsBox button:has-text("Press again to clear")');
+  await page.waitForFunction(() => document.querySelector("#statsBox .stat-value")?.textContent === "0");
+  await page.click('#statsBox button:has-text("Close")');
+}, { settings: existingUser({ updates: false }) });
+
+await test("the graph view: off until switched on, shows pages and links, a dot opens its page, and the open page's neighbourhood can be shown", async (page) => {
+  await page.waitForSelector('.tree-button[data-path="Soil.md"]');
+  // Off: no button in Settings, no command in the search box.
+  await openPaletteBox(page);
+  await page.fill(".palette-input", "graph");
+  assert.equal(await page.locator("#palette .palette-row", { hasText: "Graph view" }).count(), 0);
+  await closePaletteBox(page);
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  assert.equal(await page.isVisible("#graphShow"), false);
+  await page.check("#graphOn");
+  await page.click("#graphShow");
+  await page.waitForSelector("#graphBox[open] .graph-svg");
+  assert.equal(await page.locator("#graphBox .graph-node").count(), 4);
+  assert.equal(await page.locator("#graphBox .graph-line").count(), 2);
+  assert.match(await page.locator("#graphBox .graph-status").textContent(), /4 pages and 2 links/);
+  assert.equal(await page.locator('#graphBox .graph-top button:has-text("Plants (2)")').count(), 1);
+  assert.equal(await page.locator('#graphBox option[value="around"]').isDisabled(), true);
+  if (shots) await page.screenshot({ path: `${shots}/v087-graph.png` });
+  // A dot opens its page.
+  await page.locator('#graphBox .graph-node[aria-label="Soil"] .graph-dot').click();
+  await page.waitForFunction(() => !document.getElementById("graphBox").open);
+  await page.waitForSelector("#editor .ProseMirror");
+  assert.match(await page.inputValue("#title"), /Soil/);
+  // With a page open the neighbourhood can be shown: Soil links only to Plants, which links on to Cells.
+  await openPaletteBox(page);
+  await page.fill(".palette-input", "graph");
+  await page.click('#palette .palette-row:has-text("Graph view")');
+  await page.waitForSelector("#graphBox[open] .graph-svg");
+  await page.selectOption('#graphBox select[aria-label="Which pages"]', "around");
+  await page.waitForFunction(() => document.querySelectorAll("#graphBox .graph-node").length === 3);
+  assert.equal(await page.locator('#graphBox .graph-node[data-current="true"]').count(), 1);
+}, { settings: existingUser({ updates: false }), files: { "Cells.md": "Plants are made of [[Plants|cells]].\n", "Plants.md": "See [[Cells]] and [[Soil]].\n", "Soil.md": "Soil feeds [[Plants]].\n", "Lonely.md": "Nothing here.\n" } });
 
 await test("a PDF dropped on the page asks how to add it, like the slash menu", async (page) => {
   await start(page);
@@ -12996,6 +13187,52 @@ if (shots086) {
     await page.screenshot({ path: `${shots086}/v086-${scheme}-2-event.png` });
     await page.keyboard.press("Escape");
     await page.click("#openCalendar").catch(() => {});
+    await context.close();
+  }
+}
+
+// Screenshots of the screens new in 0.8.7, light and dark; SHOTS_DIR_087 picks only these.
+const shots087 = process.env.SHOTS_DIR_087;
+if (shots087) {
+  for (const scheme of ["light", "dark"]) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: scheme, timezoneId: "Europe/Amsterdam" });
+    const days = {};
+    for (let i = 0; i < 120; i++) {
+      const d = new Date(Date.now() - i * 86400000);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      if (i % 3 !== 2) days[key] = { hours: Array.from({ length: 24 }, (_, h) => (h >= 8 && h <= 22 ? ((i * 7 + h * 13) % 90) : 0)) };
+    }
+    const settings = existingUser({ home: { on: true, widgets: { week: true, today: true, recent: true, favourites: true } }, stats: { on: true, streak: true, days }, graphView: true });
+    await context.addInitScript((text) => { window.__seedSettings = text; }, JSON.stringify(settings));
+    await context.addInitScript(() => { window.__seedFiles = { "Cells.md": "Plants are made of [[Plants|cells]].\n", "Plants.md": "See [[Cells]] and [[Soil]].\n", "Soil.md": "Soil feeds [[Plants]] and [[Water]].\n", "Water.md": "Water reaches [[Soil]].\n", "Lonely.md": "Nothing here.\n" }; });
+    await context.addInitScript({ path: path.join(here, "mock-backend.js") });
+    const page = await context.newPage();
+    await page.route("https://**/*", (route) => route.abort());
+    await page.goto(url);
+    await page.waitForSelector("#homePage:not([hidden])");
+    await page.screenshot({ path: `${shots087}/v087-${scheme}-1-home.png` });
+    await page.keyboard.press("Control+k");
+    await page.waitForSelector("#palette[open] .palette-input");
+    await page.fill(".palette-input", "Statistics");
+    await page.click("#palette .palette-row:has-text('Statistics')");
+    await page.waitForSelector("#statsBox[open] .heat-cell, #statsBox[open] .stat-card, #statsBox[open]");
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${shots087}/v087-${scheme}-2-statistics.png` });
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("statsBox").open);
+    await page.keyboard.press("Control+k");
+    await page.waitForSelector("#palette[open] .palette-input");
+    await page.fill(".palette-input", "Graph");
+    await page.click("#palette .palette-row:has-text('Graph view')");
+    await page.waitForSelector("#graphBox[open] .graph-svg");
+    await page.screenshot({ path: `${shots087}/v087-${scheme}-3-graph.png` });
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("graphBox").open);
+    await page.click("#openSettings");
+    await page.waitForSelector("#settings[open]");
+    await page.click("#settings >> text=Look");
+    await page.locator("#settings .layout-settings, #settings .maker-button >> nth=0").first().scrollIntoViewIfNeeded().catch(() => {});
+    await page.screenshot({ path: `${shots087}/v087-${scheme}-4-settings-look.png` });
     await context.close();
   }
 }

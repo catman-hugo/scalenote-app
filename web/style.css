@@ -296,7 +296,7 @@ body:not(.sidebar-open) .sidebar {
 
 /* The optional tools (daily note, templates, calendar) have their own line above Settings. */
 .side-tools { display: flex; flex-wrap: wrap; flex: 1 0 100%; min-width: 0; gap: var(--space-2); }
-.side-tools:not(:has(button:not([hidden]))) { display: none; }
+.side-tools:not(:has(button:not([hidden]):not(.layout-hidden))) { display: none; }
 .side-foot .side-tools button[hidden] { display: none; }
 
 @container side (max-width: 17rem) {
@@ -518,6 +518,65 @@ body, input, textarea { font-variant-ligatures: no-contextual; }
   padding: var(--space-6) var(--space-5);
   margin: 0;
 }
+
+/* ---------- home screen (off until switched on in Settings) ---------- */
+
+.home-page[hidden] { display: none; }
+.home-page { flex: 1; overflow-y: auto; padding: var(--space-5); display: grid; align-content: start; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-4); }
+.home-widget { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3) var(--space-4); }
+.home-title { margin: 0 0 var(--space-2); font-size: 0.95em; font-weight: 600; }
+.home-empty { margin: 0; color: var(--text-soft); }
+.home-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-1); }
+.home-link { padding: var(--space-1) 0; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.home-link:hover { color: var(--accent); text-decoration: underline; }
+.home-event { display: flex; gap: var(--space-3); }
+.home-time { min-width: 4.5em; color: var(--text-soft); }
+.home-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--space-1); }
+.home-day { display: flex; flex-direction: column; align-items: center; padding: var(--space-1); border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--text); font: inherit; }
+button.home-day { cursor: pointer; }
+button.home-day:hover { background: var(--bg-hover); }
+.home-day[aria-current="date"] { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.home-weekday { font-size: 0.8em; color: var(--text-soft); }
+
+/* ---------- statistics (off until switched on in Settings) ---------- */
+
+.stats-body { display: flex; flex-direction: column; gap: var(--space-3); overflow-y: auto; max-height: calc(100dvh - 14rem); margin-top: var(--space-3); }
+.stat-title { margin: 0 0 var(--space-2); font-size: 0.95em; font-weight: 600; }
+.stat-row { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.stat-figure { display: flex; flex-direction: column; min-width: 6rem; }
+.stat-value { font-size: 1.4em; font-weight: 600; }
+.stat-label { color: var(--text-soft); font-size: 0.9em; }
+.stat-line { margin: 0; }
+.heat-grid { display: flex; gap: 3px; overflow-x: auto; padding-bottom: var(--space-1); }
+.heat-week { display: flex; flex-direction: column; gap: 3px; }
+/* Solid mixes of the accent into the page, so every step is one flat colour that follows the theme. */
+.heat-cell { width: 12px; height: 12px; border-radius: 2px; background: var(--bg-hover); }
+.heat-cell[data-level="none"] { background: transparent; }
+.heat-cell[data-level="1"] { background: color-mix(in srgb, var(--accent) 25%, var(--bg)); }
+.heat-cell[data-level="2"] { background: color-mix(in srgb, var(--accent) 50%, var(--bg)); }
+.heat-cell[data-level="3"] { background: color-mix(in srgb, var(--accent) 75%, var(--bg)); }
+.heat-cell[data-level="4"] { background: var(--accent); }
+.hour-chart { display: flex; align-items: flex-end; gap: 2px; height: 4rem; border-bottom: 1px solid var(--line); }
+.hour-bar { flex: 1; min-height: 1px; background: var(--accent); }
+.hour-axis { display: flex; justify-content: space-between; color: var(--text-soft); font-size: 0.8em; }
+
+/* ---------- graph view (off until switched on in Settings) ---------- */
+
+.graph-dialog { width: min(56rem, 96vw); }
+.graph-controls { margin: var(--space-2) 0; }
+.graph-holder { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.graph-svg { display: block; width: 100%; height: auto; max-height: 60vh; }
+.graph-line { stroke: var(--line); stroke-width: 1.5; }
+.graph-dot { fill: var(--text-soft); stroke: var(--bg); stroke-width: 2; }
+.graph-node { cursor: pointer; }
+.graph-node:hover .graph-dot, .graph-node:focus .graph-dot { fill: var(--accent); }
+.graph-node:focus { outline: none; }
+.graph-node:focus .graph-dot { stroke: var(--text); }
+.graph-node[data-current="true"] .graph-dot { fill: var(--accent); }
+.graph-label { fill: var(--text); font-size: 18px; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; pointer-events: none; }
+.graph-top { margin: var(--space-2) 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.graph-link { border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; padding: var(--space-1) 0; }
+.graph-link:hover { color: var(--accent); text-decoration: underline; }
 
 /* ---------- editor ---------- */
 
@@ -1362,6 +1421,33 @@ body.block-dragging .float-bar { visibility: hidden; }
 .theme-card:hover { background: var(--bg-hover); }
 .theme-card[aria-checked="true"] { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -2px; font-weight: 600; }
 .theme-swatch { display: flex; flex-direction: column; justify-content: space-between; height: 3rem; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--text); }
+/* A button hidden in Settings, Look. It is not the hidden attribute, which the app uses itself. */
+.layout-hidden { display: none !important; }
+/* Order of the page list's lower part: the optional tools, then Settings, then the chosen buttons, then the pen test. */
+.side-tools { order: -2; }
+#openSettings { order: -1; }
+#penTest { order: 99; }
+/* The top bar at the bottom: after the page, with its line on top instead. */
+[data-toolbar="bottom"] .topbar { order: 10; border-bottom: 0; border-top: 1px solid var(--line); }
+.layout-settings, .theme-maker { flex-direction: column; align-items: stretch; }
+.layout-body, .layout-group { display: flex; flex-direction: column; gap: var(--space-2); }
+.layout-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-1); }
+.layout-item { display: flex; align-items: center; gap: var(--space-2); }
+.layout-show { display: flex; align-items: center; gap: var(--space-2); flex: 1; }
+.maker-button:disabled { opacity: 0.5; cursor: default; }
+.theme-maker { flex-direction: column; align-items: stretch; }
+.maker-body { display: flex; flex-direction: column; gap: var(--space-2); }
+.maker-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.maker-row input[type="text"] { flex: 1 1 10rem; min-width: 0; }
+.maker-colour { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.maker-colour input[type="color"] { width: 3rem; height: 2rem; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: transparent; }
+.maker-button { padding: var(--space-1) var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.maker-button:hover { background: var(--bg-hover); }
+.maker-subtitle { margin: var(--space-2) 0 0; font-size: 0.9em; font-weight: 600; }
+.maker-check { margin: 0; padding: 0; list-style: none; font-size: 0.9em; }
+.maker-check li { padding: 2px 0; }
+.maker-fail { color: var(--bad); font-weight: 600; }
+.maker-code { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .swatch-text { display: block; width: 60%; height: 4px; background: var(--text); }
 .swatch-accent { display: block; width: 30%; height: 6px; background: var(--accent); }
 @media (max-width: 640px) {
