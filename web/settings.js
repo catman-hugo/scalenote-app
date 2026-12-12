@@ -1,9 +1,11 @@
 // The settings dialog. Changes are applied as they are made and handed to `onChange`,
 // which saves them. Nothing here is typed text: every label comes from strings.js.
 
-import { DARK_THEMES, EDITOR_WIDTHS, FONT_SIZES, LIGHT_THEMES, ZOOMS, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_STEP, modeOf, normalizeAppearance, pickMode, pickTheme } from "./appearance.js";
+import { CUSTOM, DARK_THEMES, EDITOR_WIDTHS, FONT_SIZES, LIGHT_THEMES, ZOOMS, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_STEP, modeOf, normalizeAppearance, pickMode, pickTheme } from "./appearance.js";
 import { strings } from "./strings.js";
 import { addLayer } from "./backlayers.js";
+import { themeMaker } from "./thememaker.js";
+import { deriveTheme } from "./themerules.js";
 
 function make(tag, className, text) {
   const node = document.createElement(tag);
@@ -28,6 +30,13 @@ function select(options, value, onPick) {
   control.value = String(value);
   control.addEventListener("change", () => onPick(control.value));
   return control;
+}
+
+// A made theme has no block in themes.css, so its swatch gets the colours as inline properties.
+function paintCustomSwatch(swatch, theme) {
+  const colours = deriveTheme(theme);
+  if (!colours) return;
+  for (const token of ["--bg", "--text", "--accent", "--line"]) swatch.style.setProperty(token, colours[token]);
 }
 
 // The mode switch (Auto, Light, Dark) and the theme cards. Each card shows the theme's own colours in a
@@ -76,7 +85,8 @@ function themePicker(state, change) {
       swatch.dataset.card = name;
       swatch.setAttribute("aria-hidden", "true");
       swatch.append(make("span", "swatch-text"), make("span", "swatch-accent"));
-      card.append(swatch, make("span", "theme-name", s.themes[name]));
+      if (name === CUSTOM) paintCustomSwatch(swatch, normalizeAppearance(state()).customTheme);
+      card.append(swatch, make("span", "theme-name", name === CUSTOM ? normalizeAppearance(state()).customTheme?.name || s.maker.defaultName : s.themes[name]));
       card.addEventListener("click", () => {
         change(pickTheme(state(), name));
         paint();
@@ -86,9 +96,18 @@ function themePicker(state, change) {
     section.append(grid);
     return section;
   };
-  cards.append(group(s.lightThemes, LIGHT_THEMES), group(s.darkThemes, DARK_THEMES));
+  // The made theme is a card in the list of its kind, next to the built-in ones.
+  const drawCards = () => {
+    const made = normalizeAppearance(state()).customTheme;
+    cards.replaceChildren(
+      group(s.lightThemes, made?.kind === "light" ? [...LIGHT_THEMES, CUSTOM] : LIGHT_THEMES),
+      group(s.darkThemes, made?.kind === "dark" ? [...DARK_THEMES, CUSTOM] : DARK_THEMES),
+    );
+    paint();
+  };
   box.append(modeLabel, modes, cards);
-  paint();
+  drawCards();
+  box.redraw = drawCards;
   return box;
 }
 
@@ -115,8 +134,10 @@ export function openSettings(dialog, current, onChange, groups = {}) {
     onChange(state);
   };
 
+  const picker = themePicker(() => state, change);
   const look = [
-    themePicker(() => state, change),
+    picker,
+    themeMaker(() => state, change, () => picker.redraw()),
     field(s.fontSize, select(FONT_SIZES.map((n) => [n, s.fontSizes[n]]), state.fontSize, (v) => change({ fontSize: Number(v) }))),
     field(s.zoom, select(ZOOMS.map((n) => [n, `${n}%`]), state.zoom || 100, (v) => change({ zoom: Number(v) }))),
     make("p", "setting-hint", s.zoomHint),

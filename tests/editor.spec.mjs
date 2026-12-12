@@ -13,6 +13,7 @@ import { COLOURS } from "../web/inlinestyles.js";
 import { pageFill, parseCanvas } from "../web/canvasrules.js";
 import { blockTag } from "../web/textink.js";
 import { appNotes, notesFor } from "../web/whatsnew.js";
+import { encodeThemeCode } from "../web/themerules.js";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -10799,6 +10800,51 @@ await test("the theme cards: True black is listed under Dark themes, a card swit
   await page.fill("#settingsSearch", "true black");
   assert.equal(await page.isVisible("#settings .theme-picker"), true);
   if (shots) await page.screenshot({ path: `${shots}/v054-settings-theme-cards.png` });
+}, { settings: existingUser({ updates: false }) });
+
+await test("the theme maker: a made theme shows in the list, is checked for contrast, takes a pasted code, and can be removed", async (page) => {
+  await page.waitForSelector("#newNote");
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  assert.equal(await page.isVisible("#settings .maker-check"), false);
+  await page.click('#settings .maker-button:has-text("Make a theme")');
+  // It starts from the colours on the page, sits on the built-in theme of its kind, and is the chosen theme.
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.custom), "true");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+  assert.deepEqual(await page.locator("#settings .theme-group").nth(0).locator(".theme-name").allTextContents(), ["Light", "Sepia", "Sage", "Lavender", "True white", "My theme"]);
+  assert.equal(await page.getAttribute('#settings .theme-card[data-theme="custom"]', "aria-checked"), "true");
+  assert.equal(await page.locator("#settings .maker-check li").count(), 10);
+  assert.equal(await page.locator("#settings .maker-fail").count(), 0);
+  // Changing a colour changes the page at once and keeps the check honest.
+  await page.evaluate(() => {
+    const input = document.querySelectorAll("#settings .maker-colour input")[0];
+    input.value = "#e8f0e4";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "#e8f0e4");
+  assert.equal(await page.locator("#settings .maker-fail").count(), 0);
+  // A code from someone else is used; a bad one says so and changes nothing.
+  const code = encodeThemeCode({ name: "Night ink", kind: "dark", bg: "#10141c", text: "#dfe6f0", accent: "#4aa3ff" });
+  await page.fill('#settings input[aria-label="Use a theme code"]', "SN1.not-a-code");
+  await page.click('#settings .maker-button:has-text("Use this code")');
+  assert.equal(await page.locator("#settings .maker-note").last().textContent(), "That is not a theme code.");
+  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "#e8f0e4");
+  await page.fill('#settings input[aria-label="Use a theme code"]', code);
+  await page.click('#settings .maker-button:has-text("Use this code")');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "#10141c");
+  assert.deepEqual(await page.locator("#settings .theme-group").nth(1).locator(".theme-name").allTextContents(), ["Dark", "Midnight", "Forest", "Dusk", "True black", "Night ink"]);
+  assert.equal(await page.locator("#settings .theme-group").nth(0).locator(".theme-name").count(), 5);
+  if (shots) await page.screenshot({ path: `${shots}/v087-theme-maker-dark.png` });
+  // A built-in card takes the page back and clears the made colours; removing the theme takes its card away.
+  await page.click('#settings .theme-card[data-theme="sepia"]');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.custom ?? "none"), "none");
+  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "");
+  await page.click('#settings .theme-card[data-theme="custom"]');
+  await page.click('#settings .maker-button:has-text("Remove this theme")');
+  assert.equal(await page.locator('#settings .theme-card[data-theme="custom"]').count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.custom ?? "none"), "none");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
 }, { settings: existingUser({ updates: false }) });
 
 await test("a PDF dropped on the page asks how to add it, like the slash menu", async (page) => {

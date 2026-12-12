@@ -1,6 +1,11 @@
 // The look settings: theme, text size, editor width and list width. Kept apart from the
 // screens so the rules (what values are allowed, how they reach the page) can be tested.
 
+import { TOKENS, deriveTheme, normalizeCustomTheme } from "./themerules.js";
+
+// "custom" is the one theme the person makes in the theme maker (themerules.js). It is not in THEMES, which
+// lists the built-in blocks of themes.css, but it can be the chosen theme and the chosen light or dark theme.
+export const CUSTOM = "custom";
 export const THEMES = ["system", "light", "dark", "sepia", "midnight", "sage", "forest", "lavender", "dusk", "white", "black"];
 // Whether each named theme is a light or a dark one. A test compares this with the colour scheme
 // each block in themes.css declares. The order is the order of the cards: matching colours sit above each
@@ -23,23 +28,33 @@ export const SIDEBAR_STEP = 20;
 
 // `theme` is "system" (Auto) or one fixed theme. `lightTheme` and `darkTheme` are the themes used in light
 // and dark mode, and by Auto when the system is light or dark.
-export const DEFAULT_APPEARANCE = { theme: "system", lightTheme: "light", darkTheme: "dark", fontSize: 100, editorWidth: "medium", sidebarWidth: 280, zoom: 100 };
+export const DEFAULT_APPEARANCE = { theme: "system", lightTheme: "light", darkTheme: "dark", customTheme: null, fontSize: 100, editorWidth: "medium", sidebarWidth: 280, zoom: 100 };
+
+/** "light" or "dark" for a theme name, the custom one included (its kind is part of the saved theme). */
+export function kindOf(name, customTheme) {
+  if (name === CUSTOM) return customTheme ? customTheme.kind : null;
+  return THEME_KIND[name] || null;
+}
 
 /** Reads the look settings from untrusted json: anything not allowed becomes the default. */
 export function normalizeAppearance(raw) {
   const source = raw && typeof raw === "object" ? raw : {};
   const d = DEFAULT_APPEARANCE;
   const width = Number(source.sidebarWidth);
-  const theme = THEMES.includes(source.theme) ? source.theme : d.theme;
+  // The made theme only counts when every part of it is valid; "custom" without one falls back.
+  const customTheme = normalizeCustomTheme(source.customTheme);
+  const fits = (name, kind) => (name === CUSTOM ? customTheme?.kind === kind : THEME_KIND[name] === kind);
+  const theme = THEMES.includes(source.theme) || (source.theme === CUSTOM && customTheme) ? source.theme : d.theme;
   // A fixed theme is also the one chosen for its kind, so the picker never shows another card as chosen.
-  let lightTheme = LIGHT_THEMES.includes(source.lightTheme) ? source.lightTheme : d.lightTheme;
-  let darkTheme = DARK_THEMES.includes(source.darkTheme) ? source.darkTheme : d.darkTheme;
-  if (THEME_KIND[theme] === "light") lightTheme = theme;
-  if (THEME_KIND[theme] === "dark") darkTheme = theme;
+  let lightTheme = fits(source.lightTheme, "light") ? source.lightTheme : d.lightTheme;
+  let darkTheme = fits(source.darkTheme, "dark") ? source.darkTheme : d.darkTheme;
+  if (kindOf(theme, customTheme) === "light") lightTheme = theme;
+  if (kindOf(theme, customTheme) === "dark") darkTheme = theme;
   return {
     theme,
     lightTheme,
     darkTheme,
+    customTheme,
     fontSize: FONT_SIZES.includes(source.fontSize) ? source.fontSize : d.fontSize,
     editorWidth: Object.hasOwn(EDITOR_WIDTHS, source.editorWidth) ? source.editorWidth : d.editorWidth,
     sidebarWidth: Number.isFinite(width) ? Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(width / SIDEBAR_STEP) * SIDEBAR_STEP)) : d.sidebarWidth,
@@ -55,8 +70,8 @@ export function nextZoom(zoom, step) {
 
 /** "auto", "light" or "dark": which of the three the person picked in the mode switch. */
 export function modeOf(appearance) {
-  const { theme } = normalizeAppearance(appearance);
-  return theme === "system" ? "auto" : THEME_KIND[theme];
+  const { theme, customTheme } = normalizeAppearance(appearance);
+  return theme === "system" ? "auto" : kindOf(theme, customTheme);
 }
 
 /** The change to make when a mode is picked. Light and dark use the theme chosen for them. */
@@ -74,8 +89,9 @@ export function pickMode(appearance, mode) {
  */
 export function pickTheme(appearance, name) {
   const a = normalizeAppearance(appearance);
-  if (!Object.hasOwn(THEME_KIND, name)) return {};
-  const patch = THEME_KIND[name] === "light" ? { lightTheme: name } : { darkTheme: name };
+  const kind = kindOf(name, a.customTheme);
+  if (!kind) return {};
+  const patch = kind === "light" ? { lightTheme: name } : { darkTheme: name };
   if (a.theme !== "system") patch.theme = name;
   return patch;
 }
@@ -105,7 +121,17 @@ export function applyAppearance(root, appearance) {
   // The attribute is always set, also in Auto (then from the system's light or dark setting), so
   // the Light card always looks like Light. Without it the page fell back to the older built-in
   // colours in style.css, which are nearly white, so Auto with Light and Dark looked like True white.
-  root.setAttribute("data-theme", effectiveTheme(a, systemIsDark()));
+  const shown = effectiveTheme(a, systemIsDark());
+  // A made theme sits on the built-in theme of its kind (so every rule written for light or dark still
+  // applies) and puts its own colours over it as inline properties. A built-in theme removes them again.
+  const colours = shown === CUSTOM ? deriveTheme(a.customTheme) : null;
+  root.setAttribute("data-theme", colours ? a.customTheme.kind : shown);
+  for (const token of TOKENS) {
+    if (colours) root.style.setProperty(token, colours[token]);
+    else root.style.removeProperty?.(token);
+  }
+  if (colours) root.setAttribute("data-custom", "true");
+  else root.removeAttribute?.("data-custom");
   // The chosen size times the screen's own scale (style.css makes it smaller on a phone). The
   // browser works this out again whenever the window changes size or the phone is turned.
   root.style.fontSize = `calc(${a.fontSize}% * var(--screen-scale, 1) * var(--zoom, 1))`;
