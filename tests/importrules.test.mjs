@@ -89,7 +89,7 @@ test("a plan is carried out in a new folder, with sub folders, pictures and whol
   assert.equal(result.root, "Imported 2");
   assert.equal(result.pages, 2);
   assert.equal(result.pictures, 1);
-  assert.equal(backend.notes.get("Imported 2/Top.md"), "# Top\n![dog](attachments/dog.png)\n");
+  assert.equal(backend.notes.get("Imported 2/Top.md"), "# Top\n\n![dog](attachments/dog.png)\n");
   assert.equal(backend.notes.get("Imported 2/A/B/Deep.md"), "deep\n");
   assert.deepEqual(seen, [[1, 2], [2, 2]]);
   assert.equal(result.failed, null);
@@ -135,4 +135,13 @@ test("the csv importer makes one page per file and says what it left out", () =>
   assert.deepEqual(plan.pages.map((p) => p.title), ["people", "people 2"]);
   assert.match(plan.pages[0].markdown, /^\| name \| age \|/);
   assert.deepEqual(plan.skipped, [{ name: "empty.csv", reason: "empty" }]);
+});
+
+test("pictures are put on lines of their own, except inside code, lists, quotes and tables", async () => {
+  const { picturesOnOwnLines } = await import("../web/importrules.js");
+  assert.equal(picturesOnOwnLines("See ![a](import-file:1) and ![b](import-file:2) now\n"), "See\n\n![a](import-file:1)\n\nand\n\n![b](import-file:2)\n\nnow\n");
+  assert.equal(picturesOnOwnLines("text\n![a](import-file:1)\nmore\n"), "text\n\n![a](import-file:1)\n\nmore\n");
+  assert.equal(picturesOnOwnLines("```\nx ![a](import-file:1) y\n```\n- item ![a](import-file:1)\n> quote ![a](import-file:1)\n"), "```\nx ![a](import-file:1) y\n```\n- item ![a](import-file:1)\n> quote ![a](import-file:1)\n");
+  assert.equal(picturesOnOwnLines("plain\n"), "plain\n");
+  assert.equal(picturesOnOwnLines("![a](import-file:1)\n"), "![a](import-file:1)\n");
 });

@@ -56,6 +56,36 @@ export function fillPictures(markdown, lookup) {
   });
 }
 
+// The editor shows a picture as a block of its own, so a picture in the middle of a line would not
+// open as written. Every picture is put on a line of its own with an empty line before and after.
+// Lines inside code fences, lists, quotes and tables are left as they are.
+export function picturesOnOwnLines(markdown) {
+  const out = [];
+  let fenced = false;
+  const blank = () => {
+    if (out.length && out[out.length - 1] !== "") out.push("");
+  };
+  for (const line of markdown.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    if (fenced || !line.includes("](import-file:") || /^\s*([-*+>|]|\d+[.)]\s)/.test(line)) {
+      if (!fenced && out.length && /^!\[[^\]]*\]\(import-file:\d+\)$/.test(out[out.length - 1]) && line.trim() !== "") out.push("");
+      out.push(line);
+      continue;
+    }
+    const pieces = line.split(/(!\[[^\]]*\]\(import-file:\d+\))/).map((piece) => piece.trim()).filter(Boolean);
+    for (const piece of pieces) {
+      if (piece.startsWith("![")) {
+        blank();
+        out.push(piece);
+        out.push("");
+      } else out.push(piece);
+    }
+    if (!pieces.length) out.push(line);
+  }
+  const text = out.join("\n").replace(/\n{3,}/g, "\n\n");
+  return markdown.endsWith("\n") ? `${text.replace(/\n+$/, "")}\n` : text.replace(/\n+$/, "");
+}
+
 /** An empty plan. `kind` is the importer's name (for the folder name and the summary). */
 export function emptyPlan(kind) {
   return { kind, pages: [], skipped: [], cut: false };
@@ -75,7 +105,7 @@ export function addPage(plan, { folder = "", title, markdown, files = [] }) {
     text = text.slice(0, IMPORT_LIMITS.maxPageChars);
     plan.skipped.push({ name: title, reason: "page_cut" });
   }
-  plan.pages.push({ folder, title, markdown: text, files });
+  plan.pages.push({ folder, title, markdown: files.length ? picturesOnOwnLines(text) : text, files });
   return true;
 }
 

@@ -426,6 +426,7 @@ export const strings = {
     command: "Import notes",
     hint: "Bring pages in from another app. They go into a new folder, so nothing you already have changes.",
     kinds: {
+      notion: { name: "Notion", hint: "An export in the format Markdown & CSV, with sub pages. Folders, links between pages and pictures are kept.", folder: "Imported from Notion" },
       evernote: { name: "Evernote", hint: "A notebook exported as .enex. Each notebook becomes a folder and each note a page, with its tags, date and pictures.", folder: "Imported from Evernote" },
       word: { name: "Word document", hint: "A .docx file. Each file becomes a page with its headings, lists, tables, links and pictures.", folder: "Imported from Word" },
       csv: { name: "CSV table", hint: "A spreadsheet saved as .csv. Each file becomes a page with a table.", folder: "Imported from CSV" },

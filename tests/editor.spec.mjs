@@ -11090,6 +11090,41 @@ await test("import: Word documents keep headings, lists, links and pictures, and
   assert.equal(await page.locator("#editor .ProseMirror img.image-img").count(), 1);
 }, { settings: existingUser({ updates: false }), files: { "Existing.md": "keep me\n" } });
 
+await test("import: a Notion export keeps its folders, turns links into page links and shows pictures", async (page) => {
+  await page.waitForSelector('.tree-button[data-path="Existing.md"]');
+  const { zipSync, strToU8 } = await import("fflate");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  const A = "1f3a9b2c4d5e6f708192a3b4c5d6e7f8";
+  const B = "aa11bb22cc33dd44ee55ff6600778899";
+  const zip = zipSync({
+    [`Garden ${A}.md`]: strToU8(`# Garden\n\nSee [Seeds](Garden%20${A}/Seeds%20${B}.md) and ![bed](Garden%20${A}/bed.png)\n\n## Plan\n\n- **water** daily\n\nTo do:\n\n- [ ] buy soil\n\n1. dig\n2. sow\n\n> a quote\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n\`\`\`js\nlet x = 1;\n\`\`\`\n`),
+    [`Garden ${A}/Seeds ${B}.md`]: strToU8(`# Seeds\n\nBack to [Garden](../Garden%20${A}.md)\n`),
+    [`Garden ${A}/bed.png`]: png,
+  });
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  await page.click("#settings >> text=Files");
+  await page.getByRole("button", { name: "Import from another app" }).click();
+  await page.waitForSelector("#importBox[open] .import-kind");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click('#importBox .import-kind[data-kind="notion"]')]);
+  await chooser.setFiles({ name: "Export.zip", mimeType: "application/zip", buffer: Buffer.from(zip) });
+  await page.waitForSelector("#importBox .import-status:has-text('2 pages and 1 pictures')");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.waitForSelector("#importBox .import-status:has-text('Done')");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.click('.tree-button:has-text("Imported from Notion")');
+  await page.click('.tree-button[data-path$="Notion/Garden.md"]');
+  await page.waitForSelector("#editor .ProseMirror");
+  assert.equal(await page.locator("#editor .ProseMirror img.image-img").count(), 1);
+  assert.equal(await page.locator("#editor .raw-block").count(), 0);
+  assert.equal(await page.locator("#editor .ProseMirror h2").count(), 1);
+  assert.equal(await page.locator("#editor .ProseMirror table").count(), 1);
+  assert.equal(await page.locator('#editor .ProseMirror :text("Seeds")').count() >= 1, true);
+  // The link to the sub page opens it.
+  await page.locator("#editor .ProseMirror").getByText("Seeds").first().click();
+  await page.waitForFunction(() => /Seeds/.test(document.getElementById("title")?.value || ""));
+}, { settings: existingUser({ updates: false }), files: { "Existing.md": "keep me\n" } });
+
 await test("a PDF dropped on the page asks how to add it, like the slash menu", async (page) => {
   await start(page);
   await page.click("#newNote");
