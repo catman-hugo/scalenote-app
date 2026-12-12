@@ -6,7 +6,7 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 
 ## Current progress
 
-*Last updated: 2026-12-08. Latest version: 0.8.6, built and waiting to be merged (your own order in the page list; pages and colours for events of calendars on the internet; one bar for long all-day events; double-click to rename; a calmer calendar layout). 0.8.5 was merged and is not tried on a real device; 0.8.4 is the latest release.*
+*Last updated: 2026-12-09. Latest version: 0.8.6, built and waiting to be merged (your own order in the page list; pages and colours for events of calendars on the internet; one bar for long all-day events; double-click to rename; a calmer calendar layout; the update check works again after GitHub's list of releases grew too large). 0.8.5 was merged and is not tried on a real device; 0.8.4 is the latest release.*
 
 - **Done:**
   - a block editor with math, code, tables and footnotes, arrows as you type, and tabs on computers;

@@ -3,12 +3,13 @@
 // and everything that comes back is treated as untrusted: size-limited, checked, and only
 // ever shown as plain text (never as html).
 
-export const RELEASES_URL = "https://api.github.com/repos/catman-hugo/scalenote-app/releases?per_page=20";
+export const RELEASES_URL = "https://api.github.com/repos/catman-hugo/scalenote-app/releases?per_page=8";
 // The only addresses a "download" button may open.
 export const RELEASE_PAGE = "https://github.com/catman-hugo/scalenote-app/releases";
 /** The code, its licence and the extra terms (NOTICE.md), opened from Settings, About. */
 export const SOURCE_PAGE = "https://github.com/catman-hugo/scalenote-app";
-export const MAX_RESPONSE_BYTES = 512 * 1024;
+// The list was 525 KB with 20 releases (each with its files), over the old 512 KB limit, which broke the check in 0.8.5/0.8.6. Eight releases are about 210 KB; the limit is doubled to leave room.
+export const MAX_RESPONSE_BYTES = 1024 * 1024;
 export const MAX_NOTES_CHARS = 8000;
 export const CHECK_EVERY_MS = 12 * 60 * 60 * 1000;
 

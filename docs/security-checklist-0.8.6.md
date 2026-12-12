@@ -12,4 +12,5 @@ Checked by the builder by reading and automatic tests. Not an outside review. Ev
 | The calendar's own text (title, place, notes) is still put on screen as text only | Reading `web/subsbox.js` |
 | The block handle is hidden over the pen bar and when a page closes; no new input is read | Reading `web/gutter.js`, `web/main.js` |
 | The size limit of the looks file (256 KiB) and its version check are unchanged | Reading `foldericons.rs`; unit tests |
+| The update check asks GitHub for 8 releases instead of 20 and reads at most 1 MiB (was 512 KiB). The limit is still enforced while reading, the answer is still only parsed as data, and the new log line holds only an error code or the browser's own error text (at most 120 characters), never page text or addresses with secrets | Unit tests (`updates.test.mjs`, including a 525 KB list); reading `web/updates.js`, `web/main.js` |
 | No personal data in code, tests or docs | Fake names and `example.local` only |

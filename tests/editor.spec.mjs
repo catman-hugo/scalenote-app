@@ -42,7 +42,7 @@ const url = `http://127.0.0.1:${server.address().port}/`;
 
 // The app looks for updates by default. Tests must never reach the real GitHub, so every page
 // gets an empty release list unless a test sets up its own answer (a later route wins).
-const GITHUB = "https://api.github.com/repos/catman-hugo/scalenote-app/releases?per_page=20";
+const GITHUB = "https://api.github.com/repos/catman-hugo/scalenote-app/releases?per_page=8";
 // CHROME_PATH lets a machine without Playwright's own browser use an installed Chrome.
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 
@@ -1513,7 +1513,7 @@ await test("after an update the new notes are shown once; a new install sees not
 await test("a fresh install shows the disclosure with the update line and no what's new screen", async (page) => {
   await page.waitForSelector("#disclosure[open]");
   assert.match(await page.textContent("#disclosure"), /looks for new versions on GitHub/);
-  assert.match(await page.textContent("#disclosure"), /turn this off in Settings/);
+  assert.match(await page.textContent("#disclosure"), /turn this off in Settings, under Updates/);
   await page.click("#disclosure button");
   await page.waitForSelector("#welcome[open]");
   assert.equal(await page.isVisible("#whatsnew"), false);
