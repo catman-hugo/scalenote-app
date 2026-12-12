@@ -3025,7 +3025,7 @@ await test("Ctrl+K opens the search box with recent pages and commands, and Esca
   assert.equal(await page.evaluate(() => document.activeElement.className), "palette-input");
   const texts = await rowTexts(page);
   assert.match(texts[0], /^Biology/, "the page that is open is not offered, the one before it is");
-  assert.deepEqual(texts.slice(1), ["New page", "New page from clipboard", "New folder", "Open settings", "Open trash", "Open tags", "Open the archive", "Show or hide the page list", "Add or remove this page from favorites", "Archive this page or take it out of the archive", "Show the history of this page", "Draw on the text of this page", "Switch between the text and the canvas of this page", "Show the text and the drawing of this page side by side", "Show or hide the markdown text of this page", "Export this page as markdown", "Print this page or save it as PDF"]);
+  assert.deepEqual(texts.slice(1), ["New page", "New page from clipboard", "New folder", "Open settings", "Open trash", "Open tags", "Open the archive", "Show or hide the page list", "Import notes", "Add or remove this page from favorites", "Archive this page or take it out of the archive", "Show the history of this page", "Draw on the text of this page", "Switch between the text and the canvas of this page", "Show the text and the drawing of this page side by side", "Show or hide the markdown text of this page", "Export this page as markdown", "Print this page or save it as PDF"]);
   assert.equal(await page.getAttribute(".palette-input", "role"), "combobox");
   assert.equal(await page.getAttribute("#palette .palette-list", "role"), "listbox");
   assert.equal(await page.getAttribute(".palette-row >> nth=0", "aria-selected"), "true");
@@ -13366,6 +13366,39 @@ if (shots087) {
     await page.click("#settings >> text=Look");
     await page.locator("#settings .layout-settings, #settings .maker-button >> nth=0").first().scrollIntoViewIfNeeded().catch(() => {});
     await page.screenshot({ path: `${shots087}/v087-${scheme}-4-settings-look.png` });
+    await context.close();
+  }
+}
+
+// Screenshots of the import box in 0.8.8, light and dark; SHOTS_DIR_088 picks only these.
+const shots088 = process.env.SHOTS_DIR_088;
+if (shots088) {
+  for (const scheme of ["light", "dark"]) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: scheme, timezoneId: "Europe/Amsterdam" });
+    await context.addInitScript((text) => { window.__seedSettings = text; }, JSON.stringify(existingUser({ updates: false })));
+    await context.addInitScript(() => { window.__seedFiles = { "Existing.md": "keep me\n" }; });
+    await context.addInitScript({ path: path.join(here, "mock-backend.js") });
+    const page = await context.newPage();
+    await page.route("https://**/*", (route) => route.abort());
+    await page.goto(url);
+    await page.waitForSelector('.tree-button[data-path="Existing.md"]');
+    await page.click("#openSettings");
+    await page.waitForSelector("#settings[open]");
+    await page.click("#settings >> text=Files");
+    await page.getByRole("button", { name: "Import from another app" }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${shots088}/v088-${scheme}-1-settings-files.png` });
+    await page.getByRole("button", { name: "Import from another app" }).click();
+    await page.waitForSelector("#importBox[open] .import-kind");
+    await page.screenshot({ path: `${shots088}/v088-${scheme}-2-choose.png` });
+    const note = (title, body) => `<note><title>${title}</title><created>20240512T093000Z</created><tag>travel</tag><content><![CDATA[<?xml version="1.0"?><en-note>${body}</en-note>]]></content></note>`;
+    const enex = `<?xml version="1.0"?><en-export>${note("Trip plan", "<div>Pack the <b>bags</b></div>")}${note("Packing list", '<div><en-todo checked="true"/>passport</div><div><en-todo/>charger</div>')}${note("Budget", '<div>Costs</div><div><en-media hash="00" type="application/msword"/></div>')}</en-export>`;
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click('#importBox .import-kind[data-kind="evernote"]')]);
+    await chooser.setFiles([{ name: "Holidays.enex", mimeType: "application/xml", buffer: Buffer.from(enex) }, { name: "other.enex", mimeType: "application/xml", buffer: Buffer.from("hello") }]);
+    await page.waitForSelector("#importBox .import-status:has-text('pages')");
+    await page.screenshot({ path: `${shots088}/v088-${scheme}-3-preview.png` });
+    await page.getByRole("button", { name: "Import", exact: true }).click();
+    await page.waitForSelector("#importBox .import-status:has-text('Done')");
+    await page.screenshot({ path: `${shots088}/v088-${scheme}-4-done.png` });
     await context.close();
   }
 }

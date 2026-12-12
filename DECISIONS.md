@@ -1264,3 +1264,22 @@ Context. Several buttons have no other way to reach their action on a phone.
 Decision. A hidden button gets a `layout-hidden` class and a CSS order; it still exists, and its action stays in the search box. The page list button, back, forward and Settings cannot be hidden, so Settings can always be reached to undo a choice.
 Alternatives. Removing the elements (rejected: code elsewhere expects them to exist).
 Cost. Moving is by Up and Down, not dragging.
+
+## 2026-12-12: importers read the file in the web part, make a plan, and write only into a new folder
+Context. 0.8.8 holds the importers (Notion, Evernote, Word, CSV). There was no plan document for them. The Rust crate cannot be compiled where this was built, and importing needs no more than the functions that already create folders, pages and pictures.
+Decision. Each importer is a pure function from file bytes to a plan (folders, titles, markdown, pictures, what was left out). A runner carries the plan out in one new folder named "Imported from ...", through the existing backend calls, after showing the person what will be made. Nothing existing is read for a change or written to. What each one reads: Notion, Markdown & CSV zip (also zip of zips); Evernote, .enex (one folder per notebook file); Word, .docx (one page per file); CSV (one page with a table per file).
+Alternatives. Importing in Rust (rejected for now: could not be built or tested here, and more code that parses untrusted files in the part that holds the vault). Writing into the open folder or merging with existing pages (rejected: an import could then change or replace something). Using the browser's XML parser (rejected: the same code must run in the tests, and a hand written reader that never expands entities is simpler to trust).
+Cost. Pictures and pages go through the web part one at a time, so a very big import is slower than it would be in Rust. An Evernote file is read whole, so it is limited to 100 MB.
+
+## 2026-12-12: one dependency for zip files, with limits of our own
+Context. Word and Notion files are zips. The browser's own DecompressionStream is not in every web view the app runs in.
+Decision. fflate 0.8.4, pinned exactly, does the unpacking (pure JavaScript, no dependencies, loaded only when an import starts). `web/ziprules.js` sets the limits (entries, size of one file, size of everything, the zip itself) and checks names; sizes are checked again on what came out, because a zip can state a false size.
+Alternatives. Writing an inflate routine by hand (rejected: security code that should not be hand written). DecompressionStream (rejected: not available everywhere).
+Cost. One more package in the lock file.
+
+## 2026-12-12: imported text is escaped, links are limited, pictures get lines of their own
+Context. Text from other apps can hold anything: `*`, `[`, `$`, `javascript:` links, a picture in the middle of a line. The editor shows a picture as its own block and shows a page it cannot write back byte for byte as one plain text block.
+Decision. Plain text is escaped so it stays text. Only http, https and mailto links are kept; other links keep their words. Pictures are put on lines of their own with empty lines around them. Page and folder names lose slashes, control characters, brackets, `#`, `^` and leading dots.
+Alternatives. Writing text as it came (rejected: a note about "$5 and $6" would turn into a formula).
+Cost. A little extra backslash in the markdown of some imported pages.
+
