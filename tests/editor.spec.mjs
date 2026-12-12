@@ -10847,6 +10847,40 @@ await test("the theme maker: a made theme shows in the list, is checked for cont
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
 }, { settings: existingUser({ updates: false }) });
 
+await test("Settings, Look, Buttons: hide and move buttons, the top bar at the bottom, and a hidden button still works from the search box", async (page) => {
+  await page.waitForSelector("#newNote");
+  await page.click("#newNote");
+  await page.waitForSelector("#editor .ProseMirror");
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  const items = await page.locator("#settings .layout-item").allTextContents();
+  assert.deepEqual(items.map((t) => t.replace(/UpDown$/, "")).slice(0, 6), ["Find in page", "Favourite", "History", "Draw over the text", "Page view", "Markdown view"]);
+  // Tags is hidden from the page list, but the search box still finds it.
+  const tags = page.locator("#settings .layout-item", { hasText: "Tags" }).locator("input");
+  await tags.uncheck();
+  assert.equal(await page.isVisible("#openTags"), false);
+  assert.equal(await page.isVisible("#openTrash"), true);
+  // Moving Trash up puts it before Archive.
+  await page.click('#settings button[aria-label="Up: Trash"]');
+  const order = await page.evaluate(() => ["openArchive", "openTrash"].map((id) => Number(document.getElementById(id).style.order)));
+  assert.ok(order[1] < order[0], JSON.stringify(order));
+  // The bar at the bottom: below the page, not above it.
+  const topBefore = await page.evaluate(() => document.querySelector(".topbar").getBoundingClientRect().top);
+  await page.selectOption('#settings select[aria-label="Top bar position"]', "bottom");
+  const place = await page.evaluate(() => ({ bar: document.querySelector(".topbar").getBoundingClientRect().top, panes: document.getElementById("panes").getBoundingClientRect().top, attr: document.documentElement.dataset.toolbar }));
+  assert.ok(topBefore < 100 && place.bar > place.panes && place.attr === "bottom", JSON.stringify({ topBefore, place }));
+  // The pinned buttons are not in the list, so they cannot be hidden.
+  assert.equal(await page.locator('#settings .layout-item', { hasText: "Settings" }).count(), 0);
+  if (shots) await page.screenshot({ path: `${shots}/v087-buttons-settings.png` });
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("settings").open);
+  assert.equal(await page.isVisible("#openSettings"), true);
+  await page.keyboard.press("Control+k");
+  await page.waitForSelector("#palette[open]");
+  await page.fill("#palette input", "tags");
+  assert.equal(await page.locator("#palette .palette-command", { hasText: "Tags" }).count() > 0, true);
+}, { settings: existingUser({ updates: false }) });
+
 await test("a PDF dropped on the page asks how to add it, like the slash menu", async (page) => {
   await start(page);
   await page.click("#newNote");

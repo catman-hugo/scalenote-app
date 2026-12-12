@@ -1,6 +1,7 @@
 // The look settings: theme, text size, editor width and list width. Kept apart from the
 // screens so the rules (what values are allowed, how they reach the page) can be tested.
 
+import { DEFAULT_LAYOUT, normalizeLayout } from "./layoutrules.js";
 import { TOKENS, deriveTheme, normalizeCustomTheme } from "./themerules.js";
 
 // "custom" is the one theme the person makes in the theme maker (themerules.js). It is not in THEMES, which
@@ -28,7 +29,7 @@ export const SIDEBAR_STEP = 20;
 
 // `theme` is "system" (Auto) or one fixed theme. `lightTheme` and `darkTheme` are the themes used in light
 // and dark mode, and by Auto when the system is light or dark.
-export const DEFAULT_APPEARANCE = { theme: "system", lightTheme: "light", darkTheme: "dark", customTheme: null, fontSize: 100, editorWidth: "medium", sidebarWidth: 280, zoom: 100 };
+export const DEFAULT_APPEARANCE = { theme: "system", lightTheme: "light", darkTheme: "dark", customTheme: null, layout: DEFAULT_LAYOUT, fontSize: 100, editorWidth: "medium", sidebarWidth: 280, zoom: 100 };
 
 /** "light" or "dark" for a theme name, the custom one included (its kind is part of the saved theme). */
 export function kindOf(name, customTheme) {
@@ -55,6 +56,7 @@ export function normalizeAppearance(raw) {
     lightTheme,
     darkTheme,
     customTheme,
+    layout: normalizeLayout(source.layout),
     fontSize: FONT_SIZES.includes(source.fontSize) ? source.fontSize : d.fontSize,
     editorWidth: Object.hasOwn(EDITOR_WIDTHS, source.editorWidth) ? source.editorWidth : d.editorWidth,
     sidebarWidth: Number.isFinite(width) ? Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(width / SIDEBAR_STEP) * SIDEBAR_STEP)) : d.sidebarWidth,

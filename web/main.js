@@ -2,6 +2,7 @@
 
 import { cleanPenKey, PEN_KEY_ACTIONS, PEN_KEY_SETTINGS, penKeyAction } from "./penkeys.js";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { applyLayout } from "./layoutrules.js";
 import { applyAppearance, DEFAULT_APPEARANCE, followSystem, nextZoom, normalizeAppearance } from "./appearance.js";
 import { writeImage } from "./richblocks.js";
 import { openSettingsAt, openSettings } from "./settings.js";
@@ -1608,8 +1609,8 @@ async function showWhatsNewOnce(freshInstall) {
 }
 
 function appearanceOf(settings) {
-  const { theme, lightTheme, darkTheme, fontSize, editorWidth, sidebarWidth, zoom } = settings;
-  return { theme, lightTheme, darkTheme, fontSize, editorWidth, sidebarWidth, zoom };
+  const { theme, lightTheme, darkTheme, customTheme, layout, fontSize, editorWidth, sidebarWidth, zoom } = settings;
+  return { theme, lightTheme, darkTheme, customTheme, layout, fontSize, editorWidth, sidebarWidth, zoom };
 }
 
 // Puts the look settings on the page, and the zoom on the window. On a computer the window itself
@@ -1618,6 +1619,7 @@ function appearanceOf(settings) {
 let shownZoom = null;
 function applyLook() {
   applyAppearance(document.documentElement, app.settings);
+  applyLayout(document, app.settings.layout);
   const zoom = app.settings.zoom || 100;
   document.documentElement.style.setProperty("--zoom", isAndroid ? String(zoom / 100) : "1");
   if (isAndroid || zoom === shownZoom) return;

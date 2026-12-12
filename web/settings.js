@@ -4,6 +4,7 @@
 import { CUSTOM, DARK_THEMES, EDITOR_WIDTHS, FONT_SIZES, LIGHT_THEMES, ZOOMS, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_STEP, modeOf, normalizeAppearance, pickMode, pickTheme } from "./appearance.js";
 import { strings } from "./strings.js";
 import { addLayer } from "./backlayers.js";
+import { layoutSettings } from "./layoutsettings.js";
 import { themeMaker } from "./thememaker.js";
 import { deriveTheme } from "./themerules.js";
 
@@ -138,6 +139,7 @@ export function openSettings(dialog, current, onChange, groups = {}) {
   const look = [
     picker,
     themeMaker(() => state, change, () => picker.redraw()),
+    layoutSettings(() => state, change),
     field(s.fontSize, select(FONT_SIZES.map((n) => [n, s.fontSizes[n]]), state.fontSize, (v) => change({ fontSize: Number(v) }))),
     field(s.zoom, select(ZOOMS.map((n) => [n, `${n}%`]), state.zoom || 100, (v) => change({ zoom: Number(v) }))),
     make("p", "setting-hint", s.zoomHint),

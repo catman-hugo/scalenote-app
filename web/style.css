@@ -296,7 +296,7 @@ body:not(.sidebar-open) .sidebar {
 
 /* The optional tools (daily note, templates, calendar) have their own line above Settings. */
 .side-tools { display: flex; flex-wrap: wrap; flex: 1 0 100%; min-width: 0; gap: var(--space-2); }
-.side-tools:not(:has(button:not([hidden]))) { display: none; }
+.side-tools:not(:has(button:not([hidden]):not(.layout-hidden))) { display: none; }
 .side-foot .side-tools button[hidden] { display: none; }
 
 @container side (max-width: 17rem) {
@@ -1362,6 +1362,20 @@ body.block-dragging .float-bar { visibility: hidden; }
 .theme-card:hover { background: var(--bg-hover); }
 .theme-card[aria-checked="true"] { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -2px; font-weight: 600; }
 .theme-swatch { display: flex; flex-direction: column; justify-content: space-between; height: 3rem; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--text); }
+/* A button hidden in Settings, Look. It is not the hidden attribute, which the app uses itself. */
+.layout-hidden { display: none !important; }
+/* Order of the page list's lower part: the optional tools, then Settings, then the chosen buttons, then the pen test. */
+.side-tools { order: -2; }
+#openSettings { order: -1; }
+#penTest { order: 99; }
+/* The top bar at the bottom: after the page, with its line on top instead. */
+[data-toolbar="bottom"] .topbar { order: 10; border-bottom: 0; border-top: 1px solid var(--line); }
+.layout-settings, .theme-maker { flex-direction: column; align-items: stretch; }
+.layout-body, .layout-group { display: flex; flex-direction: column; gap: var(--space-2); }
+.layout-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-1); }
+.layout-item { display: flex; align-items: center; gap: var(--space-2); }
+.layout-show { display: flex; align-items: center; gap: var(--space-2); flex: 1; }
+.maker-button:disabled { opacity: 0.5; cursor: default; }
 .theme-maker { flex-direction: column; align-items: stretch; }
 .maker-body { display: flex; flex-direction: column; gap: var(--space-2); }
 .maker-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
