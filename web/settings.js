@@ -139,7 +139,6 @@ export function openSettings(dialog, current, onChange, groups = {}) {
   const look = [
     picker,
     themeMaker(() => state, change, () => picker.redraw()),
-    layoutSettings(() => state, change),
     field(s.fontSize, select(FONT_SIZES.map((n) => [n, s.fontSizes[n]]), state.fontSize, (v) => change({ fontSize: Number(v) }))),
     field(s.zoom, select(ZOOMS.map((n) => [n, `${n}%`]), state.zoom || 100, (v) => change({ zoom: Number(v) }))),
     make("p", "setting-hint", s.zoomHint),
@@ -153,6 +152,7 @@ export function openSettings(dialog, current, onChange, groups = {}) {
   slider.value = String(state.sidebarWidth);
   slider.addEventListener("input", () => change({ sidebarWidth: Number(slider.value) }));
   look.push(field(s.sidebarWidth, slider));
+  look.push(layoutSettings(() => state, change));
 
   // Rows from the app that belong with how a page is written and looks.
   look.push(...(groups.look || []));
