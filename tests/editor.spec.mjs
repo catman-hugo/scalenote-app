@@ -10958,6 +10958,40 @@ await test("statistics: nothing is counted until switched on, then writing is co
   await page.click('#statsBox button:has-text("Close")');
 }, { settings: existingUser({ updates: false }) });
 
+await test("the graph view: off until switched on, shows pages and links, a dot opens its page, and the open page's neighbourhood can be shown", async (page) => {
+  await page.waitForSelector('.tree-button[data-path="Soil.md"]');
+  // Off: no button in Settings, no command in the search box.
+  await openPaletteBox(page);
+  await page.fill(".palette-input", "graph");
+  assert.equal(await page.locator("#palette .palette-row", { hasText: "Graph view" }).count(), 0);
+  await closePaletteBox(page);
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  assert.equal(await page.isVisible("#graphShow"), false);
+  await page.check("#graphOn");
+  await page.click("#graphShow");
+  await page.waitForSelector("#graphBox[open] .graph-svg");
+  assert.equal(await page.locator("#graphBox .graph-node").count(), 4);
+  assert.equal(await page.locator("#graphBox .graph-line").count(), 2);
+  assert.match(await page.locator("#graphBox .graph-status").textContent(), /4 pages and 2 links/);
+  assert.equal(await page.locator('#graphBox .graph-top button:has-text("Plants (2)")').count(), 1);
+  assert.equal(await page.locator('#graphBox option[value="around"]').isDisabled(), true);
+  if (shots) await page.screenshot({ path: `${shots}/v087-graph.png` });
+  // A dot opens its page.
+  await page.locator('#graphBox .graph-node[aria-label="Soil"] .graph-dot').click();
+  await page.waitForFunction(() => !document.getElementById("graphBox").open);
+  await page.waitForSelector("#editor .ProseMirror");
+  assert.match(await page.inputValue("#title"), /Soil/);
+  // With a page open the neighbourhood can be shown: Soil links only to Plants, which links on to Cells.
+  await openPaletteBox(page);
+  await page.fill(".palette-input", "graph");
+  await page.click('#palette .palette-row:has-text("Graph view")');
+  await page.waitForSelector("#graphBox[open] .graph-svg");
+  await page.selectOption('#graphBox select[aria-label="Which pages"]', "around");
+  await page.waitForFunction(() => document.querySelectorAll("#graphBox .graph-node").length === 3);
+  assert.equal(await page.locator('#graphBox .graph-node[data-current="true"]').count(), 1);
+}, { settings: existingUser({ updates: false }), files: { "Cells.md": "Plants are made of [[Plants|cells]].\n", "Plants.md": "See [[Cells]] and [[Soil]].\n", "Soil.md": "Soil feeds [[Plants]].\n", "Lonely.md": "Nothing here.\n" } });
+
 await test("a PDF dropped on the page asks how to add it, like the slash menu", async (page) => {
   await start(page);
   await page.click("#newNote");

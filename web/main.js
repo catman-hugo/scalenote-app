@@ -7,6 +7,7 @@ import { DEFAULT_HOME, normalizeHome } from "./homerules.js";
 import { homeSettingsRows } from "./homesettings.js";
 import { DEFAULT_STATS, normalizeStats, recordWriting } from "./statsrules.js";
 import { statsSettingsRows } from "./statssettings.js";
+import { graphSettingsRows } from "./graphsettings.js";
 import { applyAppearance, DEFAULT_APPEARANCE, followSystem, nextZoom, normalizeAppearance } from "./appearance.js";
 import { writeImage } from "./richblocks.js";
 import { openSettingsAt, openSettings } from "./settings.js";
@@ -110,7 +111,7 @@ const app = {
   calendar: null,
   // The page that was in split view before its Markdown or the pen over its text was opened.
   backToSplit: null,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, keepDays: KEEP_DEFAULT, keepSince: 0 },
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, graphView: false, keepDays: KEEP_DEFAULT, keepSince: 0 },
   entries: [],
   // Everything in the folder, and what of it belongs to the calendar and is not shown as pages.
   allEntries: [],
@@ -274,6 +275,8 @@ async function loadSettings() {
       home: normalizeHome(parsed.home),
       // Statistics: nothing is counted until turned on.
       stats: normalizeStats(parsed.stats),
+      // The graph view: off until turned on.
+      graphView: parsed.graphView === true,
       // Shapes snap to a grid unless turned off.
       snapShapes: parsed.snapShapes !== false,
       // Ink on a picture keeps the colours of a light page in a dark theme. Off unless turned on.
@@ -644,7 +647,19 @@ function writingRows() {
     },
     () => void openStatsDialog(),
   );
-  return [row, suggestRow, ...rows, homeRows, statsRows];
+  const graphRows = graphSettingsRows(
+    () => app.settings.graphView,
+    (on) => {
+      app.settings.graphView = on === true;
+      saveSettings();
+    },
+    () => {
+      // Settings makes way for the graph, so the pages behind it can be opened from it.
+      if (el("settings").open) el("settings").close();
+      void openGraphDialog();
+    },
+  );
+  return [row, suggestRow, ...rows, homeRows, statsRows, graphRows];
 }
 
 function updateSettingsRows() {
@@ -3021,6 +3036,7 @@ function openSearch() {
     { label: c.archive, run: openArchiveDialog },
     { label: c.sidebar, run: toggleSidebar },
   ];
+  if (app.settings.graphView) commands.push({ label: strings.graph.command, run: () => void openGraphDialog() });
   if (app.settings.stats.on) commands.push({ label: strings.stats.command, run: () => void openStatsDialog() });
   if (app.settings.home.on) commands.push({ label: strings.home.command, run: () => void showNoNote() });
   if (app.settings.dailyNotes) commands.push({ label: c.daily, run: () => openDailyNote() });
@@ -3983,6 +3999,31 @@ function countWriting(before, after) {
   }, 30000);
 }
 
+// The graph view reads the pages of the open folder (up to a limit) the first time it is opened, and not before.
+async function openGraphDialog() {
+  try {
+    if (app.autosave) await app.autosave.flush();
+    const { openGraph } = await import("./graphview.js");
+    const { MAX_NODES } = await import("./graphrules.js");
+    await openGraph(el("graphBox"), {
+      load: async () => {
+        const paths = app.entries.filter((entry) => entry.kind === "note" && !app.offline.notHere.includes(entry.path)).map((entry) => entry.path);
+        const pages = [];
+        for (let i = 0; i < Math.min(paths.length, MAX_NODES + 25); i += 20) {
+          const batch = await Promise.all(paths.slice(i, i + 20).map(async (path) => ({ path, text: (await backend.readNote(path).catch(() => ({ text: "" }))).text })));
+          pages.push(...batch);
+        }
+        return pages;
+      },
+      current: () => app.current?.path ?? null,
+      open: (path) => openNote(path),
+    });
+  } catch (error) {
+    logProblem("graph failed", error);
+    showToast(strings.graph.failed);
+  }
+}
+
 async function openStatsDialog() {
   try {
     const { openStats } = await import("./statsview.js");
@@ -4546,7 +4587,7 @@ function wireEvents() {
   // Settings and What's new can be closed by clicking outside the box (or Escape, or Close).
   // The first-run screens cannot: they need an answer.
   // The phone's back gesture closes these the way Escape does. The first-run screens are left out.
-  for (const id of ["settings", "whatsnew", "trash", "tags", "historyBox", "palette", "pdfBox", "templateBox", "eventBox", "statsBox"]) closeOnBack(el(id));
+  for (const id of ["settings", "whatsnew", "trash", "tags", "historyBox", "palette", "pdfBox", "templateBox", "eventBox", "statsBox", "graphBox"]) closeOnBack(el(id));
   for (const id of ["settings", "whatsnew", "trash", "tags", "palette", "templateBox"]) {
     const dialog = el(id);
     dialog.addEventListener("click", (event) => {

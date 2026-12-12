@@ -38,6 +38,7 @@ export const RESETTABLE = {
   dailyNotes: false,
   templates: false,
   home: DEFAULT_HOME,
+  graphView: false,
 };
 
 /** A copy of `settings` with the resettable ones at their defaults and everything else untouched. */

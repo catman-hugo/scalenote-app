@@ -560,6 +560,24 @@ button.home-day:hover { background: var(--bg-hover); }
 .hour-bar { flex: 1; min-height: 1px; background: var(--accent); }
 .hour-axis { display: flex; justify-content: space-between; color: var(--text-soft); font-size: 0.8em; }
 
+/* ---------- graph view (off until switched on in Settings) ---------- */
+
+.graph-dialog { width: min(56rem, 96vw); }
+.graph-controls { margin: var(--space-2) 0; }
+.graph-holder { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.graph-svg { display: block; width: 100%; height: auto; max-height: 60vh; }
+.graph-line { stroke: var(--line); stroke-width: 1.5; }
+.graph-dot { fill: var(--text-soft); stroke: var(--bg); stroke-width: 2; }
+.graph-node { cursor: pointer; }
+.graph-node:hover .graph-dot, .graph-node:focus .graph-dot { fill: var(--accent); }
+.graph-node:focus { outline: none; }
+.graph-node:focus .graph-dot { stroke: var(--text); }
+.graph-node[data-current="true"] .graph-dot { fill: var(--accent); }
+.graph-label { fill: var(--text); font-size: 18px; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; pointer-events: none; }
+.graph-top { margin: var(--space-2) 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.graph-link { border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; padding: var(--space-1) 0; }
+.graph-link:hover { color: var(--accent); text-decoration: underline; }
+
 /* ---------- editor ---------- */
 
 .editor {
