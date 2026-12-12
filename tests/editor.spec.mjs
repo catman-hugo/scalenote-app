@@ -10998,7 +10998,7 @@ await test("import: a csv file becomes a page with a table in a new folder, and 
   await page.fill(".palette-input", "import");
   await page.click('#palette .palette-row:has-text("Import notes")');
   await page.waitForSelector("#importBox[open] .import-kind");
-  assert.equal(await page.locator("#importBox .import-kind").count(), 1);
+  assert.ok((await page.locator("#importBox .import-kind").count()) >= 3);
   // A file that is not a table gives a calm message and a way back.
   const [bad] = await Promise.all([page.waitForEvent("filechooser"), page.click('#importBox .import-kind[data-kind="csv"]')]);
   await bad.setFiles({ name: "empty.csv", mimeType: "text/csv", buffer: Buffer.from("") });
@@ -11049,6 +11049,45 @@ await test("import: an Evernote notebook becomes a folder of pages that read the
   assert.equal(await page.locator("#editor .ProseMirror img").count(), 1);
   assert.equal(await page.locator('#editor .ProseMirror input[type="checkbox"]').count(), 2);
   assert.equal(await page.locator('#editor .ProseMirror input[type="checkbox"]:checked').count(), 1);
+}, { settings: existingUser({ updates: false }), files: { "Existing.md": "keep me\n" } });
+
+await test("import: Word documents keep headings, lists, links and pictures, and a bad file is named", async (page) => {
+  await page.waitForSelector('.tree-button[data-path="Existing.md"]');
+  const { zipSync, strToU8 } = await import("fflate");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"';
+  const run = (t, p = "") => `<w:r>${p ? `<w:rPr>${p}</w:rPr>` : ""}<w:t xml:space="preserve">${t}</w:t></w:r>`;
+  const item = (t) => `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>${run(t)}</w:p>`;
+  const body = `<w:p><w:pPr><w:pStyle w:val="Kop1"/></w:pPr>${run("Quarter plan")}</w:p><w:p>${run("Read the ")}${run("brief", "<w:b/>")}${run(" at ")}<w:hyperlink r:id="rId1">${run("the site")}</w:hyperlink></w:p>${item("first")}${item("second")}<w:p><w:r><w:drawing><wp:inline><wp:docPr id="1" name="p" descr="a dot"/><a:graphic><a:graphicData><a:pic><a:blipFill><a:blip r:embed="rId2"/></a:blipFill></a:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  const docx = zipSync({
+    "word/document.xml": strToU8(`<?xml version="1.0"?><w:document ${W}><w:body>${body}</w:body></w:document>`),
+    "word/styles.xml": strToU8(`<w:styles ${W}><w:style w:type="paragraph" w:styleId="Kop1"><w:name w:val="heading 1"/></w:style></w:styles>`),
+    "word/numbering.xml": strToU8(`<w:numbering ${W}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`),
+    "word/_rels/document.xml.rels": strToU8(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="h" Target="https://example.local/site" TargetMode="External"/><Relationship Id="rId2" Type="i" Target="media/image1.png"/></Relationships>`),
+    "word/media/image1.png": png,
+  });
+  await openPaletteBox(page);
+  await page.fill(".palette-input", "import");
+  await page.click('#palette .palette-row:has-text("Import notes")');
+  await page.waitForSelector("#importBox[open] .import-kind");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click('#importBox .import-kind[data-kind="word"]')]);
+  await chooser.setFiles([
+    { name: "Plan.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: Buffer.from(docx) },
+    { name: "broken.docx", mimeType: "application/octet-stream", buffer: Buffer.from("not a zip") },
+  ]);
+  await page.waitForSelector("#importBox .import-status:has-text('1 pages and 1 pictures')");
+  assert.equal(await page.locator("#importBox .import-skipped li:has-text('broken.docx')").count(), 1);
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.waitForSelector("#importBox .import-status:has-text('Done')");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.click('.tree-button:has-text("Imported from Word")');
+  await page.click('.tree-button:has-text("Plan")');
+  await page.waitForSelector("#editor .ProseMirror h1");
+  assert.equal((await page.locator("#editor .ProseMirror h1").innerText()).trim(), "Quarter plan");
+  assert.equal(await page.locator("#editor .ProseMirror strong").innerText(), "brief");
+  assert.equal(await page.locator('#editor .ProseMirror a[href="https://example.local/site"]').count(), 1);
+  assert.equal(await page.locator("#editor .ProseMirror li").count(), 2);
+  assert.equal(await page.locator("#editor .ProseMirror img.image-img").count(), 1);
 }, { settings: existingUser({ updates: false }), files: { "Existing.md": "keep me\n" } });
 
 await test("a PDF dropped on the page asks how to add it, like the slash menu", async (page) => {

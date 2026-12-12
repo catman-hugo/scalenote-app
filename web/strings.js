@@ -427,6 +427,7 @@ export const strings = {
     hint: "Bring pages in from another app. They go into a new folder, so nothing you already have changes.",
     kinds: {
       evernote: { name: "Evernote", hint: "A notebook exported as .enex. Each notebook becomes a folder and each note a page, with its tags, date and pictures.", folder: "Imported from Evernote" },
+      word: { name: "Word document", hint: "A .docx file. Each file becomes a page with its headings, lists, tables, links and pictures.", folder: "Imported from Word" },
       csv: { name: "CSV table", hint: "A spreadsheet saved as .csv. Each file becomes a page with a table.", folder: "Imported from CSV" },
     },
     reading: "Reading the file",
@@ -454,6 +455,7 @@ export const strings = {
       note_unreadable: "A note that could not be read.",
       encrypted: "{name}: text that was locked in Evernote cannot be read, so it is left out.",
       attachment_type: "{name}: an attached file of a type that cannot be kept here, so only its name is in the page.",
+      not_docx: "{name}: this is not a Word document.",
       other: "{name}: left out.",
     },
     errors: {

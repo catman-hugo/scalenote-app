@@ -10,6 +10,7 @@ const MB = 1024 * 1024;
 // One entry per importer. `plan(files)` gets `[{ name, bytes }]` and gives an import plan.
 export const IMPORTERS = [
   { id: "evernote", accept: ".enex,application/xml,text/xml", multiple: true, maxBytes: 200 * MB, plan: async (files) => (await import("./importenex.js")).planEnex(files) },
+  { id: "word", accept: ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document", multiple: true, maxBytes: 50 * MB, plan: async (files) => (await import("./importdocx.js")).planDocx(files) },
   { id: "csv", accept: ".csv,text/csv", multiple: true, maxBytes: 5 * MB, plan: async (files) => (await import("./importcsv.js")).planCsv(files) },
 ];
 
