@@ -10992,6 +10992,35 @@ await test("the graph view: off until switched on, shows pages and links, a dot 
   assert.equal(await page.locator('#graphBox .graph-node[data-current="true"]').count(), 1);
 }, { settings: existingUser({ updates: false }), files: { "Cells.md": "Plants are made of [[Plants|cells]].\n", "Plants.md": "See [[Cells]] and [[Soil]].\n", "Soil.md": "Soil feeds [[Plants]].\n", "Lonely.md": "Nothing here.\n" } });
 
+await test("import: a csv file becomes a page with a table in a new folder, and a bad file is refused calmly", async (page) => {
+  await page.waitForSelector('.tree-button[data-path="Existing.md"]');
+  await openPaletteBox(page);
+  await page.fill(".palette-input", "import");
+  await page.click('#palette .palette-row:has-text("Import notes")');
+  await page.waitForSelector("#importBox[open] .import-kind");
+  assert.equal(await page.locator("#importBox .import-kind").count(), 1);
+  // A file that is not a table gives a calm message and a way back.
+  const [bad] = await Promise.all([page.waitForEvent("filechooser"), page.click('#importBox .import-kind[data-kind="csv"]')]);
+  await bad.setFiles({ name: "empty.csv", mimeType: "text/csv", buffer: Buffer.from("") });
+  await page.waitForSelector("#importBox .import-status:has-text('Nothing could be imported')");
+  await page.click("#importBox >> text=Back");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click('#importBox .import-kind[data-kind="csv"]')]);
+  await chooser.setFiles({ name: "people.csv", mimeType: "text/csv", buffer: Buffer.from("name,age\nalice,30\nbob,25\n") });
+  await page.waitForSelector("#importBox .import-status:has-text('1 pages and 0 pictures')");
+  if (shots) await page.screenshot({ path: `${shots}/v088-import-preview.png` });
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.waitForSelector("#importBox .import-status:has-text('Done')");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForFunction(() => !document.getElementById("importBox").open);
+  await page.waitForSelector('.tree-button:has-text("Imported from CSV")');
+  // Nothing that was there before changed.
+  assert.equal(await page.locator('.tree-button[data-path="Existing.md"]').count(), 1);
+  await page.click('.tree-button:has-text("Imported from CSV")');
+  await page.click('.tree-button:has-text("people")');
+  await page.waitForSelector("#editor table");
+  assert.equal(await page.locator("#editor table tr").count(), 3);
+}, { settings: existingUser({ updates: false }), files: { "Existing.md": "keep me\n" } });
+
 await test("a PDF dropped on the page asks how to add it, like the slash menu", async (page) => {
   await start(page);
   await page.click("#newNote");
