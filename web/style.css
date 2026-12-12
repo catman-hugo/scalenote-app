@@ -519,6 +519,25 @@ body, input, textarea { font-variant-ligatures: no-contextual; }
   margin: 0;
 }
 
+/* ---------- home screen (off until switched on in Settings) ---------- */
+
+.home-page[hidden] { display: none; }
+.home-page { flex: 1; overflow-y: auto; padding: var(--space-5); display: grid; align-content: start; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-4); }
+.home-widget { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3) var(--space-4); }
+.home-title { margin: 0 0 var(--space-2); font-size: 0.95em; font-weight: 600; }
+.home-empty { margin: 0; color: var(--text-soft); }
+.home-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-1); }
+.home-link { padding: var(--space-1) 0; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.home-link:hover { color: var(--accent); text-decoration: underline; }
+.home-event { display: flex; gap: var(--space-3); }
+.home-time { min-width: 4.5em; color: var(--text-soft); }
+.home-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--space-1); }
+.home-day { display: flex; flex-direction: column; align-items: center; padding: var(--space-1); border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--text); font: inherit; }
+button.home-day { cursor: pointer; }
+button.home-day:hover { background: var(--bg-hover); }
+.home-day[aria-current="date"] { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.home-weekday { font-size: 0.8em; color: var(--text-soft); }
+
 /* ---------- editor ---------- */
 
 .editor {

@@ -2,6 +2,7 @@
 // from the screens so they can be tested on their own.
 
 import { DEFAULT_APPEARANCE } from "./appearance.js";
+import { DEFAULT_HOME } from "./homerules.js";
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
@@ -35,6 +36,7 @@ export const RESETTABLE = {
   calendar: false,
   dailyNotes: false,
   templates: false,
+  home: DEFAULT_HOME,
 };
 
 /** A copy of `settings` with the resettable ones at their defaults and everything else untouched. */

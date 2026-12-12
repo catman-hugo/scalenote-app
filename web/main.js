@@ -3,6 +3,8 @@
 import { cleanPenKey, PEN_KEY_ACTIONS, PEN_KEY_SETTINGS, penKeyAction } from "./penkeys.js";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { applyLayout } from "./layoutrules.js";
+import { DEFAULT_HOME, normalizeHome } from "./homerules.js";
+import { homeSettingsRows } from "./homesettings.js";
 import { applyAppearance, DEFAULT_APPEARANCE, followSystem, nextZoom, normalizeAppearance } from "./appearance.js";
 import { writeImage } from "./richblocks.js";
 import { openSettingsAt, openSettings } from "./settings.js";
@@ -106,7 +108,7 @@ const app = {
   calendar: null,
   // The page that was in split view before its Markdown or the pen over its text was opened.
   backToSplit: null,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, keepDays: KEEP_DEFAULT, keepSince: 0 },
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, home: DEFAULT_HOME, keepDays: KEEP_DEFAULT, keepSince: 0 },
   entries: [],
   // Everything in the folder, and what of it belongs to the calendar and is not shown as pages.
   allEntries: [],
@@ -266,6 +268,8 @@ async function loadSettings() {
       calendar: parsed.calendar === true,
       dailyNotes: parsed.dailyNotes === true,
       templates: parsed.templates === true,
+      // The home screen, shown when no page is open. Off until turned on.
+      home: normalizeHome(parsed.home),
       // Shapes snap to a grid unless turned off.
       snapShapes: parsed.snapShapes !== false,
       // Ink on a picture keeps the colours of a light page in a dark theme. Off unless turned on.
@@ -620,7 +624,15 @@ function writingRows() {
     line.append(textElement("span", label, "setting-label"), check);
     return line;
   });
-  return [row, suggestRow, ...rows];
+  const homeRows = homeSettingsRows(
+    () => app.settings.home,
+    (next) => {
+      app.settings.home = normalizeHome(next);
+      saveSettings();
+      if (!app.current && !app.calendar) void showHomeOrEmpty();
+    },
+  );
+  return [row, suggestRow, ...rows, homeRows];
 }
 
 function updateSettingsRows() {
@@ -2997,6 +3009,7 @@ function openSearch() {
     { label: c.archive, run: openArchiveDialog },
     { label: c.sidebar, run: toggleSidebar },
   ];
+  if (app.settings.home.on) commands.push({ label: strings.home.command, run: () => void showNoNote() });
   if (app.settings.dailyNotes) commands.push({ label: c.daily, run: () => openDailyNote() });
   if (app.settings.templates) commands.push({ label: c.template, run: openTemplatesDialog });
   if (app.settings.calendar) commands.push({ label: c.calendar, run: showCalendar });
@@ -3180,8 +3193,49 @@ function tabShortcut(event) {
 async function showNoNote() {
   await closeCurrentNote();
   tellOpenPage(null);
-  el("empty").hidden = false;
   hideNoteParts();
+  await showHomeOrEmpty();
+}
+
+// With nothing open the page shows the home screen when it is switched on, and a short line when not.
+// The home screen's code is fetched only the first time it is wanted.
+async function showHomeOrEmpty() {
+  const home = normalizeHome(app.settings.home);
+  if (!home.on) {
+    el("homePage").hidden = true;
+    el("empty").hidden = false;
+    return;
+  }
+  try {
+    const [{ drawHome }, rules, { isoDate }] = await Promise.all([import("./homeview.js"), import("./homerules.js"), import("./daynotes.js")]);
+    // A page was opened while this was loading.
+    if (app.current || app.calendar) return;
+    const today = isoDate(new Date());
+    const have = new Set(app.entries.filter((entry) => entry.kind === "note").map((entry) => entry.path));
+    const titled = (paths) => rules.listedPages(paths, (path) => have.has(path)).map((path) => ({ path, title: noteTitle(path) }));
+    let events = null;
+    if (app.settings.calendar && home.widgets.today) events = rules.todaysEvents(await homeEvents(), today);
+    if (app.current || app.calendar) return;
+    drawHome(el("homePage"), { widgets: home.widgets, strip: rules.weekStrip(today), events, recent: titled(app.recent), favourites: titled([...app.favorites]), dailyOn: app.settings.dailyNotes }, { openPage: (path) => openNote(path), openDay: (iso) => openDailyNote(iso) });
+    el("empty").hidden = true;
+    el("homePage").hidden = false;
+  } catch (error) {
+    logProblem("home screen failed", error);
+    el("homePage").hidden = true;
+    el("empty").hidden = false;
+  }
+}
+
+// The events of the calendar and of calendars from the internet, for the home screen's Today.
+async function homeEvents() {
+  const [store, subscribed, { entries }] = await Promise.all([import("./calendarstore.js"), import("./calendarsubs.js"), backend.tree()]);
+  const own = await store.loadEvents(backend, entries, app.offline.notHere);
+  const others = await subscribed.loadSubscribed({ list: backend.calsubList, read: backend.calsubRead });
+  return subscribed.mergeEvents(own.events, others.events);
+}
+
+function hideHome() {
+  el("homePage").hidden = true;
 }
 
 // Everything that belongs to a note: its text, drawing and the buttons above it.
@@ -3366,6 +3420,7 @@ function showNote(path, note) {
   syncLinks();
   putInEditor(doc);
   el("empty").hidden = true;
+  hideHome();
   el("title").hidden = false;
   el("sourceToggle").hidden = false;
   fillSource(note.text);
@@ -4078,6 +4133,7 @@ async function showCalendarPage() {
     hideNoteParts();
     tellOpenPage(null);
     el("empty").hidden = true;
+    hideHome();
     el("panes").hidden = true;
     el("viewTitle").hidden = false;
     el("calendarImport").hidden = false;

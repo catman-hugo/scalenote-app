@@ -381,6 +381,19 @@ export const strings = {
     conflictsMany: "{n} conflicts",
     conflictsLabel: "Review the conflict copies in your notes folder",
   },
+  home: {
+    command: "Home",
+    week: "This week",
+    weekdays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+    today: "Today",
+    calendarOff: "Turn the calendar on in Settings to see today's events here.",
+    noEvents: "Nothing planned for today.",
+    allDay: "All day",
+    recent: "Recent pages",
+    noRecent: "Pages you open show up here.",
+    favourites: "Favourites",
+    noFavourites: "Pages you mark as favourite show up here.",
+  },
   settings: {
     open: "Settings",
     title: "Settings",
@@ -414,6 +427,11 @@ export const strings = {
     theme: "Theme",
     mode: "Mode",
     modes: { auto: "Auto", light: "Light", dark: "Dark" },
+    home: {
+      on: "Home screen",
+      hint: "Shown when no page is open. Choose what it holds.",
+      widgets: { week: "This week", today: "Today's events", recent: "Recent pages", favourites: "Favourites" },
+    },
     layout: {
       title: "Buttons",
       hint: "Choose which buttons show and in what order. A button you hide still works from the search box (Ctrl+K) and from its shortcut. Settings and the page list button always stay.",

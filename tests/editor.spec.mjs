@@ -10881,6 +10881,45 @@ await test("Settings, Look, Buttons: hide and move buttons, the top bar at the b
   assert.equal(await page.locator("#palette .palette-command", { hasText: "Tags" }).count() > 0, true);
 }, { settings: existingUser({ updates: false }) });
 
+await test("the home screen: off until switched on, shows its widgets when no page is open, and Home in the search box brings it back", async (page) => {
+  await page.waitForSelector("#newNote");
+  // Off: the plain line, nothing of the home screen on the page.
+  assert.equal(await page.isVisible("#empty"), true);
+  assert.equal(await page.isVisible("#homePage"), false);
+  assert.equal(await page.evaluate(() => document.getElementById("homePage").children.length), 0);
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  await page.check("#homeOn");
+  await page.waitForSelector("#homePage:not([hidden])");
+  assert.equal(await page.isVisible("#empty"), false);
+  assert.deepEqual(await page.locator("#homePage .home-title").allTextContents(), ["This week", "Today", "Recent pages", "Favourites"]);
+  assert.equal(await page.locator("#homePage .home-day").count(), 7);
+  assert.equal(await page.locator('#homePage .home-day[aria-current="date"]').count(), 1);
+  assert.match(await page.locator('#homePage [data-widget="today"]').textContent(), /Turn the calendar on/);
+  // A widget can be switched off.
+  await page.uncheck('#settings .home-settings label:has-text("Favourites") input');
+  await page.waitForFunction(() => document.querySelectorAll("#homePage .home-widget").length === 3);
+  if (shots) await page.screenshot({ path: `${shots}/v087-home.png` });
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("settings").open);
+  if (shots) await page.screenshot({ path: `${shots}/v087-home-page.png` });
+  // A page opens over it; the recent list then holds that page, and Home brings the screen back.
+  await page.click("#newNote");
+  await page.waitForSelector("#editor .ProseMirror");
+  assert.equal(await page.isVisible("#homePage"), false);
+  await page.keyboard.press("Control+k");
+  await page.waitForSelector("#palette[open]");
+  await page.fill("#palette input", "home");
+  await page.click('#palette .palette-command:has-text("Home")');
+  await page.waitForSelector("#homePage:not([hidden])");
+  assert.equal(await page.locator('#homePage [data-widget="recent"] .home-link').count(), 1);
+  // Switching it off again puts the plain line back.
+  await page.click("#openSettings");
+  await page.uncheck("#homeOn");
+  assert.equal(await page.isVisible("#homePage"), false);
+  assert.equal(await page.isVisible("#empty"), true);
+}, { settings: existingUser({ updates: false }) });
+
 await test("a PDF dropped on the page asks how to add it, like the slash menu", async (page) => {
   await start(page);
   await page.click("#newNote");
