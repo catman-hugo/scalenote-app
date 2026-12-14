@@ -3025,7 +3025,7 @@ await test("Ctrl+K opens the search box with recent pages and commands, and Esca
   assert.equal(await page.evaluate(() => document.activeElement.className), "palette-input");
   const texts = await rowTexts(page);
   assert.match(texts[0], /^Biology/, "the page that is open is not offered, the one before it is");
-  assert.deepEqual(texts.slice(1), ["New page", "New page from clipboard", "New folder", "Open settings", "Open trash", "Open tags", "Open the archive", "Show or hide the page list", "Add or remove this page from favorites", "Archive this page or take it out of the archive", "Show the history of this page", "Draw on the text of this page", "Switch between the text and the canvas of this page", "Show the text and the drawing of this page side by side", "Show or hide the markdown text of this page", "Export this page as markdown", "Print this page or save it as PDF"]);
+  assert.deepEqual(texts.slice(1), ["New page", "New page from clipboard", "New folder", "Open settings", "Open trash", "Open tags", "Open the archive", "Show or hide the page list", "Import notes", "Add or remove this page from favorites", "Archive this page or take it out of the archive", "Show the history of this page", "Draw on the text of this page", "Switch between the text and the canvas of this page", "Show the text and the drawing of this page side by side", "Show or hide the markdown text of this page", "Export this page as markdown", "Print this page or save it as PDF"]);
   assert.equal(await page.getAttribute(".palette-input", "role"), "combobox");
   assert.equal(await page.getAttribute("#palette .palette-list", "role"), "listbox");
   assert.equal(await page.getAttribute(".palette-row >> nth=0", "aria-selected"), "true");
@@ -10992,6 +10992,139 @@ await test("the graph view: off until switched on, shows pages and links, a dot 
   assert.equal(await page.locator('#graphBox .graph-node[data-current="true"]').count(), 1);
 }, { settings: existingUser({ updates: false }), files: { "Cells.md": "Plants are made of [[Plants|cells]].\n", "Plants.md": "See [[Cells]] and [[Soil]].\n", "Soil.md": "Soil feeds [[Plants]].\n", "Lonely.md": "Nothing here.\n" } });
 
+await test("import: a csv file becomes a page with a table in a new folder, and a bad file is refused calmly", async (page) => {
+  await page.waitForSelector('.tree-button[data-path="Existing.md"]');
+  await openPaletteBox(page);
+  await page.fill(".palette-input", "import");
+  await page.click('#palette .palette-row:has-text("Import notes")');
+  await page.waitForSelector("#importBox[open] .import-kind");
+  assert.ok((await page.locator("#importBox .import-kind").count()) >= 3);
+  // A file that is not a table gives a calm message and a way back.
+  const [bad] = await Promise.all([page.waitForEvent("filechooser"), page.click('#importBox .import-kind[data-kind="csv"]')]);
+  await bad.setFiles({ name: "empty.csv", mimeType: "text/csv", buffer: Buffer.from("") });
+  await page.waitForSelector("#importBox .import-status:has-text('Nothing could be imported')");
+  await page.click("#importBox >> text=Back");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click('#importBox .import-kind[data-kind="csv"]')]);
+  await chooser.setFiles({ name: "people.csv", mimeType: "text/csv", buffer: Buffer.from("name,age\nalice,30\nbob,25\n") });
+  await page.waitForSelector("#importBox .import-status:has-text('1 pages and 0 pictures')");
+  if (shots) await page.screenshot({ path: `${shots}/v088-import-preview.png` });
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.waitForSelector("#importBox .import-status:has-text('Done')");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.waitForFunction(() => !document.getElementById("importBox").open);
+  await page.waitForSelector('.tree-button:has-text("Imported from CSV")');
+  // Nothing that was there before changed.
+  assert.equal(await page.locator('.tree-button[data-path="Existing.md"]').count(), 1);
+  await page.click('.tree-button:has-text("Imported from CSV")');
+  await page.click('.tree-button:has-text("people")');
+  await page.waitForSelector("#editor table");
+  assert.equal(await page.locator("#editor table tr").count(), 3);
+}, { settings: existingUser({ updates: false }), files: { "Existing.md": "keep me\n" } });
+
+await test("import: an Evernote notebook becomes a folder of pages that read the way the note did", async (page) => {
+  await page.waitForSelector('.tree-button[data-path="Existing.md"]');
+  const { createHash } = await import("node:crypto");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  const hash = createHash("md5").update(png).digest("hex");
+  const body = `<div>Costs $5 and *not bold* [x]</div><div><en-todo checked="true"/>packed</div><div><en-todo/>tickets</div><div><en-media hash="${hash}" type="image/png"/></div>`;
+  const enex = `<?xml version="1.0"?><en-export><note><title>Trip</title><created>20240512T093000Z</created><tag>travel plans</tag><content><![CDATA[<?xml version="1.0"?><!DOCTYPE en-note SYSTEM "x.dtd"><en-note>${body}</en-note>]]></content><resource><data encoding="base64">${png.toString("base64")}</data><mime>image/png</mime><resource-attributes><file-name>dot.png</file-name></resource-attributes></resource></note></en-export>`;
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  await page.click("#settings >> text=Files");
+  await page.getByRole("button", { name: "Import from another app" }).click();
+  await page.waitForSelector("#importBox[open] .import-kind");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click('#importBox .import-kind[data-kind="evernote"]')]);
+  await chooser.setFiles({ name: "Holidays.enex", mimeType: "application/xml", buffer: Buffer.from(enex) });
+  await page.waitForSelector("#importBox .import-status:has-text('1 pages and 1 pictures')");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.waitForSelector("#importBox .import-status:has-text('Done')");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.click('.tree-button:has-text("Imported from Evernote")');
+  await page.click('.tree-button:has-text("Holidays")');
+  await page.click('.tree-button:has-text("Trip")');
+  await page.waitForSelector("#editor .ProseMirror");
+  const text = await page.locator("#editor .ProseMirror").innerText();
+  assert.match(text, /Costs \$5 and \*not bold\* \[x\]/);
+  assert.match(text, /packed/);
+  assert.equal(await page.locator("#editor .ProseMirror img").count(), 1);
+  assert.equal(await page.locator('#editor .ProseMirror input[type="checkbox"]').count(), 2);
+  assert.equal(await page.locator('#editor .ProseMirror input[type="checkbox"]:checked').count(), 1);
+}, { settings: existingUser({ updates: false }), files: { "Existing.md": "keep me\n" } });
+
+await test("import: Word documents keep headings, lists, links and pictures, and a bad file is named", async (page) => {
+  await page.waitForSelector('.tree-button[data-path="Existing.md"]');
+  const { zipSync, strToU8 } = await import("fflate");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"';
+  const run = (t, p = "") => `<w:r>${p ? `<w:rPr>${p}</w:rPr>` : ""}<w:t xml:space="preserve">${t}</w:t></w:r>`;
+  const item = (t) => `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>${run(t)}</w:p>`;
+  const body = `<w:p><w:pPr><w:pStyle w:val="Kop1"/></w:pPr>${run("Quarter plan")}</w:p><w:p>${run("Read the ")}${run("brief", "<w:b/>")}${run(" at ")}<w:hyperlink r:id="rId1">${run("the site")}</w:hyperlink></w:p>${item("first")}${item("second")}<w:p><w:r><w:drawing><wp:inline><wp:docPr id="1" name="p" descr="a dot"/><a:graphic><a:graphicData><a:pic><a:blipFill><a:blip r:embed="rId2"/></a:blipFill></a:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  const docx = zipSync({
+    "word/document.xml": strToU8(`<?xml version="1.0"?><w:document ${W}><w:body>${body}</w:body></w:document>`),
+    "word/styles.xml": strToU8(`<w:styles ${W}><w:style w:type="paragraph" w:styleId="Kop1"><w:name w:val="heading 1"/></w:style></w:styles>`),
+    "word/numbering.xml": strToU8(`<w:numbering ${W}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`),
+    "word/_rels/document.xml.rels": strToU8(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="h" Target="https://example.local/site" TargetMode="External"/><Relationship Id="rId2" Type="i" Target="media/image1.png"/></Relationships>`),
+    "word/media/image1.png": png,
+  });
+  await openPaletteBox(page);
+  await page.fill(".palette-input", "import");
+  await page.click('#palette .palette-row:has-text("Import notes")');
+  await page.waitForSelector("#importBox[open] .import-kind");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click('#importBox .import-kind[data-kind="word"]')]);
+  await chooser.setFiles([
+    { name: "Plan.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: Buffer.from(docx) },
+    { name: "broken.docx", mimeType: "application/octet-stream", buffer: Buffer.from("not a zip") },
+  ]);
+  await page.waitForSelector("#importBox .import-status:has-text('1 pages and 1 pictures')");
+  assert.equal(await page.locator("#importBox .import-skipped li:has-text('broken.docx')").count(), 1);
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.waitForSelector("#importBox .import-status:has-text('Done')");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.click('.tree-button:has-text("Imported from Word")');
+  await page.click('.tree-button:has-text("Plan")');
+  await page.waitForSelector("#editor .ProseMirror h1");
+  assert.equal((await page.locator("#editor .ProseMirror h1").innerText()).trim(), "Quarter plan");
+  assert.equal(await page.locator("#editor .ProseMirror strong").innerText(), "brief");
+  assert.equal(await page.locator('#editor .ProseMirror a[href="https://example.local/site"]').count(), 1);
+  assert.equal(await page.locator("#editor .ProseMirror li").count(), 2);
+  assert.equal(await page.locator("#editor .ProseMirror img.image-img").count(), 1);
+}, { settings: existingUser({ updates: false }), files: { "Existing.md": "keep me\n" } });
+
+await test("import: a Notion export keeps its folders, turns links into page links and shows pictures", async (page) => {
+  await page.waitForSelector('.tree-button[data-path="Existing.md"]');
+  const { zipSync, strToU8 } = await import("fflate");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  const A = "1f3a9b2c4d5e6f708192a3b4c5d6e7f8";
+  const B = "aa11bb22cc33dd44ee55ff6600778899";
+  const zip = zipSync({
+    [`Garden ${A}.md`]: strToU8(`# Garden\n\nSee [Seeds](Garden%20${A}/Seeds%20${B}.md) and ![bed](Garden%20${A}/bed.png)\n\n## Plan\n\n- **water** daily\n\nTo do:\n\n- [ ] buy soil\n\n1. dig\n2. sow\n\n> a quote\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n\`\`\`js\nlet x = 1;\n\`\`\`\n`),
+    [`Garden ${A}/Seeds ${B}.md`]: strToU8(`# Seeds\n\nBack to [Garden](../Garden%20${A}.md)\n`),
+    [`Garden ${A}/bed.png`]: png,
+  });
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  await page.click("#settings >> text=Files");
+  await page.getByRole("button", { name: "Import from another app" }).click();
+  await page.waitForSelector("#importBox[open] .import-kind");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click('#importBox .import-kind[data-kind="notion"]')]);
+  await chooser.setFiles({ name: "Export.zip", mimeType: "application/zip", buffer: Buffer.from(zip) });
+  await page.waitForSelector("#importBox .import-status:has-text('2 pages and 1 pictures')");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.waitForSelector("#importBox .import-status:has-text('Done')");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.click('.tree-button:has-text("Imported from Notion")');
+  await page.click('.tree-button[data-path$="Notion/Garden.md"]');
+  await page.waitForSelector("#editor .ProseMirror");
+  assert.equal(await page.locator("#editor .ProseMirror img.image-img").count(), 1);
+  assert.equal(await page.locator("#editor .raw-block").count(), 0);
+  assert.equal(await page.locator("#editor .ProseMirror h2").count(), 1);
+  assert.equal(await page.locator("#editor .ProseMirror table").count(), 1);
+  assert.equal(await page.locator('#editor .ProseMirror :text("Seeds")').count() >= 1, true);
+  // The link to the sub page opens it.
+  await page.locator("#editor .ProseMirror").getByText("Seeds").first().click();
+  await page.waitForFunction(() => /Seeds/.test(document.getElementById("title")?.value || ""));
+}, { settings: existingUser({ updates: false }), files: { "Existing.md": "keep me\n" } });
+
 await test("a PDF dropped on the page asks how to add it, like the slash menu", async (page) => {
   await start(page);
   await page.click("#newNote");
@@ -13233,6 +13366,39 @@ if (shots087) {
     await page.click("#settings >> text=Look");
     await page.locator("#settings .layout-settings, #settings .maker-button >> nth=0").first().scrollIntoViewIfNeeded().catch(() => {});
     await page.screenshot({ path: `${shots087}/v087-${scheme}-4-settings-look.png` });
+    await context.close();
+  }
+}
+
+// Screenshots of the import box in 0.8.8, light and dark; SHOTS_DIR_088 picks only these.
+const shots088 = process.env.SHOTS_DIR_088;
+if (shots088) {
+  for (const scheme of ["light", "dark"]) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: scheme, timezoneId: "Europe/Amsterdam" });
+    await context.addInitScript((text) => { window.__seedSettings = text; }, JSON.stringify(existingUser({ updates: false })));
+    await context.addInitScript(() => { window.__seedFiles = { "Existing.md": "keep me\n" }; });
+    await context.addInitScript({ path: path.join(here, "mock-backend.js") });
+    const page = await context.newPage();
+    await page.route("https://**/*", (route) => route.abort());
+    await page.goto(url);
+    await page.waitForSelector('.tree-button[data-path="Existing.md"]');
+    await page.click("#openSettings");
+    await page.waitForSelector("#settings[open]");
+    await page.click("#settings >> text=Files");
+    await page.getByRole("button", { name: "Import from another app" }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${shots088}/v088-${scheme}-1-settings-files.png` });
+    await page.getByRole("button", { name: "Import from another app" }).click();
+    await page.waitForSelector("#importBox[open] .import-kind");
+    await page.screenshot({ path: `${shots088}/v088-${scheme}-2-choose.png` });
+    const note = (title, body) => `<note><title>${title}</title><created>20240512T093000Z</created><tag>travel</tag><content><![CDATA[<?xml version="1.0"?><en-note>${body}</en-note>]]></content></note>`;
+    const enex = `<?xml version="1.0"?><en-export>${note("Trip plan", "<div>Pack the <b>bags</b></div>")}${note("Packing list", '<div><en-todo checked="true"/>passport</div><div><en-todo/>charger</div>')}${note("Budget", '<div>Costs</div><div><en-media hash="00" type="application/msword"/></div>')}</en-export>`;
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click('#importBox .import-kind[data-kind="evernote"]')]);
+    await chooser.setFiles([{ name: "Holidays.enex", mimeType: "application/xml", buffer: Buffer.from(enex) }, { name: "other.enex", mimeType: "application/xml", buffer: Buffer.from("hello") }]);
+    await page.waitForSelector("#importBox .import-status:has-text('pages')");
+    await page.screenshot({ path: `${shots088}/v088-${scheme}-3-preview.png` });
+    await page.getByRole("button", { name: "Import", exact: true }).click();
+    await page.waitForSelector("#importBox .import-status:has-text('Done')");
+    await page.screenshot({ path: `${shots088}/v088-${scheme}-4-done.png` });
     await context.close();
   }
 }

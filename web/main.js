@@ -8,6 +8,7 @@ import { homeSettingsRows } from "./homesettings.js";
 import { DEFAULT_STATS, normalizeStats, recordWriting } from "./statsrules.js";
 import { statsSettingsRows } from "./statssettings.js";
 import { graphSettingsRows } from "./graphsettings.js";
+import { runImport } from "./importrunner.js";
 import { applyAppearance, DEFAULT_APPEARANCE, followSystem, nextZoom, normalizeAppearance } from "./appearance.js";
 import { writeImage } from "./richblocks.js";
 import { openSettingsAt, openSettings } from "./settings.js";
@@ -712,6 +713,26 @@ function updateSettingsRows() {
   notesRow.className = "setting-row";
   notesRow.append(textElement("span", s.showWhatsNew, "setting-label"), notes);
   return [row, notesRow, check, result, actions, createInstallBar()];
+}
+
+// Import from other apps (0.8.8). The box and the importers are loaded only when it is opened.
+async function openImportDialog() {
+  try {
+    if (el("settings").open) el("settings").close();
+    const { openImport } = await import("./importbox.js");
+    openImport(el("importBox"), {
+      run: (plan, rootName, progress, stopped) => runImport(plan, backend, { rootName, progress, stopped }),
+      done: () => void refreshTree(),
+    });
+  } catch (error) {
+    logProblem("import box failed", error);
+    showToast(strings.import.errors.failed);
+  }
+}
+
+function importRows() {
+  const s = strings.settings.import;
+  return [textElement("h3", s.heading, "setting-heading"), textElement("p", s.hint, "setting-hint"), buttonElement(s.button, () => void openImportDialog())];
 }
 
 // The converted copy for Obsidian (see DECISIONS.md). Not offered on Android: the notes live in
@@ -3036,6 +3057,7 @@ function openSearch() {
     { label: c.archive, run: openArchiveDialog },
     { label: c.sidebar, run: toggleSidebar },
   ];
+  commands.push({ label: strings.import.command, run: () => void openImportDialog() });
   if (app.settings.graphView) commands.push({ label: strings.graph.command, run: () => void openGraphDialog() });
   if (app.settings.stats.on) commands.push({ label: strings.stats.command, run: () => void openStatsDialog() });
   if (app.settings.home.on) commands.push({ label: strings.home.command, run: () => void showNoNote() });
@@ -4433,7 +4455,7 @@ function fillStaticText() {
         updates: updateSettingsRows(),
         sync: syncSettingsRows(),
         privacy: privacySettingsRows(),
-        files: [...offlineSettingsRows(), ...captureSettingsRows(), ...keepRow(), ...historySettingsRows(), ...obsidianRows(), ...backupRows()],
+        files: [...offlineSettingsRows(), ...captureSettingsRows(), ...keepRow(), ...historySettingsRows(), ...importRows(), ...obsidianRows(), ...backupRows()],
         storage: storageRows({
           backend,
           logProblem,
@@ -4587,7 +4609,7 @@ function wireEvents() {
   // Settings and What's new can be closed by clicking outside the box (or Escape, or Close).
   // The first-run screens cannot: they need an answer.
   // The phone's back gesture closes these the way Escape does. The first-run screens are left out.
-  for (const id of ["settings", "whatsnew", "trash", "tags", "historyBox", "palette", "pdfBox", "templateBox", "eventBox", "statsBox", "graphBox"]) closeOnBack(el(id));
+  for (const id of ["settings", "whatsnew", "trash", "tags", "historyBox", "palette", "pdfBox", "templateBox", "eventBox", "statsBox", "graphBox", "importBox"]) closeOnBack(el(id));
   for (const id of ["settings", "whatsnew", "trash", "tags", "palette", "templateBox"]) {
     const dialog = el(id);
     dialog.addEventListener("click", (event) => {

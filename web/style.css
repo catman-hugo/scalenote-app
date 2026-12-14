@@ -578,6 +578,17 @@ button.home-day:hover { background: var(--bg-hover); }
 .graph-link { border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; padding: var(--space-1) 0; }
 .graph-link:hover { color: var(--accent); text-decoration: underline; }
 
+/* ---------- import box ---------- */
+
+.import-dialog { width: min(36rem, 96vw); }
+.import-dialog p { margin: var(--space-2) 0; }
+.import-dialog .import-kinds, .import-dialog .import-skipped { margin: var(--space-2) 0; padding: 0; padding-inline-start: 0; list-style: none; display: grid; gap: var(--space-2); }
+.import-skipped { gap: var(--space-1); font-size: 0.875em; color: var(--text-soft); }
+.import-kind { width: 100%; display: grid; gap: var(--space-1); text-align: left; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--text); font: inherit; cursor: pointer; }
+.import-kind:hover, .import-kind:focus-visible { border-color: var(--accent); }
+.import-kind-name { font-weight: 600; }
+.import-kind-hint { color: var(--text-soft); font-size: 0.875em; }
+
 /* ---------- editor ---------- */
 
 .editor {
