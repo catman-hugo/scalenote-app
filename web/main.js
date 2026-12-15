@@ -4352,8 +4352,15 @@ function calendarApi(store, subscribed) {
     subRemove: (id) => backend.calsubRemove(id),
     // Reads the calendars whose copy is old again. True when one of them was read.
     refreshStale: async () => {
-      const old = subscribed.staleOnes(await backend.calsubList());
+      // First ask this person's other devices for calendars they added or removed (0.8.9);
+      // a device that cannot be reached is not a problem.
       let read = false;
+      try {
+        read = await backend.calsubSync();
+      } catch (error) {
+        logProblem("calendars from the other devices could not be fetched", error instanceof BackendError ? error.code : error);
+      }
+      const old = subscribed.staleOnes(await backend.calsubList());
       for (const sub of old) {
         try {
           await backend.calsubRefresh(sub.id);

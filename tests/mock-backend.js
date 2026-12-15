@@ -240,6 +240,15 @@
     },
     calsub_edit: ({ id, name, colour }) => { Object.assign(calendarSubs.find((s) => s.id === id) || {}, { name, colour }); },
     calsub_remove: ({ id }) => { const at = calendarSubs.findIndex((s) => s.id === id); if (at < 0) throw "calendar-unknown"; calendarSubs.splice(at, 1); },
+    // Another device's calendars: a test puts them in window.__mock.otherCalendars.
+    calsub_sync: () => {
+      const theirs = window.__mock.otherCalendars || [];
+      let changed = false;
+      for (const sub of theirs) {
+        if (!calendarSubs.some((s) => s.id === sub.id)) { calendarSubs.push({ fetched: 0, error: "", ...sub }); changed = true; }
+      }
+      return changed;
+    },
     calsub_read: ({ id }) => calendarSubs.find((s) => s.id === id)?.text ?? null,
     install_update: ({ version }) => { window.__mock.installed.push(version); if (window.__installFails) fail(window.__installFails); return new Promise(() => {}); },
     // The lock's rules (hash, waits) are Rust's and tested there; this keeps the plain secret

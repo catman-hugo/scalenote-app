@@ -13358,6 +13358,18 @@ await test("calendar: pressing an event with a linked page opens the page, for o
   assert.match(await page.evaluate(() => window.__mock.folderIconsText()), /"page":"Alpha"/);
 }, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
 
+await test("calendar: an internet calendar added on another device shows up here and is read", async (page) => {
+  await page.waitForSelector("#openCalendar");
+  const today = await todayIso(page);
+  const address = "https://calendar.example.local/private/secret-token/basic.ics";
+  await page.evaluate(([a, text]) => {
+    window.__mock.calendarTexts[a] = text;
+    window.__mock.otherCalendars = [{ id: "bbbbbbbbbbbbbbbb", name: "From the laptop", colour: "", url: a }];
+  }, [address, calendarFile(today)]);
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-event:not([data-preview])");
+}, { settings: calendarUser(), timezoneId: "Europe/Amsterdam" });
+
 // Screenshots of the screens added in 0.8.5; SHOTS_DIR_085 picks only these.
 const shots085 = process.env.SHOTS_DIR_085 || shots;
 if (shots085 && !process.env.SHOTS_ONLY && (!shots || !process.env.SHOTS_DIR_085 || true)) {
