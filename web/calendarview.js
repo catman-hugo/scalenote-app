@@ -291,7 +291,7 @@ export function openCalendar(page, editor, api, state) {
         node.removeEventListener("pointermove", move);
         node.removeEventListener("pointerup", up);
         node.removeEventListener("pointercancel", cancel);
-        node.removeEventListener("keydown", keys);
+        document.removeEventListener("keydown", keys, true);
         node.classList.remove("is-dragging");
         reset();
       };
@@ -319,7 +319,8 @@ export function openCalendar(page, editor, api, state) {
       node.addEventListener("pointermove", move);
       node.addEventListener("pointerup", up);
       node.addEventListener("pointercancel", cancel);
-      node.addEventListener("keydown", keys);
+      // On the page, not the entry: a chip is not something the keyboard can be on.
+      document.addEventListener("keydown", keys, true);
     });
   }
 
