@@ -11657,6 +11657,30 @@ await test("the words of PDF pages added as pictures, and the pictures' descript
   assert.equal(await page.locator(".image-alt-marks:not([hidden])").count(), 0);
 });
 
+// 0.8.9, found by the owner: "3 layers" was not found on a slide where the PDF keeps "Muscularis: 3"
+// and "layers" as two pieces of text.
+await test("a phrase the PDF cuts into pieces is found on the picture of its page, as one box", async (page) => {
+  await slashPdf(page, { name: "Lecture 1.pdf", mimeType: "application/pdf", buffer: makePdf(1, { cut: true }) });
+  await pdfChoice(page, "Pages as images");
+  await page.waitForFunction(() => document.querySelectorAll(".image-block").length === 1);
+  await page.waitForFunction(() => !document.querySelector("#pdfBox").open);
+  await findKey(page);
+  await page.keyboard.type("3 layers");
+  await waitFindStatus(page, "1 of 1");
+  await page.waitForSelector(".image-find-hit.find-hit-current");
+  assert.equal(await page.locator(".image-find-hit").count(), 1, "one box, not one for each piece");
+  const wide = await page.evaluate(() => {
+    const hit = document.querySelector(".image-find-hit.find-hit-current").getBoundingClientRect();
+    const pic = document.querySelector(".image-find-hit").closest(".image-sizer").getBoundingClientRect();
+    return hit.width > pic.width * 0.1 && hit.width < pic.width * 0.5;
+  });
+  assert.ok(wide, "the box covers the words 3 layers");
+  await page.keyboard.type("x");
+  await waitFindStatus(page, "No matches");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".image-find-hit").count(), 0);
+});
+
 // 0.6.9, found by the owner in a screen recording: marks stayed on the PDF pictures and their
 // descriptions after the box was cleared and the bar closed.
 await test("clearing the find box and closing the bar take every mark off the pictures and their descriptions", async (page) => {

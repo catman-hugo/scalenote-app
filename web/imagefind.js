@@ -75,10 +75,13 @@ export function attachImageFinder({ dom, sizer, alt, attrs, pos, load }) {
     const boxes = [];
     hits.forEach((hit, k) => {
       if (hit.kind !== "picture") return;
-      const box = make("span", k === current ? "image-find-hit find-hit-current" : "image-find-hit");
-      Object.assign(box.style, { left: percent(hit.x), top: percent(hit.y), width: percent(hit.w), height: percent(hit.h) });
-      if (k === current) target = box;
-      boxes.push(box);
+      // A hit that goes on to another line has a box for each line; they stand out together.
+      for (const part of [hit, ...(hit.more || [])]) {
+        const box = make("span", k === current ? "image-find-hit find-hit-current" : "image-find-hit");
+        Object.assign(box.style, { left: percent(part.x), top: percent(part.y), width: percent(part.w), height: percent(part.h) });
+        if (k === current && !target) target = box;
+        boxes.push(box);
+      }
     });
     layer.replaceChildren(...boxes);
     const text = alt.value;
