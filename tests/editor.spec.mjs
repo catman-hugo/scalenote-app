@@ -5785,6 +5785,44 @@ await test("a loop selection gets a bar to copy and delete; paste puts a copy a 
   assert.equal((await items(page)).length, 2);
 }, ctxOpts);
 
+await test("a copy made with the loop is pasted anywhere from the sheet's own menu: right click, and three taps of a pen", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await drawLine(page, [60, 80], [260, 80]);
+  await tool(page, "Select with a loop");
+  await dragPath(page, [[30, 50], [290, 50], [290, 120], [30, 120], [30, 52]], 3);
+  await page.waitForSelector(".canvas-selection-bar:not([hidden])");
+  await page.click('[data-action="copy-selection"]');
+  const sheet = await sheetBox(page);
+  // Right click far from the copy: the menu offers Paste here, and the copy lands centred there.
+  await page.mouse.click(sheet.x + 200, sheet.y + 300, { button: "right" });
+  await page.waitForSelector(".context-menu");
+  await page.click('.context-menu button:has-text("Paste here")');
+  await waitSaved(page);
+  let saved = await items(page);
+  assert.equal(saved.length, 2);
+  const centre = (item) => [(item.points[0][0] + item.points[item.points.length - 1][0]) / 2, (item.points[0][1] + item.points[item.points.length - 1][1]) / 2];
+  const [cx, cy] = centre(saved[1]);
+  // The sheet starts 24 px left and above its box (a line drawn at 60,80 is saved at 36,56).
+  assert.ok(Math.abs(cx - 176) < 4 && Math.abs(cy - 276) < 4, `centred on the click: ${cx},${cy}`);
+  // Three taps of a pen in one place open the same menu, and leave no dots behind.
+  await page.evaluate(({ x, y }) => {
+    const surface = document.querySelector(".canvas-surface");
+    let time = 0;
+    for (let n = 0; n < 3; n += 1) {
+      const init = { pointerType: "pen", pointerId: 7, isPrimary: true, clientX: x, clientY: y, bubbles: true, button: 0, buttons: 1, pressure: 0.5 };
+      surface.dispatchEvent(new PointerEvent("pointerdown", init));
+      surface.dispatchEvent(new PointerEvent("pointerup", { ...init, buttons: 0 }));
+      time += 1;
+    }
+  }, { x: sheet.x + 150, y: sheet.y + 200 });
+  await page.waitForSelector(".context-menu");
+  await page.click('.context-menu button:has-text("Paste here")');
+  await waitSaved(page);
+  saved = await items(page);
+  assert.equal(saved.length, 3, "one more copy and no dots from the taps");
+}, ctxOpts);
+
 await test("with the eraser in hand the width menu sets the eraser's size, which is remembered", async (page) => {
   await canvasVault(page);
   await openCanvas(page);

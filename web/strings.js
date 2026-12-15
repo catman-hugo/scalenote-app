@@ -867,6 +867,8 @@ export const strings = {
     deleteSelection: "Delete what is selected",
     copySelection: "Copy what is selected",
     paste: "Paste",
+    pasteHere: "Paste here",
+    sheetMenu: "Sheet actions",
     copyShort: "Copy",
     deleteShort: "Delete",
     eraserSize: "Eraser size",
