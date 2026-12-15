@@ -31,6 +31,11 @@ test("a preview is summed up in one sentence per kind and empty kinds are left o
   const out = previewLines(preview, "bob", text);
   assert.deepEqual(out, ["2 to send to bob", "1 to move to the trash on this device, because bob deleted them", "1 changed on both devices; both versions are kept", "1 too big to sync yet (over 64 MB); left alone", "3 left out because of their name, their size or because they are links"]);
   assert.deepEqual(previewLines({ send: 0, receive: 0, deleteHere: 0, deleteThere: 0, conflicts: 0, clashes: 0, skippedHere: 0, skippedThere: 0, tooBig: [] }, "bob", text), []);
+  // With a size the files to send and receive say how much data they are.
+  const sized = previewLines({ ...preview, send: 1212, receive: 3, sendBytes: 76021760, receiveBytes: 2048 }, "bob", text, (bytes) => `${bytes} bytes`);
+  assert.equal(sized[0], "1212 to send to bob (76021760 bytes of data)");
+  assert.equal(sized[1], "3 to receive from bob (2048 bytes of data)");
+  assert.equal(previewLines({ ...preview, send: 2, sendBytes: 0 }, "bob", text, (bytes) => `${bytes} bytes`)[0], "2 to send to bob", "no size known: the plain sentence");
   assert.equal(actionLabel("conflict", text), "both changed");
   assert.equal(actionLabel("unknown", text), "unknown", "an action the screen does not know is shown as it is");
 });

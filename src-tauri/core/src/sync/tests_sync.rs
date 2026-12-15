@@ -109,9 +109,11 @@ fn the_first_sync_waits_for_a_yes_changes_nothing_and_then_joins_both_vaults() {
 fn compare_shows_the_plan_and_changes_nothing_anywhere() {
     let p = setup("compare");
     write(&p.va.0, "A.md", "a");
-    write(&p.vb.0, "B.md", "b");
+    write(&p.vb.0, "B.md", "bbb");
     let preview = p.alice.compare_peer(&p.bob_id).expect("compare");
     assert_eq!((preview.summary.push, preview.summary.pull), (1, 1));
+    // The preview also says how much data each way, not only how many files.
+    assert_eq!((preview.send_bytes, preview.receive_bytes), (1, 3));
     assert_eq!(names(&p.va.0), vec!["A.md"]);
     assert_eq!(names(&p.vb.0), vec!["B.md"]);
     assert!(!p.alice.status().peers[0].has_history, "comparing is not a sync");

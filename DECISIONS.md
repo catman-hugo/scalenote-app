@@ -1307,6 +1307,12 @@ Decision. tauri-plugin-window-state 2.5.0 (pinned, desktop only) with flags SIZE
 Alternatives. Our own file (more code to get wrong); drawing our own window buttons (not now: needs undecorated windows, resize edges and drag areas on every desktop). The title bar on Linux is GTK's own, so the buttons are enlarged with a GTK style (44 px, 4 px between) instead (`titlebuttons.rs`).
 Cost. Neither can be tried here; the Tauri crate is not built in this environment. If the desktop theme ignores the style the buttons stay as they were.
 
+## 2026-12-15: the sync preview shows the size of the data
+Context. The first sync with the home server said "1212 to send", which scared the owner; the folder is 72.5 MB.
+Decision. The preview adds the size ("72.5 MB of data") to the files to send and to receive, from the file lists already exchanged. A file changed on both devices is not counted, because both versions are kept.
+Alternatives. A progress bar only (rejected: the worry is before the yes).
+Cost. None.
+
 ## 2026-12-15: the page list says "Opening your notes" until the folder is read
 Context. After an update the list could look empty for a moment, like deleted notes.
 Decision. The list shows "Opening your notes…" until the first reading, and "could not be listed, nothing was removed" if it fails, never "No pages yet" for either.

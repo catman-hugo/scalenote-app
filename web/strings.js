@@ -729,6 +729,8 @@ export const strings = {
     previewNothing: "Nothing to do: both devices already have the same files.",
     previewSend: "{n} to send to {name}",
     previewReceive: "{n} to receive from {name}",
+    previewSendSize: "{n} to send to {name} ({size} of data)",
+    previewReceiveSize: "{n} to receive from {name} ({size} of data)",
     previewDeleteHere: "{n} to move to the trash on this device, because {name} deleted them",
     previewDeleteThere: "{n} to move to the trash on {name}, because you deleted them",
     previewConflicts: "{n} changed on both devices; both versions are kept",

@@ -10624,7 +10624,7 @@ await test("pairing: entering a code pairs, a wrong-length code and an unreachab
   for (let i = 0; i < 10; i++) await page.click("#pairJoin");
 }, { settings: existingUser({ updates: false }) });
 
-const aliceFirst = { first: true, send: 2, receive: 1, deleteHere: 0, deleteThere: 0, conflicts: 0, clashes: 0, skippedHere: 0, skippedThere: 0, tooBig: [], filesHere: 2, filesThere: 1, items: [{ path: "A.md", action: "send" }, { path: "B.md", action: "send" }, { path: "School/C.md", action: "receive" }], itemsTruncated: false };
+const aliceFirst = { first: true, send: 2, receive: 1, sendBytes: 76021760, receiveBytes: 0, deleteHere: 0, deleteThere: 0, conflicts: 0, clashes: 0, skippedHere: 0, skippedThere: 0, tooBig: [], filesHere: 2, filesThere: 1, items: [{ path: "A.md", action: "send" }, { path: "B.md", action: "send" }, { path: "School/C.md", action: "receive" }], itemsTruncated: false };
 
 await test("sync: the first sync shows what it would do and changes nothing until the yes; the status line then says what changed", async (page) => {
   await page.waitForSelector("#newNote");
@@ -10637,7 +10637,7 @@ await test("sync: the first sync shows what it would do and changes nothing unti
   const panel = await page.textContent(".sync-peer-panel");
   assert.match(panel, /First sync with alice-phone/);
   assert.match(panel, /Nothing has been changed yet/);
-  assert.match(panel, /2 to send to alice-phone/);
+  assert.match(panel, /2 to send to alice-phone \(72\.5 MB of data\)/);
   assert.match(panel, /1 to receive from alice-phone/);
   assert.match(panel, /School\/C\.md \(receive\)/);
   assert.deepEqual(await page.evaluate(() => window.__runs), [{ id: "p0", approved: false }], "the first call only asked");

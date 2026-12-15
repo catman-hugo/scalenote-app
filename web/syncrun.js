@@ -5,6 +5,7 @@
 // preview, a result, the rename box) is kept in `views`, outside the drawing, and drawn again.
 
 import { BackendError, backend } from "./backend.js";
+import { sizeText } from "./storagepanel.js";
 import { actionLabel, previewLines, previewTotal, reportLine } from "./syncrules.js";
 import { strings } from "./strings.js";
 
@@ -57,7 +58,7 @@ function previewPanel(peer, preview, ask, close, text) {
   const box = element("div", "", "sync-panel");
   box.append(element("h4", fill(preview.first ? text.previewFirstHeading : text.previewHeading, { name: peer.name }), "sync-panel-title"));
   if (preview.first) box.append(element("p", text.previewFirstHint, "setting-hint"));
-  const lines = previewLines(preview, peer.name, text);
+  const lines = previewLines(preview, peer.name, text, sizeText);
   if (lines.length === 0) box.append(element("p", text.previewNothing, "setting-hint"));
   const list = element("ul", "", "pair-list");
   for (const line of lines) list.append(element("li", line));
