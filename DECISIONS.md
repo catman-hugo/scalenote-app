@@ -1313,6 +1313,12 @@ Decision. The preview adds the size ("72.5 MB of data") to the files to send and
 Alternatives. A progress bar only (rejected: the worry is before the yes).
 Cost. None.
 
+## 2026-12-15: the month shows as many events per day as its cell has room for
+Context. A tall month cell showed "+1" with room for a third event.
+Decision. The room is measured once the cells are on screen (cell height minus number, padding and one line kept for "+n"), at least 2 and at most 8, and the month is drawn again when it changes, also when the window is resized. The narrow (phone) month is unchanged.
+Alternatives. A fixed larger number (rejected: too many for a short window).
+Cost. One extra draw when the page opens.
+
 ## 2026-12-15: the page list says "Opening your notes" until the folder is read
 Context. After an update the list could look empty for a moment, like deleted notes.
 Decision. The list shows "Opening your notes…" until the first reading, and "could not be listed, nothing was removed" if it fails, never "No pages yet" for either.

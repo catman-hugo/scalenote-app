@@ -11,8 +11,10 @@ import { isoDate } from "./daynotes.js";
 import { icon } from "./icons.js";
 import { strings } from "./strings.js";
 
-// How many event titles a day of the month view shows before "+2".
+// How many event titles a day of the month view shows before "+2" until the cells have been
+// measured: after that it is as many as the cell has room for (`monthCapacity`).
 const PER_DAY = 2;
+const MOST_PER_DAY = 8;
 // The height of one hour on the week grid, in pixels (the style sheet uses the same number).
 const HOUR = 48;
 // The week grid opens scrolled to 07:00, a little above it so that its label is whole.
@@ -108,6 +110,7 @@ export function openCalendar(page, editor, api, state) {
     return page.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) <= NARROW;
   };
   let narrow = false;
+  let perDay = PER_DAY;
   let events = [];
   let truncated = false;
   let problem = "";
@@ -369,7 +372,7 @@ export function openCalendar(page, editor, api, state) {
     if (bars) {
       const runOn = (lane) => lane.find((item) => item.from <= bars.index && bars.index <= item.to);
       const used = bars.lanes.reduce((last, lane, at) => (runOn(lane) ? at : last), -1);
-      for (const lane of bars.lanes.slice(0, Math.min(used + 1, PER_DAY))) {
+      for (const lane of bars.lanes.slice(0, Math.min(used + 1, perDay))) {
         const run = runOn(lane);
         const event = run?.byDay.get(date);
         places++;
@@ -386,7 +389,7 @@ export function openCalendar(page, editor, api, state) {
       }
     }
     const rest = bars ? onDay.filter((event) => event.start || !bars.keys.has(eventKey(event))) : onDay;
-    const shown = state.view === "month" ? rest.slice(0, Math.max(0, PER_DAY - places)) : rest;
+    const shown = state.view === "month" ? rest.slice(0, Math.max(0, perDay - places)) : rest;
     // The event being changed is never one of the hidden ones.
     const edited = rest.find((event) => changing && (event === changing || event.series === changing));
     if (edited && !shown.includes(edited)) {
@@ -674,10 +677,37 @@ export function openCalendar(page, editor, api, state) {
     const scroll = page.querySelector(".wk-scroll");
     if (scroll) scroll.scrollTop = scrolled;
     focusButton(focused);
+    // A tall cell shows more than two events: the room is measured once the cells are on screen,
+    // and the month is drawn again when that changes the count.
+    const room = monthCapacity();
+    if (room && room !== perDay) {
+      perDay = room;
+      draw();
+    }
+  }
+
+  // How many event lines a cell of the month has room for, one line kept for "+n". Null when
+  // there is nothing to measure (week view, narrow screen, page not shown).
+  function monthCapacity() {
+    if (state.view !== "month" || narrow) return null;
+    const cell = page.querySelector(".cal-month .cal-day");
+    if (!cell || !cell.clientHeight) return null;
+    const style = getComputedStyle(cell);
+    const gap = parseFloat(style.rowGap) || 0;
+    const probe = make("span", "cal-chip", "\u00a0");
+    cell.append(probe);
+    const line = probe.offsetHeight;
+    probe.remove();
+    const number = cell.querySelector(".cal-number")?.offsetHeight || 0;
+    if (!line) return null;
+    const free = cell.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0) - number - gap;
+    const lines = Math.floor((free + gap) / (line + gap));
+    return Math.min(MOST_PER_DAY, Math.max(PER_DAY, lines - 1));
   }
 
   const watcher = new ResizeObserver(() => {
-    if (isNarrow() !== narrow) draw();
+    const room = monthCapacity();
+    if (isNarrow() !== narrow || (room && room !== perDay)) draw();
   });
   draw();
   watcher.observe(page);

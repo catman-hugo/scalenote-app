@@ -13127,6 +13127,28 @@ await test("calendar: make calendars from the event box, use one and remove it",
   assert.doesNotMatch((await files(page))["Calendar/Calendars.md"], /Public/);
 }, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${new Date().toLocaleDateString("sv-SE")}\nstart: "08:00"\n---\n` } });
 
+await test("calendar: a tall month cell shows more than two events before the +n", async (page) => {
+  await page.evaluate(() => { window.__mock.folders.add("Calendar"); for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) window.__mock.files.set(`Calendar/Talk ${n}.md`, `---\ndate: 2027-01-12\nstart: "${String(8 + (n % 10)).padStart(2, "0")}:00"\n---\n`); });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.click("#openCalendar");
+  for (let i = 0; i < 40; i++) {
+    if ((await page.textContent("#calendarPage h2")) === "January 2027") break;
+    await page.click("#calendarPage [aria-label='Next month']");
+  }
+  const cell = "#calendarPage [data-date='2027-01-12']";
+  await page.waitForFunction((sel) => document.querySelectorAll(`${sel} .cal-chip`).length > 2, cell);
+  const shown = await page.locator(`${cell} .cal-chip`).count();
+  const more = Number((await page.textContent(`${cell} .cal-more`)).slice(1));
+  assert.equal(shown + more, 12, "every event is either shown or counted");
+  assert.ok(shown >= 4, `a tall cell has room for more than two (${shown})`);
+  // What is shown fits inside the cell: nothing runs out of the bottom.
+  const fits = await page.evaluate((sel) => { const c = document.querySelector(sel); const r = c.getBoundingClientRect(); return [...c.children].every((x) => x.getBoundingClientRect().bottom <= r.bottom + 1); }, cell);
+  assert.ok(fits, "nothing runs out of the cell");
+  // A short window has room for fewer.
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.waitForFunction((sel) => document.querySelectorAll(`${sel} .cal-chip`).length < 6, cell);
+}, { settings: calendarUser(), folders: ["Calendar"] });
+
 await test("calendar: month and week, moving around, and a day's daily note", async (page) => {
   await page.evaluate(() => { window.__mock.folders.add("Calendar"); for (const n of [1, 2, 3]) window.__mock.files.set(`Calendar/Talk ${n}.md`, "---\ndate: 2027-01-12\n---\n"); window.__mock.files.set("Calendar/Not an event.md", "words\n"); });
   await page.setViewportSize({ width: 390, height: 800 });
