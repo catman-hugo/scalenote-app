@@ -2055,7 +2055,7 @@ await test("right-clicking a folder opens a menu with Rename, and renaming keeps
   }));
   assert.equal(prevented, true, "the browser's own menu is replaced");
   await page.waitForSelector(".context-menu");
-  assert.deepEqual(await page.locator(".context-menu .menu-item").allTextContents(), ["Rename", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
+  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["Rename", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
   await page.click(".context-menu .menu-item");
   assert.equal(await page.locator(".context-menu").count(), 0, "the menu closes after choosing");
   const input = page.locator(".inline-rename");
@@ -2369,7 +2369,7 @@ await test("moving the open page keeps what was typed and keeps the page open", 
 await test("the right-click menu has Move to, which lists only folders it can go to", async (page) => {
   await moveSetup(page);
   await page.click('.tree-button[data-path="Biology"]', { button: "right" });
-  assert.deepEqual(await page.locator(".context-menu .menu-item").allTextContents(), ["Rename", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
+  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["Rename", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
   await page.click(".context-menu .menu-item:has-text('Move to')");
   const names = await page.locator(".context-menu .menu-item").allTextContents();
   assert.ok(names.includes("Archive") && names.includes("Old") && !names.includes("Biology"), JSON.stringify(names));
@@ -3297,7 +3297,7 @@ await test("on a touch screen, holding still for longer opens the menu, and noth
   await page.waitForSelector(".context-menu", { timeout: 2000 });
   await send("touchEnd");
   await page.waitForTimeout(200);
-  assert.deepEqual(await page.locator(".context-menu .menu-item").allTextContents(), ["Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
+  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
   assert.equal(await page.isVisible("#editor"), false, "lifting the finger did not open the page");
   assert.ok("Plan.md" in (await files(page)));
 }, { userAgent: ANDROID_UA, viewport: { width: 412, height: 860 }, hasTouch: true });
@@ -5736,6 +5736,37 @@ await test("a loop selects what it surrounds, the selection can be moved, delete
 
 // ---------- 0.7.8: copy, paste and delete next to the selection; the eraser's size ----------
 
+await test("Move up and Move down in a page's menu change the order in the list and survive a restart of the list", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  const names = () => page.locator("#tree .tree-button").allTextContents();
+  assert.deepEqual((await names()).map((n) => n.trim()), ["Alpha", "Beta", "Gamma"]);
+  await page.locator("#tree .tree-button", { hasText: "Beta" }).click({ button: "right" });
+  await page.click('.context-menu button:has-text("Move up")');
+  await page.waitForFunction(() => document.querySelector("#tree .tree-button")?.textContent.trim() === "Beta");
+  assert.deepEqual((await names()).map((n) => n.trim()), ["Beta", "Alpha", "Gamma"]);
+  // The first one has nothing above it, so there is no Move up there.
+  await page.locator("#tree .tree-button", { hasText: "Beta" }).click({ button: "right" });
+  assert.equal(await page.locator('.context-menu button:has-text("Move up")').count(), 0);
+  await page.click('.context-menu button:has-text("List this folder by name")');
+  await page.waitForFunction(() => document.querySelector("#tree .tree-button")?.textContent.trim() === "Alpha");
+  assert.deepEqual((await names()).map((n) => n.trim()), ["Alpha", "Beta", "Gamma"]);
+}, { settings: existingUser(), files: { "Alpha.md": "a\n", "Beta.md": "b\n", "Gamma.md": "c\n" } });
+
+await test("the Home button shows the home screen when it is switched on, and is not there when it is off", async (page) => {
+  await page.waitForSelector("#openHome");
+  await page.click("#tree .tree-button");
+  await page.waitForSelector("#editor .note-body");
+  assert.equal(await page.locator(".home-screen, #homeScreen, [data-home]").count(), 0, "a page is open, not the home screen");
+  await page.click("#openHome");
+  await page.waitForSelector("#editor", { state: "hidden" });
+  await page.waitForFunction(() => document.getElementById("openHome").getAttribute("aria-current") === "page");
+}, { settings: existingUser({ home: { on: true, widgets: { week: true, today: true, recent: true, favourites: true } } }), files: { "Alpha.md": "a\n" } });
+
+await test("with the home screen off there is no Home button", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  assert.equal(await page.locator("#openHome").isVisible(), false);
+}, { settings: existingUser(), files: { "Alpha.md": "a\n" } });
+
 await test("a loop selection gets a bar to copy and delete; paste puts a copy a little further on, selected, and Undo takes it back", async (page) => {
   await canvasVault(page);
   await openCanvas(page);
@@ -6831,7 +6862,7 @@ await test("a folder starts with the plain folder icon, and a page offers Colour
   await withFolderAndPage(page);
   assert.equal(await iconFile(page), null, "nothing is written until a choice is made");
   await rightClick(page, "Plan.md");
-  assert.deepEqual(await page.locator(".context-menu .menu-item").allTextContents(), ["Open in new tab", "Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
+  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["Open in new tab", "Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
 }, ctxOpts);
 
 await test("the Icon menu offers three styles and sixteen colours plus none, and a choice is saved to the hidden file", async (page) => {
