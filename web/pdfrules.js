@@ -1,7 +1,7 @@
 // The plain rules of PDF import: what a file may be, how big a page picture gets, what the
 // pictures are called. No browser or library in here, so all of it can be tested alone.
 
-import { findAll } from "./findrules.js";
+import { foldText } from "./findrules.js";
 
 export const PDF_LIMITS = {
   // The largest PDF file: the most sync sends in one file, so every PDF reaches the other
@@ -28,21 +28,52 @@ export const PDF_LIMITS = {
 // of tiny words (or a hostile file) cannot use all the memory.
 export const TEXT_LIMITS = { itemsPerPage: 20_000, itemChars: 500, pageChars: 200_000, hits: 2_000 };
 
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /**
  * Finds `query` in the words of each page. `pages` is a list of pages, each a list of the text
- * pieces pdf.js reports (a word, a line); returns `[{ page, piece, start, end }]` in reading
- * order, one entry per hit, never more than TEXT_LIMITS.hits. `start` and `end` are the letters
- * of the hit inside its piece, so only those are marked. Case is ignored. A hit that is split
- * over two pieces is not found; that is rare for ordinary text and keeps the marked words on
- * screen exactly the ones that were counted.
+ * pieces pdf.js reports (a word, a line, a run in one font); returns
+ * `[{ page, piece, start, end }]` in reading order, one entry per hit, never more than
+ * TEXT_LIMITS.hits. `start` and `end` are the letters of the hit inside its piece, so only those
+ * are marked. Case is ignored.
+ *
+ * A PDF often cuts a line into several pieces where the look changes ("Muscularis: 3" and
+ * " layers" are two pieces), so the pieces of a page are searched as one run of text and a hit
+ * may reach over the cut. Then the entry also has `parts: [{ piece, start, end }]`, one for each
+ * piece it touches, which is what gets marked. Spaces in the query match any amount of white
+ * space, also none and also a non-breaking one, because pieces often lack the space between them.
  */
 export function findInPages(pages, query) {
+  const words = String(query || "").trim().split(/\s+/).filter(Boolean);
   const hits = [];
+  if (!words.length) return hits;
+  const pattern = new RegExp(words.map((word) => escapeRegExp(foldText(word).folded)).join("\\s*"), "g");
   for (let i = 0; i < pages.length; i++) {
-    const pieces = pages[i] || [];
-    for (let j = 0; j < pieces.length; j++) {
-      for (const hit of findAll(String(pieces[j]), query, TEXT_LIMITS.hits - hits.length)) hits.push({ page: i + 1, piece: j, start: hit.start, end: hit.end });
+    const pieces = (pages[i] || []).map(String);
+    const starts = [];
+    let joined = "";
+    for (const piece of pieces) {
+      starts.push(joined.length);
+      joined += piece;
+    }
+    const { folded, from } = foldText(joined);
+    pattern.lastIndex = 0;
+    let piece = 0;
+    for (let found = pattern.exec(folded); found; found = pattern.exec(folded)) {
+      // The hit in the letters of the text as it was (made small, letters can change places).
+      const start = from[found.index];
+      const end = from[found.index + found[0].length - 1] + 1;
+      const parts = [];
+      // Hits come in order, so the search for the piece carries on from the last one.
+      while (piece + 1 < pieces.length && starts[piece + 1] <= start) piece++;
+      for (let at = piece; at < pieces.length && starts[at] < end; at++) {
+        const first = Math.max(start, starts[at]) - starts[at];
+        const last = Math.min(end, starts[at] + pieces[at].length) - starts[at];
+        if (last > first) parts.push({ piece: at, start: first, end: last });
+      }
+      if (parts.length) hits.push(parts.length === 1 ? { page: i + 1, ...parts[0] } : { page: i + 1, ...parts[0], parts });
       if (hits.length >= TEXT_LIMITS.hits) return hits;
+      if (found[0].length === 0) pattern.lastIndex++;
     }
   }
   return hits;

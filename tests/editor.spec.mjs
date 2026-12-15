@@ -9469,15 +9469,16 @@ await test("by default the canvas is open on every side, and the setting is unde
 // ---------- 0.4.12: PDF import ----------
 
 // A small real PDF: `count` pages of 300 x 400 points, each with a black box and the words "Page N".
-function makePdf(count) {
+// With `cut`, page 1 has a line in two fonts, so the PDF reports it as two pieces of text ("Muscularis: 3" and " layers").
+function makePdf(count, { cut = false } = {}) {
   const objects = [];
   const add = (body) => objects.push(body);
   add("<< /Type /Catalog /Pages 2 0 R >>");
   add(`<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${4 + i * 2} 0 R`).join(" ")}] /Count ${count} >>`);
   add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
   for (let i = 0; i < count; i++) {
-    const stream = `20 20 100 60 re f BT /F1 36 Tf 40 300 Td (Page ${i + 1}) Tj ET`;
-    add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
+    const stream = cut ? "BT /F1 18 Tf 20 300 Td (Muscularis: 3) Tj /F2 18 Tf ( layers) Tj ET" : `20 20 100 60 re f BT /F1 36 Tf 40 300 Td (Page ${i + 1}) Tj ET`;
+    add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 3 0 R /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> >> >> /Contents ${5 + i * 2} 0 R >>`);
     add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
   }
   let out = "%PDF-1.4\n";
@@ -11486,7 +11487,7 @@ if (process.env.SHOTS_DIR || process.env.ONLY_SHOTS) {
 async function findOpen(page, text, extra = {}) {
   await page.waitForSelector("#newNote");
   await seed(page, "Find.md", text);
-  if (extra.pdf) await page.evaluate((b64) => window.__mock.attachments.set("attachments/n.pdf", b64), makePdf(3).toString("base64"));
+  if (extra.pdf) await page.evaluate((b64) => window.__mock.attachments.set("attachments/n.pdf", b64), (extra.cut ? makePdf(1, { cut: true }) : makePdf(3)).toString("base64"));
   await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Find.md"]');
   await page.waitForSelector(".note-body");
@@ -11576,6 +11577,20 @@ await test("in a PDF in the page only the found letters are marked, and the word
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(".pdf-hit").count(), 0);
   assert.ok(await page.evaluate(() => [...document.querySelectorAll(".pdf-text span")].some((s) => s.textContent === "Page 2" && !s.children.length)), "the words are put back as they were");
+}, ctxOpts);
+
+await test("find in a PDF finds a phrase the PDF cuts into pieces, and marks it whole", async (page) => {
+  await findOpen(page, "Intro\n\n![Lecture](attachments/n.pdf)\n", { pdf: true, cut: true });
+  await findKey(page);
+  await page.keyboard.type("3 layers");
+  await waitFindStatus(page, "1 of 1");
+  await page.waitForSelector(".pdf-hit-current");
+  assert.equal(await page.locator(".pdf-hit").count(), 3, "one mark in each of the three pieces the PDF reports: the 3, the space and the word");
+  assert.equal(await page.locator(".pdf-hit").allTextContents().then((t) => t.join("")), "3 layers");
+  await page.keyboard.type(" x");
+  await waitFindStatus(page, "No matches");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".pdf-hit").count(), 0);
 }, ctxOpts);
 
 await test("a PDF in the page can be made narrower with its side handle; the width is saved and comes back", async (page) => {
