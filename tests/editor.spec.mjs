@@ -13607,6 +13607,47 @@ if (shots087) {
   }
 }
 
+// Screenshots of the screens changed in 0.8.9, light and dark; SHOTS_DIR_089 picks only these.
+const shots089 = process.env.SHOTS_DIR_089;
+if (shots089) {
+  for (const scheme of ["light", "dark"]) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: scheme, timezoneId: "Europe/Amsterdam" });
+    const settings = calendarUser({ home: { on: true, widgets: { week: true, today: true, recent: true, favourites: true } } });
+    await context.addInitScript((text) => { window.__seedSettings = text; }, JSON.stringify(settings));
+    await context.addInitScript(() => { window.__seedFiles = { "Alpha.md": "a\n", "Beta.md": "b\n" }; });
+    await context.addInitScript({ path: path.join(here, "mock-backend.js") });
+    const page = await context.newPage();
+    await page.route("https://**/*", (route) => route.abort());
+    await page.goto(url);
+    await page.waitForSelector("#homePage:not([hidden])");
+    await page.screenshot({ path: `${shots089}/v089-${scheme}-1-home-button.png` });
+    await page.locator("#tree .tree-button", { hasText: "Beta" }).click({ button: "right" });
+    await page.waitForSelector(".context-menu");
+    await page.screenshot({ path: `${shots089}/v089-${scheme}-2-move-menu.png` });
+    await page.keyboard.press("Escape");
+    await page.click("#openCalendar");
+    await page.waitForSelector("#calendarPage .cal-grid");
+    const days = await page.evaluate(() => {
+      const d = new Date();
+      d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+      const two = (n) => String(n).padStart(2, "0");
+      const at = (add) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + add); return `${x.getFullYear()}${two(x.getMonth() + 1)}${two(x.getDate())}`; };
+      return { monday: at(0), saturday: at(5) };
+    });
+    const text = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:week@example.local\r\nSUMMARY:Exam week\r\nDTSTART;VALUE=DATE:${days.monday}\r\nDTEND;VALUE=DATE:${days.saturday}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+    const address = "https://calendar.example.local/private/secret-token/weeks.ics";
+    await page.evaluate(([a, body]) => { window.__mock.calendarTexts[a] = body; }, [address, text]);
+    await page.click("#calendarImport");
+    await page.fill("#eventBox input[aria-label='Address']", address);
+    await page.click("#eventBox >> text=Add calendar");
+    await page.waitForSelector("#eventBox .subs-row");
+    await page.click("#eventBox button[aria-label='Close']");
+    await page.waitForSelector("#calendarPage .cal-month .cal-bar");
+    await page.screenshot({ path: `${shots089}/v089-${scheme}-3-month-bar.png` });
+    await context.close();
+  }
+}
+
 // Screenshots of the import box in 0.8.8, light and dark; SHOTS_DIR_088 picks only these.
 const shots088 = process.env.SHOTS_DIR_088;
 if (shots088) {

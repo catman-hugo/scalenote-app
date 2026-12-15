@@ -18,7 +18,8 @@ Built:
 7. **Bigger window buttons on Linux** (`src-tauri/src/titlebuttons.rs`, a GTK style: 44 px wide and tall, 4 px between). Not tried on a real desktop.
 8. **Opening your notes** note in the list at start; **window state** kept (size, place, maximised), saved before the update restart.
 
-- **Tested here:** Rust core tests (396 pass, including two real services handing calendars over and a share partner refused); new unit tests for tree order, find, all-day lanes, move times and pen taps; browser tests for each new part.
+- **Design check:** screenshots of the Home button, the page menu and the month bar in light and dark (`SHOTS_DIR_089`, `ONLY=none`) were looked at; nothing off.
+- **Tested here:** Rust core tests (396 pass, including two real services handing calendars over and a share partner refused); new unit tests for tree order, find, all-day lanes, move times and pen taps (613 unit tests pass); browser tests for each new part, and the whole browser suite passes.
 - **Not tried:** the Tauri crate (it cannot be built here, CI builds it), calendar sync between two real devices, the window state (also after an update restart), the pen triple tap on a real pen, dragging with a real pen, the PDF fix on the owner's real PDF.
 - **Known limits:** a finger cannot drag an event; the window buttons are GTK's own and only restyled (a theme may ignore it); the tap dots of a drawing pen are taken back by undo (tried only with the loop tool here); a device older than 0.8.9 cannot hand over calendars.
 
