@@ -13215,6 +13215,44 @@ await test("calendar: an all-day event over several days is one bar in the week"
   assert.deepEqual(await page.locator("#calendarPage .wk-allday .wk-chip:not(.wk-spacer)").allTextContents(), ["Week 5", "", "", "", ""]);
 }, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
 
+await test("calendar: an all-day event over several days is one bar in the month too", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-grid");
+  // Monday to Friday of this week; the month view is open.
+  const days = await page.evaluate(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const two = (n) => String(n).padStart(2, "0");
+    const at = (add) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + add); return `${x.getFullYear()}${two(x.getMonth() + 1)}${two(x.getDate())}`; };
+    return { monday: at(0), saturday: at(5) };
+  });
+  const text = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:week@example.local\r\nSUMMARY:Week 5\r\nDTSTART;VALUE=DATE:${days.monday}\r\nDTEND;VALUE=DATE:${days.saturday}\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:one@example.local\r\nSUMMARY:Dentist\r\nDTSTART;VALUE=DATE:${days.monday}\r\nDTEND;VALUE=DATE:${days.monday.slice(0, 6)}${String(Number(days.monday.slice(6)) + 1).padStart(2, "0")}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+  const address = "https://calendar.example.local/private/secret-token/weeks.ics";
+  await page.evaluate(([a, body]) => { window.__mock.calendarTexts[a] = body; }, [address, text]);
+  await page.click("#calendarImport");
+  await page.fill("#eventBox input[aria-label='Address']", address);
+  await page.click("#eventBox >> text=Add calendar");
+  await page.waitForSelector("#eventBox .subs-row");
+  await page.click("#eventBox button[aria-label='Close']");
+  await page.waitForSelector("#calendarPage .cal-month .cal-bar");
+  assert.equal(await page.locator("#calendarPage .cal-month .cal-bar").count(), 5, "one piece of the bar on each of the five days");
+  assert.equal(await page.locator("#calendarPage .cal-month .cal-bar.is-after").count(), 4);
+  assert.equal(await page.locator("#calendarPage .cal-month .cal-bar.is-before").count(), 4);
+  assert.deepEqual(await page.locator("#calendarPage .cal-month .cal-bar").allTextContents(), ["Week 5", "", "", "", ""], "the name once, on the first day");
+  // The pieces meet, so it reads as one bar across the lines between the days.
+  const joined = await page.evaluate(() => {
+    const bars = [...document.querySelectorAll(".cal-month .cal-bar")].map((bar) => bar.getBoundingClientRect());
+    return bars.slice(1).every((box, i) => box.left <= bars[i].right + 0.5 && box.top === bars[i].top);
+  });
+  assert.ok(joined);
+  // A one-day event is a plain chip after the bar, in the same cell.
+  assert.equal(await page.locator("#calendarPage .cal-month .cal-chip:not(.cal-bar):not(.cal-spacer)", { hasText: "Dentist" }).count(), 1);
+  // The bar's place is kept on a day with the bar and an event, so the other days' bars line up.
+  const sameTop = await page.evaluate(() => new Set([...document.querySelectorAll(".cal-month .cal-bar")].map((bar) => bar.getBoundingClientRect().top)).size);
+  assert.equal(sameTop, 1);
+}, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
+
 await test("calendar: pressing an event with a linked page opens the page, for own and internet events", async (page) => {
   await page.waitForSelector("#tree .tree-button");
   await page.click("#openCalendar");

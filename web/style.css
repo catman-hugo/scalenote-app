@@ -2689,6 +2689,12 @@ button.storage-row:hover { background: var(--bg-hover); }
 .cal-day.is-chosen { background: var(--accent-soft); }
 .cal-chip, .cal-more { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-more { color: var(--text-soft); }
+/* A bar over several days in the month: the chip runs across the cell's padding and the line
+   between cells, like the bar of the week view. A part with no name still has a line's height. */
+.cal-spacer { visibility: hidden; }
+.cal-bar.is-after::before { content: "\00a0"; }
+.cal-bar.is-before { margin-right: calc(-1 * var(--space-2) - 1px); border-top-right-radius: 0; border-bottom-right-radius: 0; position: relative; z-index: 1; }
+.cal-bar.is-after { margin-left: calc(-1 * var(--space-2) - 1px); border-left-color: transparent; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 
 /* An event's colour is a bar at its side and a light fill, so text stays readable in every theme.
    --event is set per event; without one the accent colour is used. */

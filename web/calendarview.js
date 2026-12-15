@@ -35,6 +35,30 @@ const timeText = (event) => (event.start ? (event.end ? `${event.start}–${even
  * `readOnly: true`; they open in a box that cannot change them.
  * `state` remembers the view, the chosen day and the scroll position while the app runs.
  */
+// Two entries are the same event on neighbouring days when name, calendar and source are the same
+// (an event of several days is one event on each of its days).
+const eventKey = (event) => `${event.calendar}|${event.uid || ""}|${event.title}`;
+
+/**
+ * The keys of the all-day events that run over more than one day among `days` (in order): they
+ * are on a day and on the day before it. The month shows these as bars (0.8.9).
+ */
+export function multiDayKeys(days, byDate) {
+  const keys = new Set();
+  let before = new Set();
+  for (const date of days) {
+    const today = new Set();
+    for (const event of byDate.get(date) || []) {
+      if (event.start) continue;
+      const key = eventKey(event);
+      today.add(key);
+      if (before.has(key)) keys.add(key);
+    }
+    before = today;
+  }
+  return keys;
+}
+
 /**
  * The all-day events of a week, placed so an event on neighbouring days is one run in one lane.
  * Returns lanes: each a list of runs { from, to (day numbers 0-6), byDay: Map date -> event }.
@@ -47,7 +71,7 @@ export function allDayLanes(days, byDate) {
   days.forEach((date, index) => {
     const seen = new Set();
     for (const event of (byDate.get(date) || []).filter((item) => !item.start)) {
-      const key = `${event.calendar}|${event.uid || ""}|${event.title}`;
+      const key = eventKey(event);
       if (seen.has(key)) {
         runs.push({ from: index, to: index, byDay: new Map([[date, event]]) });
         continue;
@@ -224,7 +248,9 @@ export function openCalendar(page, editor, api, state) {
 
   // ---- month, and the week as a list on narrow screens ----
 
-  function dayCell(date, onDay) {
+  // `bars` ({ lanes, index, keys }) is given for a day of the month with room for titles: the
+  // events over several days are drawn first, as one bar across the days (0.8.9), the rest after.
+  function dayCell(date, onDay, bars = null) {
     const cell = button("", () => pick(date), "cal-day");
     cell.dataset.date = date;
     if (date === today) cell.classList.add("is-today");
@@ -234,12 +260,40 @@ export function openCalendar(page, editor, api, state) {
     cell.setAttribute("aria-label", `${longDay(date)}${onDay.length ? `, ${onDay.map((e) => e.title).join(", ")}` : ""}`);
     const number = state.view === "month" ? String(Number(date.slice(8))) : say(date, { weekday: "short", day: "numeric" });
     cell.append(make("span", "cal-number", number));
-    const shown = state.view === "month" ? onDay.slice(0, PER_DAY) : onDay;
+    // The bars come first; each takes one of the day's places, an empty one keeps the bars of the
+    // other days at the same height, and bars beyond the places are counted in "+2".
+    const barred = new Set();
+    let places = 0;
+    if (bars) {
+      const runOn = (lane) => lane.find((item) => item.from <= bars.index && bars.index <= item.to);
+      const used = bars.lanes.reduce((last, lane, at) => (runOn(lane) ? at : last), -1);
+      for (const lane of bars.lanes.slice(0, Math.min(used + 1, PER_DAY))) {
+        const run = runOn(lane);
+        const event = run?.byDay.get(date);
+        places++;
+        if (!event) {
+          cell.append(make("span", "cal-chip cal-spacer", "\u00a0"));
+          continue;
+        }
+        // The name is written on the first day of the bar in this week, as in the week view.
+        const bar = make("span", "cal-chip cal-bar", bars.index === run.from ? event.title : "");
+        if (bars.index > run.from) bar.classList.add("is-after");
+        if (bars.index < run.to) bar.classList.add("is-before");
+        cell.append(markPending(paint(bar, event), event));
+        barred.add(event);
+      }
+    }
+    const rest = bars ? onDay.filter((event) => event.start || !bars.keys.has(eventKey(event))) : onDay;
+    const shown = state.view === "month" ? rest.slice(0, Math.max(0, PER_DAY - places)) : rest;
     // The event being changed is never one of the hidden ones.
-    const edited = onDay.find((event) => changing && (event === changing || event.series === changing));
-    if (edited && !shown.includes(edited)) shown[shown.length - 1] = edited;
+    const edited = rest.find((event) => changing && (event === changing || event.series === changing));
+    if (edited && !shown.includes(edited)) {
+      if (shown.length) shown[shown.length - 1] = edited;
+      else shown.push(edited);
+    }
     for (const event of shown) cell.append(markPending(paint(make("span", "cal-chip", event.start ? `${event.start} ${event.title}` : event.title), event), event));
-    if (onDay.length > shown.length) cell.append(make("span", "cal-more", `+${onDay.length - shown.length}`));
+    const hidden = onDay.length - barred.size - shown.length;
+    if (hidden > 0) cell.append(make("span", "cal-more", `+${hidden}`));
     return cell;
   }
 
@@ -247,7 +301,13 @@ export function openCalendar(page, editor, api, state) {
     const box = make("div", `cal-grid cal-${state.view}`);
     const weeks = state.view === "month" ? monthWeeks(state.day) : [weekOf(state.day)];
     if (state.view === "month") for (const date of weeks[0]) box.append(make("span", "cal-weekday", say(date, { weekday: "short" })));
-    for (const date of weeks.flat()) box.append(dayCell(date, byDate.get(date) || []));
+    // Bars over several days only where the days are wide enough for titles.
+    const keys = state.view === "month" && !narrow ? multiDayKeys(weeks.flat(), byDate) : new Set();
+    for (const week of weeks) {
+      const barDays = new Map(week.map((date) => [date, (byDate.get(date) || []).filter((event) => !event.start && keys.has(eventKey(event)))]));
+      const lanes = keys.size ? allDayLanes(week, barDays) : [];
+      week.forEach((date, index) => box.append(dayCell(date, byDate.get(date) || [], keys.size ? { lanes, index, keys } : null)));
+    }
     return box;
   }
 
