@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseIcons } from "../web/foldericons.js";
-import { applyOrder, ordersOf, withOrderMoved, withPlacement } from "../web/treeorder.js";
+import { applyOrder, neighbourOf, ordersOf, withOrderMoved, withPlacement, withStep, withoutOrder } from "../web/treeorder.js";
 
 const nodes = (...names) => names.map((name) => ({ name }));
 const names = (list) => list.map((node) => node.name);
@@ -40,4 +40,35 @@ test("renaming keeps the place, moving to another folder takes the name out, and
   const moved = withOrderMoved(parseIcons(renamed), "School/Chemistry", "Chemistry");
   assert.deepEqual(ordersOf(parseIcons(moved)).get("School"), ["Bio"]);
   assert.equal(withOrderMoved(parseIcons(null), "A", "B"), null);
+});
+
+test("a neighbour is the entry one place up or down, and pinned names are skipped", () => {
+  const shown = ["Inbox", "Bio", "Chem", "Maths"];
+  assert.equal(neighbourOf(shown, "Chem", -1), "Bio");
+  assert.equal(neighbourOf(shown, "Chem", 1), "Maths");
+  assert.equal(neighbourOf(shown, "Maths", 1), null);
+  assert.equal(neighbourOf(shown, "Gone", 1), null);
+  // Bio is first among the movable ones, because Inbox always goes first.
+  assert.equal(neighbourOf(shown, "Bio", -1, ["Inbox"]), null);
+  assert.equal(neighbourOf(shown, "Bio", -1), "Inbox");
+});
+
+test("moving one place up or down swaps two entries and keeps the rest where they are", () => {
+  const shown = ["Bio", "Chem", "Maths"];
+  const up = withStep(parseIcons(null), "School", shown, "Maths", -1);
+  assert.deepEqual(ordersOf(parseIcons(up)).get("School"), ["Bio", "Maths", "Chem"]);
+  const down = withStep(parseIcons(up), "School", ["Bio", "Maths", "Chem"], "Bio", 1);
+  assert.deepEqual(ordersOf(parseIcons(down)).get("School"), ["Maths", "Bio", "Chem"]);
+  assert.equal(withStep(parseIcons(null), "School", shown, "Bio", -1), null);
+  assert.equal(withStep(parseIcons(null), "School", shown, "Maths", 1), null);
+});
+
+test("back to by name drops the saved order of that folder only", () => {
+  let text = withPlacement(parseIcons(null), "School", ["Bio", "Chem"], "Chem", "before", "Bio");
+  text = withPlacement(parseIcons(text), "Work", ["a.md", "b.md"], "b.md", "before", "a.md");
+  const back = withoutOrder(parseIcons(text), "School");
+  const orders = ordersOf(parseIcons(back));
+  assert.equal(orders.has("School"), false);
+  assert.deepEqual(orders.get("Work"), ["b.md", "a.md"]);
+  assert.equal(withoutOrder(parseIcons(back), "School"), null);
 });

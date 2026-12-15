@@ -25,7 +25,7 @@ test("unknown, repeated and pinned ids are dropped, and missing ones come back a
   });
   assert.deepEqual(l.top.order, ["sourceToggle", "findButton", "favorite", "historyButton", "inkButton", "viewButton"]);
   assert.deepEqual(l.top.hidden, ["favorite"]);
-  assert.deepEqual(l.side.order, ["openTrash", "openDaily", "openTemplates", "openCalendar", "openTags", "openArchive"]);
+  assert.deepEqual(l.side.order, ["openTrash", "openHome", "openDaily", "openTemplates", "openCalendar", "openTags", "openArchive"]);
   assert.deepEqual(l.side.hidden, ["openTags"]);
 });
 

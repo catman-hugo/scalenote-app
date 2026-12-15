@@ -7,7 +7,7 @@
 
 // The ids are the ones in index.html. The order here is the order the buttons have at the start.
 export const TOP_ITEMS = ["findButton", "favorite", "historyButton", "inkButton", "viewButton", "sourceToggle"];
-export const SIDE_ITEMS = ["openDaily", "openTemplates", "openCalendar", "openTags", "openArchive", "openTrash"];
+export const SIDE_ITEMS = ["openHome", "openDaily", "openTemplates", "openCalendar", "openTags", "openArchive", "openTrash"];
 export const BARS = { top: TOP_ITEMS, side: SIDE_ITEMS };
 export const POSITIONS = ["top", "bottom"];
 // Buttons that stay where they are and cannot be hidden. Listed so a test can check none is customisable.

@@ -2658,7 +2658,7 @@ button.storage-row:hover { background: var(--bg-hover); }
 .calendar-page { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; padding: var(--space-2) var(--space-4) var(--space-2); container: calendar / inline-size; }
 .calendar-page[hidden] { display: none; }
 .view-title { border-color: transparent !important; }
-#openCalendar[aria-current="page"] { background: var(--accent-soft); }
+#openCalendar[aria-current="page"], #openHome[aria-current="page"] { background: var(--accent-soft); }
 .cal-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-2); }
 .cal-head h2 { margin: 0; font-size: var(--text-l); }
 .cal-turns, .cal-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
