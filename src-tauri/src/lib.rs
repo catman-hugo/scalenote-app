@@ -6,6 +6,8 @@
 
 #[cfg(target_os = "linux")]
 mod penbridge;
+#[cfg(target_os = "linux")]
+mod titlebuttons;
 mod appmenu;
 mod lock;
 mod secure;
@@ -1549,6 +1551,9 @@ fn build_state(app: &tauri::App) -> Result<AppState, Box<dyn std::error::Error>>
     if let Some(problem) = sync.problem() {
         logger.log(Level::Warn, &format!("sync is not available: {problem}"));
     }
+    if let Some(service) = sync.service() {
+        service.set_calendar_share(calendars::ShareList::new(data_dir.clone()));
+    }
     logger.log(Level::Info, "app started");
     Ok(AppState {
         vault: Mutex::new(None),
@@ -1590,6 +1595,22 @@ fn autostart_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 #[cfg(not(desktop))]
 fn autostart_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new("autostart-unused").build()
+}
+
+/// The window opens the way it was closed (0.8.9). Only its size, place and "maximised" are
+/// kept: whether it is visible or full screen is left to the app's own start-up (tray, hide).
+#[cfg(desktop)]
+pub fn window_flags() -> tauri_plugin_window_state::StateFlags {
+    use tauri_plugin_window_state::StateFlags;
+    StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED
+}
+#[cfg(desktop)]
+fn window_state_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri_plugin_window_state::Builder::default().with_state_flags(window_flags()).build()
+}
+#[cfg(not(desktop))]
+fn window_state_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::new("window-state-unused").build()
 }
 
 /// Fingerprint or face unlock for the app lock. Android only; used from lock.rs, never from
@@ -1666,6 +1687,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(autostart_plugin())
+        .plugin(window_state_plugin())
         .plugin(biometric_plugin())
         .plugin(updater_plugin())
         .setup(|app| {
@@ -1677,6 +1699,9 @@ pub fn run() {
                 let args: Vec<String> = std::env::args().collect();
                 capture::take_arguments(&app.state::<capture::Waiting>(), &args, &cwd);
             }
+            // Bigger window buttons, so a finger can hit them (see titlebuttons.rs).
+            #[cfg(target_os = "linux")]
+            titlebuttons::enlarge();
             // Without this a pen on Linux only ever works as a mouse (see penbridge.rs).
             #[cfg(target_os = "linux")]
             if let Some(window) = app.get_webview_window("main") {
@@ -1696,6 +1721,7 @@ pub fn run() {
             calendars::calsub_edit,
             calendars::calsub_remove,
             calendars::calsub_read,
+            calendars::calsub_sync,
             capture::capture_pending,
             capture::capture_offer_text,
             capture::capture_android_file,

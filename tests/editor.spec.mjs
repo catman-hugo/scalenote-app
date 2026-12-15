@@ -130,6 +130,8 @@ async function dismissRename(page) {
 await test("first run shows the disclosure, then the folder choice, then an empty list", async (page) => {
   await page.waitForSelector("#disclosure[open]");
   assert.match(await page.textContent("#disclosure"), /side project/);
+  // Until a folder is read the list says so; it never claims "No pages yet" (0.8.9).
+  assert.equal((await page.textContent("#tree")).trim(), "Opening your notes…");
   await page.click("#disclosure button");
   await page.waitForSelector("#welcome[open]");
   // The first-run screen says where the default folder is, under the buttons.
@@ -2053,7 +2055,7 @@ await test("right-clicking a folder opens a menu with Rename, and renaming keeps
   }));
   assert.equal(prevented, true, "the browser's own menu is replaced");
   await page.waitForSelector(".context-menu");
-  assert.deepEqual(await page.locator(".context-menu .menu-item").allTextContents(), ["Rename", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
+  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["Rename", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
   await page.click(".context-menu .menu-item");
   assert.equal(await page.locator(".context-menu").count(), 0, "the menu closes after choosing");
   const input = page.locator(".inline-rename");
@@ -2367,7 +2369,7 @@ await test("moving the open page keeps what was typed and keeps the page open", 
 await test("the right-click menu has Move to, which lists only folders it can go to", async (page) => {
   await moveSetup(page);
   await page.click('.tree-button[data-path="Biology"]', { button: "right" });
-  assert.deepEqual(await page.locator(".context-menu .menu-item").allTextContents(), ["Rename", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
+  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["Rename", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
   await page.click(".context-menu .menu-item:has-text('Move to')");
   const names = await page.locator(".context-menu .menu-item").allTextContents();
   assert.ok(names.includes("Archive") && names.includes("Old") && !names.includes("Biology"), JSON.stringify(names));
@@ -3295,7 +3297,7 @@ await test("on a touch screen, holding still for longer opens the menu, and noth
   await page.waitForSelector(".context-menu", { timeout: 2000 });
   await send("touchEnd");
   await page.waitForTimeout(200);
-  assert.deepEqual(await page.locator(".context-menu .menu-item").allTextContents(), ["Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
+  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
   assert.equal(await page.isVisible("#editor"), false, "lifting the finger did not open the page");
   assert.ok("Plan.md" in (await files(page)));
 }, { userAgent: ANDROID_UA, viewport: { width: 412, height: 860 }, hasTouch: true });
@@ -5734,6 +5736,37 @@ await test("a loop selects what it surrounds, the selection can be moved, delete
 
 // ---------- 0.7.8: copy, paste and delete next to the selection; the eraser's size ----------
 
+await test("Move up and Move down in a page's menu change the order in the list and survive a restart of the list", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  const names = () => page.locator("#tree .tree-button").allTextContents();
+  assert.deepEqual((await names()).map((n) => n.trim()), ["Alpha", "Beta", "Gamma"]);
+  await page.locator("#tree .tree-button", { hasText: "Beta" }).click({ button: "right" });
+  await page.click('.context-menu button:has-text("Move up")');
+  await page.waitForFunction(() => document.querySelector("#tree .tree-button")?.textContent.trim() === "Beta");
+  assert.deepEqual((await names()).map((n) => n.trim()), ["Beta", "Alpha", "Gamma"]);
+  // The first one has nothing above it, so there is no Move up there.
+  await page.locator("#tree .tree-button", { hasText: "Beta" }).click({ button: "right" });
+  assert.equal(await page.locator('.context-menu button:has-text("Move up")').count(), 0);
+  await page.click('.context-menu button:has-text("List this folder by name")');
+  await page.waitForFunction(() => document.querySelector("#tree .tree-button")?.textContent.trim() === "Alpha");
+  assert.deepEqual((await names()).map((n) => n.trim()), ["Alpha", "Beta", "Gamma"]);
+}, { settings: existingUser(), files: { "Alpha.md": "a\n", "Beta.md": "b\n", "Gamma.md": "c\n" } });
+
+await test("the Home button shows the home screen when it is switched on, and is not there when it is off", async (page) => {
+  await page.waitForSelector("#openHome");
+  await page.click("#tree .tree-button");
+  await page.waitForSelector("#editor .note-body");
+  assert.equal(await page.locator(".home-screen, #homeScreen, [data-home]").count(), 0, "a page is open, not the home screen");
+  await page.click("#openHome");
+  await page.waitForSelector("#editor", { state: "hidden" });
+  await page.waitForFunction(() => document.getElementById("openHome").getAttribute("aria-current") === "page");
+}, { settings: existingUser({ home: { on: true, widgets: { week: true, today: true, recent: true, favourites: true } } }), files: { "Alpha.md": "a\n" } });
+
+await test("with the home screen off there is no Home button", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  assert.equal(await page.locator("#openHome").isVisible(), false);
+}, { settings: existingUser(), files: { "Alpha.md": "a\n" } });
+
 await test("a loop selection gets a bar to copy and delete; paste puts a copy a little further on, selected, and Undo takes it back", async (page) => {
   await canvasVault(page);
   await openCanvas(page);
@@ -5781,6 +5814,44 @@ await test("a loop selection gets a bar to copy and delete; paste puts a copy a 
   await page.keyboard.press("Control+V");
   await waitSaved(page);
   assert.equal((await items(page)).length, 2);
+}, ctxOpts);
+
+await test("a copy made with the loop is pasted anywhere from the sheet's own menu: right click, and three taps of a pen", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await drawLine(page, [60, 80], [260, 80]);
+  await tool(page, "Select with a loop");
+  await dragPath(page, [[30, 50], [290, 50], [290, 120], [30, 120], [30, 52]], 3);
+  await page.waitForSelector(".canvas-selection-bar:not([hidden])");
+  await page.click('[data-action="copy-selection"]');
+  const sheet = await sheetBox(page);
+  // Right click far from the copy: the menu offers Paste here, and the copy lands centred there.
+  await page.mouse.click(sheet.x + 200, sheet.y + 300, { button: "right" });
+  await page.waitForSelector(".context-menu");
+  await page.click('.context-menu button:has-text("Paste here")');
+  await waitSaved(page);
+  let saved = await items(page);
+  assert.equal(saved.length, 2);
+  const centre = (item) => [(item.points[0][0] + item.points[item.points.length - 1][0]) / 2, (item.points[0][1] + item.points[item.points.length - 1][1]) / 2];
+  const [cx, cy] = centre(saved[1]);
+  // The sheet starts 24 px left and above its box (a line drawn at 60,80 is saved at 36,56).
+  assert.ok(Math.abs(cx - 176) < 4 && Math.abs(cy - 276) < 4, `centred on the click: ${cx},${cy}`);
+  // Three taps of a pen in one place open the same menu, and leave no dots behind.
+  await page.evaluate(({ x, y }) => {
+    const surface = document.querySelector(".canvas-surface");
+    let time = 0;
+    for (let n = 0; n < 3; n += 1) {
+      const init = { pointerType: "pen", pointerId: 7, isPrimary: true, clientX: x, clientY: y, bubbles: true, button: 0, buttons: 1, pressure: 0.5 };
+      surface.dispatchEvent(new PointerEvent("pointerdown", init));
+      surface.dispatchEvent(new PointerEvent("pointerup", { ...init, buttons: 0 }));
+      time += 1;
+    }
+  }, { x: sheet.x + 150, y: sheet.y + 200 });
+  await page.waitForSelector(".context-menu");
+  await page.click('.context-menu button:has-text("Paste here")');
+  await waitSaved(page);
+  saved = await items(page);
+  assert.equal(saved.length, 3, "one more copy and no dots from the taps");
 }, ctxOpts);
 
 await test("with the eraser in hand the width menu sets the eraser's size, which is remembered", async (page) => {
@@ -6791,7 +6862,7 @@ await test("a folder starts with the plain folder icon, and a page offers Colour
   await withFolderAndPage(page);
   assert.equal(await iconFile(page), null, "nothing is written until a choice is made");
   await rightClick(page, "Plan.md");
-  assert.deepEqual(await page.locator(".context-menu .menu-item").allTextContents(), ["Open in new tab", "Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
+  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["Open in new tab", "Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
 }, ctxOpts);
 
 await test("the Icon menu offers three styles and sixteen colours plus none, and a choice is saved to the hidden file", async (page) => {
@@ -9469,15 +9540,16 @@ await test("by default the canvas is open on every side, and the setting is unde
 // ---------- 0.4.12: PDF import ----------
 
 // A small real PDF: `count` pages of 300 x 400 points, each with a black box and the words "Page N".
-function makePdf(count) {
+// With `cut`, page 1 has a line in two fonts, so the PDF reports it as two pieces of text ("Muscularis: 3" and " layers").
+function makePdf(count, { cut = false } = {}) {
   const objects = [];
   const add = (body) => objects.push(body);
   add("<< /Type /Catalog /Pages 2 0 R >>");
   add(`<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${4 + i * 2} 0 R`).join(" ")}] /Count ${count} >>`);
   add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
   for (let i = 0; i < count; i++) {
-    const stream = `20 20 100 60 re f BT /F1 36 Tf 40 300 Td (Page ${i + 1}) Tj ET`;
-    add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
+    const stream = cut ? "BT /F1 18 Tf 20 300 Td (Muscularis: 3) Tj /F2 18 Tf ( layers) Tj ET" : `20 20 100 60 re f BT /F1 36 Tf 40 300 Td (Page ${i + 1}) Tj ET`;
+    add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 3 0 R /F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> >> >> /Contents ${5 + i * 2} 0 R >>`);
     add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
   }
   let out = "%PDF-1.4\n";
@@ -11486,7 +11558,7 @@ if (process.env.SHOTS_DIR || process.env.ONLY_SHOTS) {
 async function findOpen(page, text, extra = {}) {
   await page.waitForSelector("#newNote");
   await seed(page, "Find.md", text);
-  if (extra.pdf) await page.evaluate((b64) => window.__mock.attachments.set("attachments/n.pdf", b64), makePdf(3).toString("base64"));
+  if (extra.pdf) await page.evaluate((b64) => window.__mock.attachments.set("attachments/n.pdf", b64), (extra.cut ? makePdf(1, { cut: true }) : makePdf(3)).toString("base64"));
   await page.click("#newFolder"); await dismissRename(page);
   await page.click('.tree-button[data-path="Find.md"]');
   await page.waitForSelector(".note-body");
@@ -11578,6 +11650,20 @@ await test("in a PDF in the page only the found letters are marked, and the word
   assert.ok(await page.evaluate(() => [...document.querySelectorAll(".pdf-text span")].some((s) => s.textContent === "Page 2" && !s.children.length)), "the words are put back as they were");
 }, ctxOpts);
 
+await test("find in a PDF finds a phrase the PDF cuts into pieces, and marks it whole", async (page) => {
+  await findOpen(page, "Intro\n\n![Lecture](attachments/n.pdf)\n", { pdf: true, cut: true });
+  await findKey(page);
+  await page.keyboard.type("3 layers");
+  await waitFindStatus(page, "1 of 1");
+  await page.waitForSelector(".pdf-hit-current");
+  assert.equal(await page.locator(".pdf-hit").count(), 3, "one mark in each of the three pieces the PDF reports: the 3, the space and the word");
+  assert.equal(await page.locator(".pdf-hit").allTextContents().then((t) => t.join("")), "3 layers");
+  await page.keyboard.type(" x");
+  await waitFindStatus(page, "No matches");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".pdf-hit").count(), 0);
+}, ctxOpts);
+
 await test("a PDF in the page can be made narrower with its side handle; the width is saved and comes back", async (page) => {
   await findOpen(page, "Intro\n\n![Lecture](attachments/n.pdf)\n", { pdf: true });
   await page.hover(".pdf-block");
@@ -11640,6 +11726,30 @@ await test("the words of PDF pages added as pictures, and the pictures' descript
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(".image-find-hit").count(), 0);
   assert.equal(await page.locator(".image-alt-marks:not([hidden])").count(), 0);
+});
+
+// 0.8.9, found by the owner: "3 layers" was not found on a slide where the PDF keeps "Muscularis: 3"
+// and "layers" as two pieces of text.
+await test("a phrase the PDF cuts into pieces is found on the picture of its page, as one box", async (page) => {
+  await slashPdf(page, { name: "Lecture 1.pdf", mimeType: "application/pdf", buffer: makePdf(1, { cut: true }) });
+  await pdfChoice(page, "Pages as images");
+  await page.waitForFunction(() => document.querySelectorAll(".image-block").length === 1);
+  await page.waitForFunction(() => !document.querySelector("#pdfBox").open);
+  await findKey(page);
+  await page.keyboard.type("3 layers");
+  await waitFindStatus(page, "1 of 1");
+  await page.waitForSelector(".image-find-hit.find-hit-current");
+  assert.equal(await page.locator(".image-find-hit").count(), 1, "one box, not one for each piece");
+  const wide = await page.evaluate(() => {
+    const hit = document.querySelector(".image-find-hit.find-hit-current").getBoundingClientRect();
+    const pic = document.querySelector(".image-find-hit").closest(".image-sizer").getBoundingClientRect();
+    return hit.width > pic.width * 0.1 && hit.width < pic.width * 0.5;
+  });
+  assert.ok(wide, "the box covers the words 3 layers");
+  await page.keyboard.type("x");
+  await waitFindStatus(page, "No matches");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".image-find-hit").count(), 0);
 });
 
 // 0.6.9, found by the owner in a screen recording: marks stayed on the PDF pictures and their
@@ -13176,6 +13286,121 @@ await test("calendar: an all-day event over several days is one bar in the week"
   assert.deepEqual(await page.locator("#calendarPage .wk-allday .wk-chip:not(.wk-spacer)").allTextContents(), ["Week 5", "", "", "", ""]);
 }, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
 
+await test("calendar: an all-day event over several days is one bar in the month too", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-grid");
+  // Monday to Friday of this week; the month view is open.
+  const days = await page.evaluate(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const two = (n) => String(n).padStart(2, "0");
+    const at = (add) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + add); return `${x.getFullYear()}${two(x.getMonth() + 1)}${two(x.getDate())}`; };
+    return { monday: at(0), saturday: at(5) };
+  });
+  const text = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:week@example.local\r\nSUMMARY:Week 5\r\nDTSTART;VALUE=DATE:${days.monday}\r\nDTEND;VALUE=DATE:${days.saturday}\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:one@example.local\r\nSUMMARY:Dentist\r\nDTSTART;VALUE=DATE:${days.monday}\r\nDTEND;VALUE=DATE:${days.monday.slice(0, 6)}${String(Number(days.monday.slice(6)) + 1).padStart(2, "0")}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+  const address = "https://calendar.example.local/private/secret-token/weeks.ics";
+  await page.evaluate(([a, body]) => { window.__mock.calendarTexts[a] = body; }, [address, text]);
+  await page.click("#calendarImport");
+  await page.fill("#eventBox input[aria-label='Address']", address);
+  await page.click("#eventBox >> text=Add calendar");
+  await page.waitForSelector("#eventBox .subs-row");
+  await page.click("#eventBox button[aria-label='Close']");
+  await page.waitForSelector("#calendarPage .cal-month .cal-bar");
+  assert.equal(await page.locator("#calendarPage .cal-month .cal-bar").count(), 5, "one piece of the bar on each of the five days");
+  assert.equal(await page.locator("#calendarPage .cal-month .cal-bar.is-after").count(), 4);
+  assert.equal(await page.locator("#calendarPage .cal-month .cal-bar.is-before").count(), 4);
+  assert.equal(await page.locator("#calendarPage .cal-month .is-movable").count(), 0, "events from the internet cannot be moved");
+  assert.deepEqual(await page.locator("#calendarPage .cal-month .cal-bar").allTextContents(), ["Week 5", "", "", "", ""], "the name once, on the first day");
+  // The pieces meet, so it reads as one bar across the lines between the days.
+  const joined = await page.evaluate(() => {
+    const bars = [...document.querySelectorAll(".cal-month .cal-bar")].map((bar) => bar.getBoundingClientRect());
+    return bars.slice(1).every((box, i) => box.left <= bars[i].right + 0.5 && box.top === bars[i].top);
+  });
+  assert.ok(joined);
+  // A one-day event is a plain chip after the bar, in the same cell.
+  assert.equal(await page.locator("#calendarPage .cal-month .cal-chip:not(.cal-bar):not(.cal-spacer)", { hasText: "Dentist" }).count(), 1);
+  // The bar's place is kept on a day with the bar and an event, so the other days' bars line up.
+  const sameTop = await page.evaluate(() => new Set([...document.querySelectorAll(".cal-month .cal-bar")].map((bar) => bar.getBoundingClientRect().top)).size);
+  assert.equal(sameTop, 1);
+}, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
+
+const today0 = () => new Date().toLocaleDateString("sv-SE");
+
+await test("calendar: dragging an event in the week moves it to another time and day, and keeps its length", async (page) => {
+  await page.waitForSelector("#openCalendar");
+  await page.click("#openCalendar");
+  await page.click("#calendarPage >> text=Week");
+  await page.waitForSelector("#calendarPage .wk-event");
+  const box = await page.locator("#calendarPage .wk-event").boundingBox();
+  // Another day of the same week: the next one, or the one before on the last day.
+  const target = await page.evaluate(() => {
+    const columns = [...document.querySelectorAll(".wk-column")];
+    const at = columns.findIndex((c) => c.classList.contains("is-today"));
+    const other = columns[at === 6 ? 5 : at + 1];
+    const r = other.getBoundingClientRect();
+    return { x: r.left + r.width / 2, date: other.dataset.column };
+  });
+  await page.mouse.move(box.x + box.width / 2, box.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(target.x, box.y + 10 + 96, { steps: 8 });
+  // While it moves it shows the time it would have.
+  assert.match(await page.locator("#calendarPage .wk-event.is-dragging").innerText(), /10:00–11:00/);
+  await page.mouse.up();
+  await page.waitForFunction((d) => window.__mock.files.get("Calendar/Lecture.md")?.includes(`date: ${d}`), target.date);
+  assert.equal((await files(page))["Calendar/Lecture.md"], `---\ndate: ${target.date}\nstart: "10:00"\nend: "11:00"\n---\n`);
+  // Letting go did not open the box.
+  assert.equal(await page.locator("#eventBox[open]").count(), 0);
+  // A press without a move still opens the box.
+  await page.waitForSelector("#calendarPage .wk-event:not(.is-dragging)");
+  await page.locator("#calendarPage .wk-event").click();
+  await page.waitForSelector("#eventBox[open]");
+}, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "08:00"\nend: "09:00"\n---\n` } });
+
+await test("calendar: dragging an event in the month to another day moves it", async (page) => {
+  await page.waitForSelector("#openCalendar");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-month .cal-chip");
+  const target = await page.evaluate((today) => {
+    const cells = [...document.querySelectorAll(".cal-month .cal-day")];
+    const at = cells.findIndex((c) => c.dataset.date === today);
+    const other = cells[at + 1] || cells[at - 1];
+    const r = other.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height - 8, date: other.dataset.date };
+  }, today0());
+  const chip = await page.locator("#calendarPage .cal-month .cal-chip", { hasText: "Lecture" }).boundingBox();
+  await page.mouse.move(chip.x + chip.width / 2, chip.y + chip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x, target.y, { steps: 8 });
+  assert.equal(await page.locator("#calendarPage .cal-day.is-drop").getAttribute("data-date"), target.date, "the day it would land on is outlined");
+  await page.mouse.up();
+  await page.waitForFunction((d) => window.__mock.files.get("Calendar/Lecture.md")?.includes(`date: ${d}`), target.date);
+  // The time stays; nothing else of the page is touched.
+  assert.equal((await files(page))["Calendar/Lecture.md"], `---\ndate: ${target.date}\nstart: "08:00"\n---\n\nNotes here\n`);
+  assert.equal(await page.locator("#calendarPage .cal-day.is-drop").count(), 0, "the outline goes");
+  assert.equal(await page.locator("#calendarPage .is-dragging").count(), 0);
+}, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "08:00"\n---\n\nNotes here\n` } });
+
+await test("calendar: Escape while dragging leaves the event where it was", async (page) => {
+  await page.waitForSelector("#openCalendar");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-month .cal-chip");
+  const target = await page.evaluate((today) => {
+    const cells = [...document.querySelectorAll(".cal-month .cal-day")];
+    const at = cells.findIndex((c) => c.dataset.date === today);
+    const r = (cells[at + 1] || cells[at - 1]).getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height - 8 };
+  }, today0());
+  const chip = await page.locator("#calendarPage .cal-month .cal-chip", { hasText: "Lecture" }).boundingBox();
+  await page.mouse.move(chip.x + chip.width / 2, chip.y + chip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x, target.y, { steps: 6 });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  assert.equal((await files(page))["Calendar/Lecture.md"], `---\ndate: ${today0()}\nstart: "08:00"\n---\n`);
+}, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "08:00"\n---\n` } });
+
 await test("calendar: pressing an event with a linked page opens the page, for own and internet events", async (page) => {
   await page.waitForSelector("#tree .tree-button");
   await page.click("#openCalendar");
@@ -13201,6 +13426,18 @@ await test("calendar: pressing an event with a linked page opens the page, for o
   assert.match(await page.inputValue("#title"), /Alpha/);
   assert.match(await page.evaluate(() => window.__mock.folderIconsText()), /"page":"Alpha"/);
 }, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
+
+await test("calendar: an internet calendar added on another device shows up here and is read", async (page) => {
+  await page.waitForSelector("#openCalendar");
+  const today = await todayIso(page);
+  const address = "https://calendar.example.local/private/secret-token/basic.ics";
+  await page.evaluate(([a, text]) => {
+    window.__mock.calendarTexts[a] = text;
+    window.__mock.otherCalendars = [{ id: "bbbbbbbbbbbbbbbb", name: "From the laptop", colour: "", url: a }];
+  }, [address, calendarFile(today)]);
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-event:not([data-preview])");
+}, { settings: calendarUser(), timezoneId: "Europe/Amsterdam" });
 
 // Screenshots of the screens added in 0.8.5; SHOTS_DIR_085 picks only these.
 const shots085 = process.env.SHOTS_DIR_085 || shots;
@@ -13366,6 +13603,47 @@ if (shots087) {
     await page.click("#settings >> text=Look");
     await page.locator("#settings .layout-settings, #settings .maker-button >> nth=0").first().scrollIntoViewIfNeeded().catch(() => {});
     await page.screenshot({ path: `${shots087}/v087-${scheme}-4-settings-look.png` });
+    await context.close();
+  }
+}
+
+// Screenshots of the screens changed in 0.8.9, light and dark; SHOTS_DIR_089 picks only these.
+const shots089 = process.env.SHOTS_DIR_089;
+if (shots089) {
+  for (const scheme of ["light", "dark"]) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: scheme, timezoneId: "Europe/Amsterdam" });
+    const settings = calendarUser({ home: { on: true, widgets: { week: true, today: true, recent: true, favourites: true } } });
+    await context.addInitScript((text) => { window.__seedSettings = text; }, JSON.stringify(settings));
+    await context.addInitScript(() => { window.__seedFiles = { "Alpha.md": "a\n", "Beta.md": "b\n" }; });
+    await context.addInitScript({ path: path.join(here, "mock-backend.js") });
+    const page = await context.newPage();
+    await page.route("https://**/*", (route) => route.abort());
+    await page.goto(url);
+    await page.waitForSelector("#homePage:not([hidden])");
+    await page.screenshot({ path: `${shots089}/v089-${scheme}-1-home-button.png` });
+    await page.locator("#tree .tree-button", { hasText: "Beta" }).click({ button: "right" });
+    await page.waitForSelector(".context-menu");
+    await page.screenshot({ path: `${shots089}/v089-${scheme}-2-move-menu.png` });
+    await page.keyboard.press("Escape");
+    await page.click("#openCalendar");
+    await page.waitForSelector("#calendarPage .cal-grid");
+    const days = await page.evaluate(() => {
+      const d = new Date();
+      d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+      const two = (n) => String(n).padStart(2, "0");
+      const at = (add) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + add); return `${x.getFullYear()}${two(x.getMonth() + 1)}${two(x.getDate())}`; };
+      return { monday: at(0), saturday: at(5) };
+    });
+    const text = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:week@example.local\r\nSUMMARY:Exam week\r\nDTSTART;VALUE=DATE:${days.monday}\r\nDTEND;VALUE=DATE:${days.saturday}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+    const address = "https://calendar.example.local/private/secret-token/weeks.ics";
+    await page.evaluate(([a, body]) => { window.__mock.calendarTexts[a] = body; }, [address, text]);
+    await page.click("#calendarImport");
+    await page.fill("#eventBox input[aria-label='Address']", address);
+    await page.click("#eventBox >> text=Add calendar");
+    await page.waitForSelector("#eventBox .subs-row");
+    await page.click("#eventBox button[aria-label='Close']");
+    await page.waitForSelector("#calendarPage .cal-month .cal-bar");
+    await page.screenshot({ path: `${shots089}/v089-${scheme}-3-month-bar.png` });
     await context.close();
   }
 }

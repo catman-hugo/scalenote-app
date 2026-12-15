@@ -1,6 +1,6 @@
 [package]
 name = "scalenote"
-version = "0.8.8"
+version = "0.8.9"
 license = "AGPL-3.0-or-later"
 description = "ScaleNote: a local-first markdown note app."
 edition = "2021"
@@ -47,6 +47,9 @@ tauri-plugin-updater = "=2.14.1"
 tauri-plugin-single-instance = "=2.5.5"
 # The optional shortcut that opens a new page from anywhere (0.6.6), off until switched on.
 tauri-plugin-global-shortcut = "=2.4.1"
+# Remembers the window's size, place and whether it was maximised, so the program opens the way
+# it was closed, also after it restarted itself to finish an update (0.8.9). Desktop only.
+tauri-plugin-window-state = "=2.5.0"
 
 # Asks GTK which device a pointer event came from, so a pen works on Linux (src/penbridge.rs).
 # The same version Tauri itself uses.

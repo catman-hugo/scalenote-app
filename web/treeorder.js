@@ -67,6 +67,35 @@ export function withPlacement(parsed, folder, current, moved, place, ref) {
 }
 
 /**
+ * The name next to `name` in `shown` (the names of a folder as they are shown), one place up
+ * (`step` -1) or down (1). Names in `fixed` stay where they are (the folders pinned to the top),
+ * so they are never a neighbour. Null at either end, or when `name` is not in the list.
+ */
+export function neighbourOf(shown, name, step, fixed = []) {
+  const movable = shown.filter((n) => !fixed.includes(n));
+  const at = movable.indexOf(name);
+  const next = at === -1 ? undefined : movable[at + step];
+  return next === undefined ? null : next;
+}
+
+/**
+ * The file text after `name` moved one place up or down in `folder` (0.8.9). It is the same as
+ * putting it before or after its neighbour, so what is shown now becomes the list and only
+ * these two entries change place. Null when there is nowhere to move it.
+ */
+export function withStep(parsed, folder, shown, name, step, fixed = []) {
+  const neighbour = neighbourOf(shown, name, step, fixed);
+  if (neighbour === null) return null;
+  return withPlacement(parsed, folder, shown, name, step < 0 ? "before" : "after", neighbour);
+}
+
+/** The file text after the hand-set order of `folder` was dropped, so it lists by name again. Null when it had none. */
+export function withoutOrder(parsed, folder) {
+  if (parsed.readOnly || !ordersOf(parsed).has(folder)) return null;
+  return withEntryFields(parsed, orderKey(folder), () => null);
+}
+
+/**
  * The file text after an entry was renamed or moved from `from` to `to`: its name changes (or
  * goes) in the list of the folder it was in and the list of the folder it is in now, and the
  * lists of the folders inside a moved folder follow it. Null when nothing needs to change.

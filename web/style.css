@@ -2658,7 +2658,7 @@ button.storage-row:hover { background: var(--bg-hover); }
 .calendar-page { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; padding: var(--space-2) var(--space-4) var(--space-2); container: calendar / inline-size; }
 .calendar-page[hidden] { display: none; }
 .view-title { border-color: transparent !important; }
-#openCalendar[aria-current="page"] { background: var(--accent-soft); }
+#openCalendar[aria-current="page"], #openHome[aria-current="page"] { background: var(--accent-soft); }
 .cal-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-2); }
 .cal-head h2 { margin: 0; font-size: var(--text-l); }
 .cal-turns, .cal-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
@@ -2689,6 +2689,17 @@ button.storage-row:hover { background: var(--bg-hover); }
 .cal-day.is-chosen { background: var(--accent-soft); }
 .cal-chip, .cal-more { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-more { color: var(--text-soft); }
+/* A bar over several days in the month: the chip runs across the cell's padding and the line
+   between cells, like the bar of the week view. A part with no name still has a line's height. */
+.cal-spacer { visibility: hidden; }
+/* Moving an event by dragging it: it can be taken, it dims while it moves, and the day it would
+   land on is outlined. Nothing moves for the eye apart from the event itself. */
+.is-movable { cursor: grab; }
+.is-movable.is-dragging { cursor: grabbing; opacity: 0.75; z-index: 3; touch-action: none; user-select: none; }
+.is-drop { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cal-bar.is-after::before { content: "\00a0"; }
+.cal-bar.is-before { margin-right: calc(-1 * var(--space-2) - 1px); border-top-right-radius: 0; border-bottom-right-radius: 0; position: relative; z-index: 1; }
+.cal-bar.is-after { margin-left: calc(-1 * var(--space-2) - 1px); border-left-color: transparent; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 
 /* An event's colour is a bar at its side and a light fill, so text stays readable in every theme.
    --event is set per event; without one the accent colour is used. */

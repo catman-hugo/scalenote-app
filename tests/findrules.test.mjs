@@ -2,7 +2,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FIND_LIMIT, findAll, foldText, orderHits } from "../web/findrules.js";
+import { FIND_LIMIT, findAcross, findAll, foldText, orderHits } from "../web/findrules.js";
 
 test("findAll ignores case, trims the word and does not overlap hits", () => {
   assert.deepEqual(findAll("Hello hello HELLO", "  Hello "), [
@@ -42,4 +42,22 @@ test("orderHits puts text and PDF hits in reading order", () => {
     { kind: "text", index: 1 },
   ]);
   assert.deepEqual(orderHits([], [{ pos: 1, count: 0 }]), []);
+});
+
+test("findAcross reads the pieces as one run of text, so a hit may reach over a cut", () => {
+  assert.deepEqual(findAcross(["Muscularis: 3", " ", "layers"], "3 layers"), [
+    [{ piece: 0, start: 12, end: 13 }, { piece: 1, start: 0, end: 1 }, { piece: 2, start: 0, end: 6 }],
+  ]);
+  assert.deepEqual(findAcross(["Mus", "cularis"], "MUSCULARIS"), [[{ piece: 0, start: 0, end: 3 }, { piece: 1, start: 0, end: 7 }]]);
+  assert.deepEqual(findAcross(["a cat", "b cat"], "cat"), [[{ piece: 0, start: 2, end: 5 }], [{ piece: 1, start: 2, end: 5 }]]);
+});
+
+test("findAcross lets a space match no space or a non-breaking one, and takes the query literally", () => {
+  assert.equal(findAcross(["layers", "mix"], "layers mix").length, 1);
+  assert.equal(findAcross(["a\u00a0b"], "a b").length, 1);
+  assert.equal(findAcross(["a (b) c"], "(b)").length, 1);
+  assert.equal(findAcross(["xzy"], "x.y").length, 0);
+  assert.deepEqual(findAcross(["abc"], "   "), []);
+  assert.deepEqual(findAcross(["abc"], undefined), []);
+  assert.equal(findAcross(["a".repeat(50)], "a", 7).length, 7, "stops at the limit");
 });

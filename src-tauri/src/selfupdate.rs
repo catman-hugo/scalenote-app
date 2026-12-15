@@ -139,7 +139,15 @@ pub async fn install_update(app: AppHandle, version: String) -> Result<(), Strin
             .await;
         match result {
             // Windows has already closed by now; on Linux the new version is in place.
-            Ok(()) => app.restart(),
+            Ok(()) => {
+                // A restart does not close the window the usual way, so the size and place are
+                // saved here; the program then opens just as it was (window state, 0.8.9).
+                use tauri_plugin_window_state::AppHandleExt;
+                if let Err(error) = app.save_window_state(crate::window_flags()) {
+                    warn(&app, &format!("window state not saved: {error}"));
+                }
+                app.restart()
+            }
             Err(tauri_plugin_updater::Error::PackageInstallFailed) => Err("install".to_string()),
             Err(error) => {
                 warn(&app, &format!("download or install failed: {error}"));

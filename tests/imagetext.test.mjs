@@ -40,6 +40,33 @@ test("a hit on a picture covers about the typed letters, not the whole piece", (
   assert.equal(hitsOnPicture(Array(10).fill(many[0]), "a").length, LIMITS.hits);
 });
 
+test("a hit on a picture reaches over the cut between two pieces of a line, as one box", () => {
+  // Like a real slide: "Muscularis: 3" and "layers" are separate pieces, side by side.
+  const items = [
+    { text: "Muscularis: 3", x: 0.1, y: 0.2, w: 0.26, h: 0.03 },
+    { text: "layers", x: 0.38, y: 0.2, w: 0.12, h: 0.03 },
+    { text: "mix food", x: 0.52, y: 0.2, w: 0.16, h: 0.03 },
+  ];
+  const hits = hitsOnPicture(items, "3 layers");
+  assert.equal(hits.length, 1);
+  assert.ok(Math.abs(hits[0].x - (0.1 + 0.26 * 12 / 13)) < 1e-9, JSON.stringify(hits[0]));
+  assert.ok(Math.abs(hits[0].x + hits[0].w - 0.5) < 1e-9, "the box ends after the last letter of layers");
+  assert.equal(hits[0].more, undefined);
+  assert.equal(hitsOnPicture(items, "muscularis: 3 l").length, 1, "typing on keeps the hit");
+  assert.equal(hitsOnPicture(items, "3 layers x").length, 0);
+});
+
+test("a hit that goes on to the next line has a box on each line", () => {
+  const items = [
+    { text: "digestive", x: 0.1, y: 0.2, w: 0.2, h: 0.03 },
+    { text: "juices", x: 0.1, y: 0.25, w: 0.12, h: 0.03 },
+  ];
+  const [hit] = hitsOnPicture(items, "digestive juices");
+  assert.equal(hit.y, 0.2);
+  assert.equal(hit.more.length, 1);
+  assert.equal(hit.more[0].y, 0.25);
+});
+
 test("a PDF's width follows its side handle, stays between the smallest width and the page, and full width writes nothing", () => {
   assert.equal(pdfWidthAfter(800, -100, 1, 900), 600, "the right handle moved left by 100 makes it 200 narrower");
   assert.equal(pdfWidthAfter(800, 100, -1, 900), 600, "the left handle moved right does the same");

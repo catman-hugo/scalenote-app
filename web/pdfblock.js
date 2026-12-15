@@ -211,8 +211,11 @@ export const PdfBlock = Node.create({
         if (find) {
           find.hits.forEach((hit, k) => {
             if (hit.page !== page.n) return;
-            if (!byPiece.has(hit.piece)) byPiece.set(hit.piece, []);
-            byPiece.get(hit.piece).push({ ...hit, k });
+            // A hit over a cut between two pieces is marked in each of them, as one hit.
+            for (const part of hit.parts || [hit]) {
+              if (!byPiece.has(part.piece)) byPiece.set(part.piece, []);
+              byPiece.get(part.piece).push({ start: part.start, end: part.end, k });
+            }
           });
         }
         page.textDivs.forEach((div, i) => {

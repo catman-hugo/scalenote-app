@@ -81,6 +81,30 @@ test("findInPages finds every hit in reading order and ignores case", () => {
   ]);
 });
 
+test("findInPages finds a phrase that a PDF has cut into several pieces", () => {
+  // From a real lecture slide: the look changes after "3", so " layers" is a piece of its own.
+  const pages = [["Muscularis: 3", " layers", " mix food"]];
+  assert.deepEqual(findHits(pages, "3 layers"), [
+    { page: 1, piece: 0, start: 12, end: 13, parts: [{ piece: 0, start: 12, end: 13 }, { piece: 1, start: 0, end: 7 }] },
+  ]);
+  assert.equal(findHits(pages, "muscularis: 3 l").length, 1, "typing on does not lose the hit");
+  assert.equal(findHits(pages, "layers mix").length, 1);
+});
+
+test("findInPages matches a space with no space, with a non-breaking space, and a word cut in two", () => {
+  assert.equal(findHits([["layers", "mix"]], "layers mix").length, 1, "a line break gives pieces with no space between");
+  assert.equal(findHits([["a\u00a0b"]], "a b").length, 1);
+  const cut = findHits([["Mus", "cularis"]], "muscularis");
+  assert.equal(cut.length, 1);
+  assert.deepEqual(cut[0].parts, [{ piece: 0, start: 0, end: 3 }, { piece: 1, start: 0, end: 7 }]);
+});
+
+test("findInPages treats the letters of the query as letters, not as a pattern", () => {
+  assert.deepEqual(findHits([["a (b) c", "x.y"]], "(b)"), [{ page: 1, piece: 0, start: 2, end: 5 }]);
+  assert.equal(findHits([["xzy"]], "x.y").length, 0);
+  assert.equal(findHits([["a+b"]], "a+b").length, 1);
+});
+
 test("findInPages gives nothing for an empty word and stops at the limit", () => {
   assert.deepEqual(findHits([["abc"]], "   "), []);
   assert.deepEqual(findHits([["abc"]], undefined), []);

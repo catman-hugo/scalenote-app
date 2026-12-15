@@ -14,6 +14,8 @@
 import { nativePen, onPinch, penPressure, tipOnly } from "./penbridge.js";
 import { toggledTool } from "./penkeys.js";
 import { holdTouches } from "./touchhold.js";
+import { createTapCounter, isTap } from "./pentaps.js";
+import { openContextMenu } from "./contextmenu.js";
 import {
   DEFAULT_PEN_WIDTH, DrawingHistory, HIGHLIGHT_FACTOR, parseWidth, widthText, LIMITS, MARGIN_X, NOTE, PAGE_COLOURS, PAPERS, PEN_COLOURS, PEN_WIDTHS, SHAPES, nearestWidthStop, snapToGrid,
   arrowHead, boundsOf, boxOf, canAddItem, canMove, drawnWidth, ellipseOutline, emptyCanvas, tidyStroke,
@@ -666,7 +668,9 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
 
   // Pastes the copy next to where it was copied from, or in the middle of the screen when that
   // place is not on screen. The pasted items are selected, so they can be moved at once.
-  function pasteCopied() {
+  // `at` is a point on the sheet (world coordinates): the copy then lands centred there. Without
+  // it the copy goes next to where it came from (the bar and the Paste button).
+  function pasteCopied(at) {
     if (state.readOnly || state.gesture || !copied) return;
     commitNote();
     const items = JSON.parse(JSON.stringify(copied.items));
@@ -680,8 +684,9 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     const onScreen = from.maxX > corner.x && from.minX < far.x && from.maxY > corner.y && from.minY < far.y;
     pastes += 1;
     const step = (PASTE_STEP * pastes) / state.view.scale;
-    let dx = onScreen ? step : middle.x - (from.minX + from.maxX) / 2;
-    let dy = onScreen ? step : middle.y - (from.minY + from.maxY) / 2;
+    const target = at || (onScreen ? null : middle);
+    let dx = target ? target.x - (from.minX + from.maxX) / 2 : step;
+    let dy = target ? target.y - (from.minY + from.maxY) / 2 : step;
     if (!canMove(items, dx, dy)) dx = dy = 0;
     for (const item of items) moveItem(item, dx, dy);
     state.canvas.items.push(...items);
@@ -1744,7 +1749,49 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
   surface.addEventListener("pointerup", pen.up);
   surface.addEventListener("pointercancel", pen.cancel);
   // Nothing in the sheet may show the system menu: a pen's long press would open it mid-stroke.
-  surface.addEventListener("contextmenu", (event) => event.preventDefault());
+  // The sheet's own menu opens instead for a right click with a mouse and for three taps of a
+  // pen (0.8.9), so a copy can be pasted anywhere, also on a tablet that has no right button.
+  let lastPointer = "";
+  surface.addEventListener("pointerdown", (event) => {
+    lastPointer = event.pointerType === "mouse" && nativePen(event) ? "pen" : event.pointerType;
+  }, true);
+  surface.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    // A pen's barrel button or long press also ends up here: only a real mouse opens the menu.
+    if (lastPointer === "mouse") openSheetMenu(event.clientX, event.clientY);
+  });
+  function openSheetMenu(clientX, clientY) {
+    if (state.readOnly || state.tool === "hand") return;
+    const box = surface.getBoundingClientRect();
+    const here = toWorld(clientX - box.left, clientY - box.top);
+    const items = [];
+    if (copied) items.push({ label: t.pasteHere, run: () => pasteCopied(here) });
+    if (state.selection.length) {
+      items.push({ label: t.copyShort, run: () => copySelection() });
+      items.push({ label: t.deleteShort, run: () => deleteSelection() });
+    }
+    if (items.length) openContextMenu(clientX, clientY, items, { returnFocus: surface, label: t.sheetMenu });
+  }
+  // Three quick taps of a pen in one place. Each tap of a drawing pen leaves a dot, so those
+  // dots are taken back (undo) before the menu opens.
+  const penTaps = createTapCounter();
+  let penDown = null;
+  surface.addEventListener("pointerdown", (event) => {
+    const pen = event.pointerType === "pen" || nativePen(event);
+    penDown = pen ? { x: event.clientX, y: event.clientY, time: event.timeStamp, items: state.canvas.items.length, id: event.pointerId } : null;
+    if (!pen) penTaps.reset();
+  });
+  surface.addEventListener("pointerup", (event) => {
+    const down = penDown;
+    penDown = null;
+    if (!down || down.id !== event.pointerId || state.readOnly) return;
+    const up = { x: event.clientX, y: event.clientY, time: event.timeStamp };
+    if (!isTap(down, up)) return penTaps.reset();
+    down.added = state.canvas.items.length - down.items;
+    if (!penTaps.tap({ ...up, added: Math.max(0, down.added) })) return;
+    for (const count of penTaps.lastAdded()) for (let n = 0; n < count; n += 1) undo();
+    openSheetMenu(up.x, up.y);
+  });
   surface.addEventListener(
     "wheel",
     (event) => {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyChange, calendarName, isCalendarsText, occurrences, parseCalendars, writeCalendars, cleanTime, addDays, addMonths, draggedTimes, eventColour, layoutDay, lengthText, isEventPath, monthWeeks, parseDate, parseEvent, sortEvents, weekOf, writeEvent } from "../web/calendarrules.js";
+import { applyChange, calendarName, isCalendarsText, occurrences, parseCalendars, writeCalendars, cleanTime, addDays, addMonths, draggedTimes, eventColour, layoutDay, lengthText, isEventPath, monthWeeks, parseDate, parseEvent, sortEvents, weekOf, writeEvent, movedTimes } from "../web/calendarrules.js";
 import { dailyPath, fromTemplate, isoDate, templatesIn } from "../web/daynotes.js";
 
 test("dates: real ones only, and day arithmetic over months and years", () => {
@@ -150,4 +150,14 @@ test("the list of calendars reads back, and a page of the person's own is not on
   assert.equal(calendarName('  A: "b"\n '), "A 'b'");
   assert.equal(eventColour({ color: "", folder: "" }, [], () => "", "teal"), "teal");
   assert.equal(eventColour({ color: "", folder: "S" }, [], () => "red", "teal"), "red");
+});
+
+test("moving an event by minutes snaps to the grid, keeps its length and stays inside the day", () => {
+  assert.deepEqual(movedTimes("08:00", "09:30", 120), { start: "10:00", end: "11:30" });
+  assert.deepEqual(movedTimes("08:00", "09:30", -50), { start: "07:15", end: "08:45" }, "50 minutes snap to 45");
+  assert.deepEqual(movedTimes("08:00", "", 20), { start: "08:15", end: "" }, "no end stays no end");
+  assert.deepEqual(movedTimes("00:30", "01:30", -600), { start: "00:00", end: "01:00" }, "not before midnight");
+  assert.deepEqual(movedTimes("22:00", "23:00", 600), { start: "22:59", end: "23:59" }, "not after the end of the day");
+  assert.deepEqual(movedTimes("23:00", "01:00", 60), { start: "23:59", end: "01:00" }, "a night keeps its end");
+  assert.deepEqual(movedTimes("08:00", "09:00", 0), { start: "08:00", end: "09:00" });
 });

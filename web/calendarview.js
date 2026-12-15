@@ -2,7 +2,7 @@
 // view with the hours of the day: drag over them to make an event of that length. In a narrow
 // window the week is a list of days instead.
 
-import { addDays, addMonths, applyChange, DEFAULT_LENGTH, draggedTimes, eventColour, layoutDay, minutesOf, monthWeeks, occurrences, SNAP, timeAt, weekOf } from "./calendarrules.js";
+import { addDays, addMonths, applyChange, DEFAULT_LENGTH, draggedTimes, eventColour, layoutDay, minutesOf, monthWeeks, movedTimes, occurrences, SNAP, timeAt, weekOf } from "./calendarrules.js";
 import { baseName, button, iconButton, make, resolveLink, say } from "./caldom.js";
 import { openEventBox } from "./eventbox.js";
 import { openSubscribedEvent, openSubscriptions } from "./subsbox.js";
@@ -35,6 +35,30 @@ const timeText = (event) => (event.start ? (event.end ? `${event.start}–${even
  * `readOnly: true`; they open in a box that cannot change them.
  * `state` remembers the view, the chosen day and the scroll position while the app runs.
  */
+// Two entries are the same event on neighbouring days when name, calendar and source are the same
+// (an event of several days is one event on each of its days).
+const eventKey = (event) => `${event.calendar}|${event.uid || ""}|${event.title}`;
+
+/**
+ * The keys of the all-day events that run over more than one day among `days` (in order): they
+ * are on a day and on the day before it. The month shows these as bars (0.8.9).
+ */
+export function multiDayKeys(days, byDate) {
+  const keys = new Set();
+  let before = new Set();
+  for (const date of days) {
+    const today = new Set();
+    for (const event of byDate.get(date) || []) {
+      if (event.start) continue;
+      const key = eventKey(event);
+      today.add(key);
+      if (before.has(key)) keys.add(key);
+    }
+    before = today;
+  }
+  return keys;
+}
+
 /**
  * The all-day events of a week, placed so an event on neighbouring days is one run in one lane.
  * Returns lanes: each a list of runs { from, to (day numbers 0-6), byDay: Map date -> event }.
@@ -47,7 +71,7 @@ export function allDayLanes(days, byDate) {
   days.forEach((date, index) => {
     const seen = new Set();
     for (const event of (byDate.get(date) || []).filter((item) => !item.start)) {
-      const key = `${event.calendar}|${event.uid || ""}|${event.title}`;
+      const key = eventKey(event);
       if (seen.has(key)) {
         runs.push({ from: index, to: index, byDay: new Map([[date, event]]) });
         continue;
@@ -139,7 +163,15 @@ export function openCalendar(page, editor, api, state) {
 
   // Shift held at the press: the box opens even for an event that has a page.
   let shiftHeld = false;
-  page.addEventListener("click", (e) => { shiftHeld = e.shiftKey; }, true);
+  // Letting go of a dragged event must not also press whatever is under the pointer.
+  let justDragged = false;
+  page.addEventListener("click", (e) => {
+    shiftHeld = e.shiftKey;
+    if (justDragged) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, true);
 
   // The page an event is linked to, if it has one that can be opened: pressing the event goes
   // there straight away (0.8.6). Shift and the box's own button still give the box.
@@ -153,6 +185,7 @@ export function openCalendar(page, editor, api, state) {
   }
 
   function edit(event, draft, anchor) {
+    if (justDragged) return;
     const direct = !shiftHeld && pageOf(event);
     shiftHeld = false;
     if (direct) return leave(() => api.openPage(direct));
@@ -222,9 +255,104 @@ export function openCalendar(page, editor, api, state) {
     page.querySelector(`[data-date="${date}"]`)?.focus();
   }
 
+  // ---- moving an event by dragging it (0.8.9) ----
+  // Only the person's own events move; an event from a calendar on the internet is only shown. A
+  // finger scrolls the page, so a drag is for the mouse and the pen; the box does the rest. A
+  // repeating event moves only the day that was dragged, like "only this day" in the box.
+
+  async function moveEvent(event, { date, start, end }) {
+    const base = { date, start, end, folder: event.folder, color: event.color, links: [...event.links] };
+    // A change to one day makes a new event, which needs all the fields; a plain move only the ones that change.
+    const fields = event.series ? { ...base, calendar: event.calendar, location: event.location, notes: event.notes, repeat: event.repeat, until: event.until } : base;
+    try {
+      await api.save(event, event.title, fields, Boolean(event.series));
+      state.day = date;
+    } catch (error) {
+      problem = api.failed(error);
+    }
+    await reload();
+  }
+
+  // The press, the moves and the let-go of one drag. `follow(move)` shows where it would land and
+  // gives back what to do on let-go (or null when nothing changes); `reset()` takes the marks off.
+  function dragging(node, event, follow, reset) {
+    node.classList.add("is-movable");
+    node.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.pointerType === "touch" || closed) return;
+      const from = { x: e.clientX, y: e.clientY };
+      let started = false;
+      let land = null;
+      try {
+        node.setPointerCapture(e.pointerId);
+      } catch {
+        return;
+      }
+      const end = () => {
+        node.removeEventListener("pointermove", move);
+        node.removeEventListener("pointerup", up);
+        node.removeEventListener("pointercancel", cancel);
+        document.removeEventListener("keydown", keys, true);
+        node.classList.remove("is-dragging");
+        reset();
+      };
+      const move = (m) => {
+        if (!started && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 5) return;
+        if (!started) node.classList.add("is-dragging");
+        started = true;
+        land = follow(m, from);
+      };
+      const up = () => {
+        end();
+        if (!started) return;
+        justDragged = true;
+        setTimeout(() => (justDragged = false), 0);
+        if (land) void moveEvent(event, land);
+      };
+      const cancel = () => end();
+      const keys = (k) => {
+        if (k.key === "Escape") {
+          k.preventDefault();
+          land = null;
+          end();
+        }
+      };
+      node.addEventListener("pointermove", move);
+      node.addEventListener("pointerup", up);
+      node.addEventListener("pointercancel", cancel);
+      // On the page, not the entry: a chip is not something the keyboard can be on.
+      document.addEventListener("keydown", keys, true);
+    });
+  }
+
+  // An entry that moves to another day: the day under the pointer is outlined.
+  const DAY_PLACES = ".cal-day[data-date], .wk-head[data-date], [data-allday]";
+  function dragToDay(node, event) {
+    let over = null;
+    dragging(
+      node,
+      event,
+      (m) => {
+        const place = document.elementFromPoint(m.clientX, m.clientY)?.closest(DAY_PLACES) || null;
+        if (over !== place) {
+          over?.classList.remove("is-drop");
+          over = place;
+          over?.classList.add("is-drop");
+        }
+        const date = place?.dataset.date || place?.dataset.allday;
+        return date && date !== event.date ? { date, start: event.start, end: event.end } : null;
+      },
+      () => {
+        over?.classList.remove("is-drop");
+        over = null;
+      },
+    );
+  }
+
   // ---- month, and the week as a list on narrow screens ----
 
-  function dayCell(date, onDay) {
+  // `bars` ({ lanes, index, keys }) is given for a day of the month with room for titles: the
+  // events over several days are drawn first, as one bar across the days (0.8.9), the rest after.
+  function dayCell(date, onDay, bars = null) {
     const cell = button("", () => pick(date), "cal-day");
     cell.dataset.date = date;
     if (date === today) cell.classList.add("is-today");
@@ -234,12 +362,44 @@ export function openCalendar(page, editor, api, state) {
     cell.setAttribute("aria-label", `${longDay(date)}${onDay.length ? `, ${onDay.map((e) => e.title).join(", ")}` : ""}`);
     const number = state.view === "month" ? String(Number(date.slice(8))) : say(date, { weekday: "short", day: "numeric" });
     cell.append(make("span", "cal-number", number));
-    const shown = state.view === "month" ? onDay.slice(0, PER_DAY) : onDay;
+    // The bars come first; each takes one of the day's places, an empty one keeps the bars of the
+    // other days at the same height, and bars beyond the places are counted in "+2".
+    const barred = new Set();
+    let places = 0;
+    if (bars) {
+      const runOn = (lane) => lane.find((item) => item.from <= bars.index && bars.index <= item.to);
+      const used = bars.lanes.reduce((last, lane, at) => (runOn(lane) ? at : last), -1);
+      for (const lane of bars.lanes.slice(0, Math.min(used + 1, PER_DAY))) {
+        const run = runOn(lane);
+        const event = run?.byDay.get(date);
+        places++;
+        if (!event) {
+          cell.append(make("span", "cal-chip cal-spacer", "\u00a0"));
+          continue;
+        }
+        // The name is written on the first day of the bar in this week, as in the week view.
+        const bar = make("span", "cal-chip cal-bar", bars.index === run.from ? event.title : "");
+        if (bars.index > run.from) bar.classList.add("is-after");
+        if (bars.index < run.to) bar.classList.add("is-before");
+        cell.append(markPending(paint(bar, event), event));
+        barred.add(event);
+      }
+    }
+    const rest = bars ? onDay.filter((event) => event.start || !bars.keys.has(eventKey(event))) : onDay;
+    const shown = state.view === "month" ? rest.slice(0, Math.max(0, PER_DAY - places)) : rest;
     // The event being changed is never one of the hidden ones.
-    const edited = onDay.find((event) => changing && (event === changing || event.series === changing));
-    if (edited && !shown.includes(edited)) shown[shown.length - 1] = edited;
-    for (const event of shown) cell.append(markPending(paint(make("span", "cal-chip", event.start ? `${event.start} ${event.title}` : event.title), event), event));
-    if (onDay.length > shown.length) cell.append(make("span", "cal-more", `+${onDay.length - shown.length}`));
+    const edited = rest.find((event) => changing && (event === changing || event.series === changing));
+    if (edited && !shown.includes(edited)) {
+      if (shown.length) shown[shown.length - 1] = edited;
+      else shown.push(edited);
+    }
+    for (const event of shown) {
+      const chip = markPending(paint(make("span", "cal-chip", event.start ? `${event.start} ${event.title}` : event.title), event), event);
+      if (!event.readOnly) dragToDay(chip, event);
+      cell.append(chip);
+    }
+    const hidden = onDay.length - barred.size - shown.length;
+    if (hidden > 0) cell.append(make("span", "cal-more", `+${hidden}`));
     return cell;
   }
 
@@ -247,7 +407,13 @@ export function openCalendar(page, editor, api, state) {
     const box = make("div", `cal-grid cal-${state.view}`);
     const weeks = state.view === "month" ? monthWeeks(state.day) : [weekOf(state.day)];
     if (state.view === "month") for (const date of weeks[0]) box.append(make("span", "cal-weekday", say(date, { weekday: "short" })));
-    for (const date of weeks.flat()) box.append(dayCell(date, byDate.get(date) || []));
+    // Bars over several days only where the days are wide enough for titles.
+    const keys = state.view === "month" && !narrow ? multiDayKeys(weeks.flat(), byDate) : new Set();
+    for (const week of weeks) {
+      const barDays = new Map(week.map((date) => [date, (byDate.get(date) || []).filter((event) => !event.start && keys.has(eventKey(event)))]));
+      const lanes = keys.size ? allDayLanes(week, barDays) : [];
+      week.forEach((date, index) => box.append(dayCell(date, byDate.get(date) || [], keys.size ? { lanes, index, keys } : null)));
+    }
     return box;
   }
 
@@ -298,7 +464,34 @@ export function openCalendar(page, editor, api, state) {
     // Pressing an event must not start a drag for a new one.
     node.addEventListener("pointerdown", (e) => e.stopPropagation());
     node.addEventListener("click", (e) => e.stopPropagation());
+    if (!event.readOnly) dragBlock(node, event, from);
     return markPending(node, event);
+  }
+
+  // A timed event moves to another time and day: it follows the pointer in steps of SNAP minutes
+  // and by whole days, and shows the time it would have.
+  function dragBlock(node, event, from) {
+    const clock = node.querySelector(".wk-event-time");
+    const columns = () => [...page.querySelectorAll(".wk-column")];
+    dragging(
+      node,
+      event,
+      (m, begin) => {
+        const all = columns();
+        const origin = all.find((column) => column.dataset.column === event.date);
+        const over = all.find((column) => m.clientX >= column.getBoundingClientRect().left && m.clientX < column.getBoundingClientRect().right) || origin;
+        const times = movedTimes(event.start, event.end, ((m.clientY - begin.y) / HOUR) * 60);
+        const across = origin && over ? over.getBoundingClientRect().left - origin.getBoundingClientRect().left : 0;
+        node.style.transform = `translate(${across}px, ${((minutesOf(times.start) - from) / 60) * HOUR}px)`;
+        if (clock) clock.textContent = event.end ? `${times.start}–${times.end}` : times.start;
+        const date = over?.dataset.column || event.date;
+        return date === event.date && times.start === event.start ? null : { date, ...times };
+      },
+      () => {
+        node.style.transform = "";
+        if (clock) clock.textContent = timeText(event);
+      },
+    );
   }
 
   // Dragging down a day column marks a time; letting go opens the box for it. A finger scrolls
@@ -393,6 +586,7 @@ export function openCalendar(page, editor, api, state) {
         chip.setAttribute("aria-label", event.title);
         if (index > run.from) chip.classList.add("is-after");
         if (index < run.to) chip.classList.add("is-before");
+        if (!event.readOnly) dragToDay(chip, event);
         cell.append(markPending(paint(chip, event), event));
       }
       whole.append(cell);

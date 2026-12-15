@@ -1,7 +1,7 @@
 // The plain rules of PDF import: what a file may be, how big a page picture gets, what the
 // pictures are called. No browser or library in here, so all of it can be tested alone.
 
-import { findAll } from "./findrules.js";
+import { findAcross } from "./findrules.js";
 
 export const PDF_LIMITS = {
   // The largest PDF file: the most sync sends in one file, so every PDF reaches the other
@@ -30,20 +30,21 @@ export const TEXT_LIMITS = { itemsPerPage: 20_000, itemChars: 500, pageChars: 20
 
 /**
  * Finds `query` in the words of each page. `pages` is a list of pages, each a list of the text
- * pieces pdf.js reports (a word, a line); returns `[{ page, piece, start, end }]` in reading
- * order, one entry per hit, never more than TEXT_LIMITS.hits. `start` and `end` are the letters
- * of the hit inside its piece, so only those are marked. Case is ignored. A hit that is split
- * over two pieces is not found; that is rare for ordinary text and keeps the marked words on
- * screen exactly the ones that were counted.
+ * pieces pdf.js reports (a word, a line, a run in one font); returns
+ * `[{ page, piece, start, end }]` in reading order, one entry per hit, never more than
+ * TEXT_LIMITS.hits. `start` and `end` are the letters of the hit inside its piece, so only those
+ * are marked. Case is ignored.
+ *
+ * A hit may reach over the cut between two pieces (see findAcross). Then the entry also has
+ * `parts: [{ piece, start, end }]`, one for each piece it touches, which is what gets marked.
  */
 export function findInPages(pages, query) {
   const hits = [];
   for (let i = 0; i < pages.length; i++) {
-    const pieces = pages[i] || [];
-    for (let j = 0; j < pieces.length; j++) {
-      for (const hit of findAll(String(pieces[j]), query, TEXT_LIMITS.hits - hits.length)) hits.push({ page: i + 1, piece: j, start: hit.start, end: hit.end });
-      if (hits.length >= TEXT_LIMITS.hits) return hits;
+    for (const parts of findAcross(pages[i] || [], query, TEXT_LIMITS.hits - hits.length)) {
+      hits.push(parts.length === 1 ? { page: i + 1, ...parts[0] } : { page: i + 1, ...parts[0], parts });
     }
+    if (hits.length >= TEXT_LIMITS.hits) return hits;
   }
   return hits;
 }

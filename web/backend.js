@@ -36,6 +36,7 @@ export const backend = {
   calsubRemove: (id) => call("calsub_remove", { id }),
   // The last copy of a calendar (the file's text), or null.
   calsubRead: (id) => call("calsub_read", { id }),
+  calsubSync: () => call("calsub_sync"),
   // Things shared from outside the window (0.6.6): [{ id, kind, label, size }] waiting in Rust.
   capturePending: () => call("capture_pending"),
   captureOfferText: (text, subject) => call("capture_offer_text", { text, subject: subject || null }),

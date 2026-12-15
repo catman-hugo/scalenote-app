@@ -8,7 +8,26 @@ use scalenote_core::calsub::{self, CalError, Subscription, Subscriptions};
 use scalenote_core::logger::Level;
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::Arc;
 use tauri::State;
+
+/// Lets this device's sync service answer when another of this person's devices asks for the
+/// internet calendars (0.8.9). The list and addresses leave only over that encrypted connection.
+pub struct ShareList {
+    data_dir: PathBuf,
+}
+
+impl ShareList {
+    pub fn new(data_dir: PathBuf) -> Arc<ShareList> {
+        Arc::new(ShareList { data_dir })
+    }
+}
+
+impl scalenote_core::sync::calsync::CalendarShare for ShareList {
+    fn export(&self) -> Option<Vec<u8>> {
+        open(&self.data_dir).export()
+    }
+}
 
 #[derive(Serialize)]
 pub struct SubReply {
@@ -79,4 +98,30 @@ pub fn calsub_remove(id: String, state: State<'_, AppState>) -> Result<(), Strin
 pub fn calsub_read(id: String, state: State<'_, AppState>) -> Result<Option<String>, String> {
     lock::refuse_if_locked(&state)?;
     Ok(open(&state.data_dir).cached(&id))
+}
+
+/// Asks this person's other devices for their internet calendars and takes what is new. Gives
+/// back true when the list changed here, so the screen looks again. No device answering is not
+/// an error: the other devices may be off, or on another network.
+#[tauri::command]
+pub async fn calsub_sync(state: State<'_, AppState>) -> Result<bool, String> {
+    lock::refuse_if_locked(&state)?;
+    let sync = state.sync.clone();
+    let dir: PathBuf = state.data_dir.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || -> Result<bool, CalError> {
+        let Some(service) = sync.service() else { return Ok(false) };
+        let Ok(answers) = service.calendars_elsewhere() else { return Ok(false) };
+        let subs = open(&dir);
+        let mut changed = false;
+        for bytes in answers {
+            // An answer that does not pass the checks is dropped whole.
+            if let Some(shared) = calsub::decode_shared(&bytes) {
+                changed |= subs.merge(&shared)?.any();
+            }
+        }
+        Ok(changed)
+    })
+    .await
+    .map_err(|_| "io".to_string())?;
+    result.map_err(|error| failed(&state, "sync", error))
 }

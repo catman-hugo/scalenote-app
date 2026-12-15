@@ -42,7 +42,7 @@ import { icon } from "./icons.js";
 import { buildTree, renderTree } from "./sidebar.js";
 import { openIconMenu } from "./iconmenu.js";
 import { COLOURS, COLOUR_HEX, has, parseIcons, withIcon, withRenamed } from "./foldericons.js";
-import { ORDER_PREFIX, ordersOf, withOrderMoved, withPlacement } from "./treeorder.js";
+import { ORDER_PREFIX, neighbourOf, ordersOf, withOrderMoved, withPlacement, withStep, withoutOrder } from "./treeorder.js";
 import { colourOfEvent, pageOfEvent, withEventColour, withEventPage } from "./eventpages.js";
 import { hexOfTag, tagColours, withTagColour, withTagMoved } from "./tagcolours.js";
 import { openArchive } from "./archivedialog.js";
@@ -637,6 +637,7 @@ function writingRows() {
     (next) => {
       app.settings.home = normalizeHome(next);
       saveSettings();
+      paintToolButtons();
       if (!app.current && !app.calendar) void showHomeOrEmpty();
     },
   );
@@ -1925,6 +1926,7 @@ const withoutCalendar = (list) => list.filter((item) => !app.calendarHidden.has(
 
 async function refreshTree() {
   try {
+    treeFailed = false;
     const tree = await backend.tree();
     await hideCalendarPages(tree.entries);
     if (tree.truncated) showBanner(strings.sidebar.truncated);
@@ -1937,6 +1939,8 @@ async function refreshTree() {
     app.entries = [];
     app.noCalendar = [];
     app.allEntries = [];
+    // A list that could not be read says so; it must not look like an empty folder.
+    treeFailed = true;
   }
   await loadOffline();
   await loadShares();
@@ -2713,7 +2717,21 @@ function loadBacklinks(path) {
 // same on every device, so it is not translated.
 const SHARED_WITH_ME = "Shared with me";
 
+// Set when the folder could not be listed, until it can be.
+let treeFailed = false;
+
+function showTreeNote(text) {
+  const note = document.createElement("p");
+  note.className = "tree-empty";
+  note.textContent = text;
+  el("tree").replaceChildren(note);
+}
+
 function drawTree() {
+  if (treeFailed) {
+    showTreeNote(strings.sidebar.notRead);
+    return;
+  }
   renderTree(
     el("tree"),
     withMissing(app.entries, app.offline.notHere),
@@ -2790,6 +2808,17 @@ function openEntryMenu(node, x, y, button) {
       });
     items.push({ label: c.move, run: choose });
   }
+  // Move up and down only show where there is a place to move to; Back to by name only in a
+  // folder whose order was set by hand.
+  const parent = parentOf(node.path);
+  const siblings = renderedChildren(parent) || [];
+  const pinned = pinnedNames(parent);
+  const name = node.path.slice(node.path.lastIndexOf("/") + 1);
+  if (!pinned.includes(name)) {
+    if (neighbourOf(siblings, name, -1, pinned) !== null) items.push({ label: c.moveUp, run: () => stepEntry(node.path, -1) });
+    if (neighbourOf(siblings, name, 1, pinned) !== null) items.push({ label: c.moveDown, run: () => stepEntry(node.path, 1) });
+  }
+  if (ordersOf(app.folderIcons).has(parent)) items.push({ label: c.byName, run: () => resetOrder(parent) });
   items.push(offlineItem);
   if (node.kind === "folder" || /\.md$/i.test(node.path)) items.push({ label: c.share, run: () => chooseShare(node) });
   // No question is asked: Delete only moves the entry to the trash, where it can be restored.
@@ -2845,6 +2874,27 @@ function renderedChildren(folder) {
   let node = root;
   for (const part of folder ? folder.split("/") : []) node = node.children.find((child) => child.kind === "folder" && child.name === part);
   return node ? node.children.map((child) => child.name) : null;
+}
+
+// The top folders that always go first (the inbox, Shared with me): they cannot be moved up or
+// down, and no other entry is moved past them.
+const pinnedNames = (folder) => (folder === "" ? [app.settings.inboxFolder, SHARED_WITH_ME].filter((name) => name && !name.includes("/")) : []);
+
+// Moves an entry one place up or down in its folder (the menu items Move up and Move down).
+async function stepEntry(path, step) {
+  const folder = parentOf(path);
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const shown = renderedChildren(folder);
+  if (!shown) return;
+  if (app.autosave) await app.autosave.flush();
+  await changeFolderIcons((parsed) => withStep(parsed, folder, shown, name, step, pinnedNames(folder)));
+  await refreshTree();
+}
+
+// Lists a folder by name again (the menu item Back to by name).
+async function resetOrder(folder) {
+  await changeFolderIcons((parsed) => withoutOrder(parsed, folder));
+  await refreshTree();
 }
 
 // Renames a folder or a page in the list, in place. Enter keeps the new name, Escape or
@@ -3253,7 +3303,7 @@ async function showNoNote() {
 async function showHomeOrEmpty() {
   const home = normalizeHome(app.settings.home);
   if (!home.on) {
-    el("homePage").hidden = true;
+    hideHome();
     el("empty").hidden = false;
     return;
   }
@@ -3270,6 +3320,7 @@ async function showHomeOrEmpty() {
     drawHome(el("homePage"), { widgets: home.widgets, strip: rules.weekStrip(today), events, recent: titled(app.recent), favourites: titled([...app.favorites]), dailyOn: app.settings.dailyNotes }, { openPage: (path) => openNote(path), openDay: (iso) => openDailyNote(iso) });
     el("empty").hidden = true;
     el("homePage").hidden = false;
+    el("openHome").setAttribute("aria-current", "page");
   } catch (error) {
     logProblem("home screen failed", error);
     el("homePage").hidden = true;
@@ -3287,6 +3338,7 @@ async function homeEvents() {
 
 function hideHome() {
   el("homePage").hidden = true;
+  el("openHome").removeAttribute("aria-current");
 }
 
 // Everything that belongs to a note: its text, drawing and the buttons above it.
@@ -4215,6 +4267,7 @@ async function openTemplatesDialog() {
 }
 
 function paintToolButtons() {
+  el("openHome").hidden = !normalizeHome(app.settings.home).on;
   el("openDaily").hidden = !app.settings.dailyNotes;
   el("openTemplates").hidden = !app.settings.templates;
   el("openCalendar").hidden = !app.settings.calendar;
@@ -4299,8 +4352,15 @@ function calendarApi(store, subscribed) {
     subRemove: (id) => backend.calsubRemove(id),
     // Reads the calendars whose copy is old again. True when one of them was read.
     refreshStale: async () => {
-      const old = subscribed.staleOnes(await backend.calsubList());
+      // First ask this person's other devices for calendars they added or removed (0.8.9);
+      // a device that cannot be reached is not a problem.
       let read = false;
+      try {
+        read = await backend.calsubSync();
+      } catch (error) {
+        logProblem("calendars from the other devices could not be fetched", error instanceof BackendError ? error.code : error);
+      }
+      const old = subscribed.staleOnes(await backend.calsubList());
       for (const sub of old) {
         try {
           await backend.calsubRefresh(sub.id);
@@ -4404,7 +4464,7 @@ function fillStaticText() {
   withIcon("newNote", "plus", strings.sidebar.newNote);
   withIcon("newFolder", "folder", strings.sidebar.newFolder);
   // These three show a short word; the full sentence is the tooltip and accessible name.
-  for (const [id, name, text, label] of [["openDaily", "today", strings.daily.button, strings.daily.label], ["openTemplates", "template", strings.templates.button, strings.templates.label], ["openCalendar", "calendar", strings.calendar.button, strings.calendar.button]]) {
+  for (const [id, name, text, label] of [["openHome", "home", strings.home.button, strings.home.label], ["openDaily", "today", strings.daily.button, strings.daily.label], ["openTemplates", "template", strings.templates.button, strings.templates.label], ["openCalendar", "calendar", strings.calendar.button, strings.calendar.button]]) {
     withIcon(id, name, text);
     el(id).title = label;
     el(id).setAttribute("aria-label", label);
@@ -4591,6 +4651,10 @@ function wireEvents() {
   document.addEventListener("keydown", tabShortcut, true);
   el("newNote").addEventListener("click", createNote);
   el("newFolder").addEventListener("click", createFolder);
+  el("openHome").addEventListener("click", async () => {
+    await showNoNote();
+    closeSidebarOnPhone();
+  });
   el("openDaily").addEventListener("click", () => openDailyNote());
   el("openTemplates").addEventListener("click", openTemplatesDialog);
   el("openCalendar").addEventListener("click", (event) => ((event.ctrlKey || event.metaKey) && roomForTabs() ? openInNewTab(CALENDAR_TAB) : showCalendar()));
@@ -4641,6 +4705,9 @@ function wireEvents() {
 async function start() {
   fillStaticText();
   wireEvents();
+  // Until the folder has been read the list says so, and never "No pages yet": a blank or
+  // empty-looking list for a moment (while a dialog is open, say) looks like lost notes.
+  showTreeNote(strings.sidebar.opening);
   // With no note open there is nothing else to look at, so the list starts open.
   document.body.classList.add("sidebar-open");
 
