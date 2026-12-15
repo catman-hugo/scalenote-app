@@ -30,6 +30,8 @@ export const strings = {
     newNote: "New page",
     newFolder: "New folder",
     empty: "No pages yet. Use New page to write the first one.",
+    opening: "Opening your notes…",
+    notRead: "Your notes could not be listed just now. Nothing was removed.",
     truncated: "This folder is very large. Only part of it is listed.",
     toggle: "Show or hide the page list",
     penTest: "Pen test",

@@ -1926,6 +1926,7 @@ const withoutCalendar = (list) => list.filter((item) => !app.calendarHidden.has(
 
 async function refreshTree() {
   try {
+    treeFailed = false;
     const tree = await backend.tree();
     await hideCalendarPages(tree.entries);
     if (tree.truncated) showBanner(strings.sidebar.truncated);
@@ -1938,6 +1939,8 @@ async function refreshTree() {
     app.entries = [];
     app.noCalendar = [];
     app.allEntries = [];
+    // A list that could not be read says so; it must not look like an empty folder.
+    treeFailed = true;
   }
   await loadOffline();
   await loadShares();
@@ -2714,7 +2717,21 @@ function loadBacklinks(path) {
 // same on every device, so it is not translated.
 const SHARED_WITH_ME = "Shared with me";
 
+// Set when the folder could not be listed, until it can be.
+let treeFailed = false;
+
+function showTreeNote(text) {
+  const note = document.createElement("p");
+  note.className = "tree-empty";
+  note.textContent = text;
+  el("tree").replaceChildren(note);
+}
+
 function drawTree() {
+  if (treeFailed) {
+    showTreeNote(strings.sidebar.notRead);
+    return;
+  }
   renderTree(
     el("tree"),
     withMissing(app.entries, app.offline.notHere),
@@ -4681,6 +4698,9 @@ function wireEvents() {
 async function start() {
   fillStaticText();
   wireEvents();
+  // Until the folder has been read the list says so, and never "No pages yet": a blank or
+  // empty-looking list for a moment (while a dialog is open, say) looks like lost notes.
+  showTreeNote(strings.sidebar.opening);
   // With no note open there is nothing else to look at, so the list starts open.
   document.body.classList.add("sidebar-open");
 

@@ -20,6 +20,7 @@ pub mod identity;
 pub mod invite;
 pub mod account;
 pub mod basetext;
+pub mod calsync;
 pub mod keep;
 pub mod networks;
 pub mod settings_merge;

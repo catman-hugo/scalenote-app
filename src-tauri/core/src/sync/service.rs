@@ -207,6 +207,9 @@ struct Shared {
     session: Mutex<()>,
     /// Held while the list of shares is read, changed and saved, so two changes never undo each other.
     shares: Mutex<()>,
+    /// Gives the list of internet calendars to this person's other devices (calsync.rs). Set by
+    /// the app; empty in a service that has none.
+    calendars: Mutex<Option<Arc<dyn super::calsync::CalendarShare>>>,
 }
 
 struct Listener {
@@ -354,7 +357,7 @@ impl Service {
         let account_path = dir.join(ACCOUNT_FILE);
         let account = Account::load(&account_path);
         let state = State { trust, codes: CodeBook::default(), reader_offer: None, pairing_open: false, enabled, name: clean_name(name), events: Vec::new(), vault: None, paused: false, wifi_only: HashSet::new(), on_wifi: true, live: HashMap::new(), syncing: None, folders, tailscale, account, heard: HashMap::new(), invited_from: HashMap::new(), share_addresses: HashMap::new(), share_live: HashMap::new(), open_page: None, limiter: super::invite::Limiter::default() };
-        let service = Service { shared: Arc::new(Shared { bind_ip, first_port, strict_port, identity, trust_path, folders_path, tailscale_path, account_path, dir: dir.to_path_buf(), port: std::sync::atomic::AtomicU16::new(0), route: Mutex::new(initial_route(bind_ip)), state: Mutex::new(state), connections: AtomicUsize::new(0), session: Mutex::new(()), shares: Mutex::new(()) }), listener: Mutex::new(None), announcer: Mutex::new(None) };
+        let service = Service { shared: Arc::new(Shared { bind_ip, first_port, strict_port, identity, trust_path, folders_path, tailscale_path, account_path, dir: dir.to_path_buf(), port: std::sync::atomic::AtomicU16::new(0), route: Mutex::new(initial_route(bind_ip)), state: Mutex::new(state), connections: AtomicUsize::new(0), session: Mutex::new(()), shares: Mutex::new(()), calendars: Mutex::new(None) }), listener: Mutex::new(None), announcer: Mutex::new(None) };
         service.refresh()?;
         Ok(service)
     }
@@ -668,6 +671,41 @@ impl Service {
         updated.save(&self.shared.folders_path)?;
         state.folders = updated;
         Ok(())
+    }
+
+    /// Lets this device answer when another of this person's devices asks for its internet calendars.
+    pub fn set_calendar_share(&self, share: Arc<dyn super::calsync::CalendarShare>) {
+        *lock(&self.shared.calendars) = Some(share);
+    }
+
+    /// Asks the paired devices that can be reached now for their internet calendars. Returns the
+    /// answers as they came, unread (calsub.rs reads and checks them); a device that cannot be
+    /// reached or is too old to answer is skipped. No vault is needed: calendars belong to the device.
+    pub fn calendars_elsewhere(&self) -> Result<Vec<Vec<u8>>> {
+        let peers: Vec<Peer> = {
+            let state = lock(&self.shared.state);
+            if !state.enabled || state.paused {
+                return Err(SyncError::Refused("not available offline"));
+            }
+            state.trust.peers().to_vec()
+        };
+        let mut answers = Vec::new();
+        for peer in peers {
+            let Ok(mut channel) = self.reach(&peer) else { continue };
+            let asked = (|| -> Result<Option<Vec<u8>>> {
+                channel.stream().set_read_timeout(Some(Duration::from_secs(8)))?;
+                channel.send(&super::calsync::encode_request())?;
+                let answer = channel.recv()?;
+                Ok(super::calsync::decode_list(&answer).map(<[u8]>::to_vec))
+            })();
+            if let Ok(Some(list)) = asked {
+                answers.push(list);
+            }
+        }
+        if answers.is_empty() {
+            return Err(SyncError::Refused("not available offline"));
+        }
+        Ok(answers)
     }
 
     /// The vault that sync works on: the folder the app has open. `None` when there is none.
@@ -1279,6 +1317,24 @@ fn wait_for(session: &Mutex<()>, wait: Duration) -> Option<MutexGuard<'_, ()>> {
     }
 }
 
+/// Answers a request for the internet calendars from one of this person's own devices, unless
+/// sync is off or paused here or this app has none to give.
+fn serve_calendars(shared: &Shared, channel: &mut Channel<TcpStream>) -> Result<()> {
+    let active = {
+        let state = lock(&shared.state);
+        state.enabled && !state.paused
+    };
+    let share = lock(&shared.calendars).clone();
+    let message = active.then_some(share).flatten().and_then(|share| share.export()).and_then(|bytes| super::calsync::encode_list(&bytes));
+    match message {
+        Some(message) => channel.send(&message),
+        None => {
+            let _ = channel.send(&[KIND_REFUSED]);
+            Err(SyncError::Refused("calendars"))
+        }
+    }
+}
+
 /// Answers a search from one of this person's own devices: a search of this notes folder for
 /// at most `ANSWER_TIME`, sent back as one checked message.
 fn serve_search(shared: &Shared, channel: &mut Channel<TcpStream>, query: &[u8]) -> Result<()> {
@@ -1440,6 +1496,8 @@ fn handle_connection(shared: &Shared, stream: TcpStream) -> Result<()> {
         }
         // A search by one of this person's own devices (0.6.5); it needs no sync session.
         Some(super::remotesearch::KIND_SEARCH) if trusted => serve_search(shared, &mut channel, &first[1..]),
+        // Internet calendars for one of this person's own devices (0.8.9); no sync session.
+        Some(super::calsync::KIND_CALENDARS) if trusted => serve_calendars(shared, &mut channel),
         // Anyone may send an invitation or an answer; sharing.rs decides whether it is taken.
         Some(super::invite::KIND_INVITE) => sharing::take_invitation(shared, &mut channel, &first[1..], from_ip),
         Some(super::invite::KIND_INVITE_ANSWER) => sharing::take_answer(shared, &mut channel, &first[1..]),

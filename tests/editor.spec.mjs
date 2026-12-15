@@ -130,6 +130,8 @@ async function dismissRename(page) {
 await test("first run shows the disclosure, then the folder choice, then an empty list", async (page) => {
   await page.waitForSelector("#disclosure[open]");
   assert.match(await page.textContent("#disclosure"), /side project/);
+  // Until a folder is read the list says so; it never claims "No pages yet" (0.8.9).
+  assert.equal((await page.textContent("#tree")).trim(), "Opening your notes…");
   await page.click("#disclosure button");
   await page.waitForSelector("#welcome[open]");
   // The first-run screen says where the default folder is, under the buttons.

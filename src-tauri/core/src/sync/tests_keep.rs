@@ -811,3 +811,40 @@ fn sync_now_waits_for_a_sync_that_is_running_here_or_on_the_other_device() {
     }
     holder.join().expect("holder");
 }
+
+/// Gives a test device's internet calendars to the service the way the app does.
+struct TestCalendars(crate::calsub::Subscriptions);
+
+impl super::calsync::CalendarShare for TestCalendars {
+    fn export(&self) -> Option<Vec<u8>> {
+        self.0.export()
+    }
+}
+
+#[test]
+fn a_paired_device_hands_over_its_internet_calendars_and_another_person_may_not_ask() {
+    use crate::calsub::{decode_shared, FileUrlStore, Subscriptions};
+    let (p, dana, _dm, _vm, _id) = shared_biology("calendars");
+    let keep = Dir::new("calendars-keep");
+    let make = |name: &str| Subscriptions::new(&keep.0.join(name), Box::new(FileUrlStore::new(keep.0.join(format!("{name}-keys")))));
+    let ics = "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n";
+    // Alice has one; Bob asks for it.
+    let alices = make("alice");
+    alices.add("Study", "blue", "https://example.local/secret-token/a.ics", &|_| Ok(ics.to_string())).expect("add");
+    let alice_list = std::sync::Arc::new(TestCalendars(Subscriptions::new(&keep.0.join("alice"), Box::new(FileUrlStore::new(keep.0.join("alice-keys"))))));
+    p.alice.set_calendar_share(alice_list);
+    let answers = p.bob.calendars_elsewhere().expect("asked");
+    assert_eq!(answers.len(), 1);
+    let bobs = make("bob");
+    let merged = bobs.merge(&decode_shared(&answers[0]).expect("a list")).expect("merge");
+    assert_eq!(merged.added, 1);
+    assert_eq!(bobs.list()[0].name, "Study");
+    // Dana is in a share with Alice, not one of her devices: refused, nothing is sent.
+    let port = p.alice.status().listening_port.expect("listens");
+    let stream = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    let mut channel = super::channel::Channel::connect(stream, dana.identity_for_tests()).expect("channel");
+    channel.send(&super::calsync::encode_request()).expect("send");
+    let answer = channel.recv().ok();
+    assert_ne!(answer.as_ref().and_then(|a| a.first().copied()), Some(super::calsync::KIND_CALENDARS_LIST));
+    assert!(!answer.map(|a| String::from_utf8_lossy(&a).contains("secret-token")).unwrap_or(false));
+}

@@ -2,7 +2,9 @@
 //! in iCal format, or any `.ics` address) that the app reads and shows, never changes.
 //!
 //! What is kept, and where. All of it stays on this device, outside the notes folder, so a
-//! subscription is never synced to another device or written into a vault:
+//! subscription is never written into a vault. Since 0.8.9 a person's own paired devices hand
+//! each other the list over their encrypted connection (the end of this file and
+//! sync/calsync.rs); each device keeps the address in its own secure storage:
 //!   - the list (`list.json`): an id, a name and a colour for each, and when it was last read;
 //!   - the last copy of each calendar (`<id>.ics`), so the events are there offline;
 //!   - the address itself, in a `UrlStore`. Google's address is a secret (whoever has it can read
@@ -17,6 +19,7 @@
 use crate::atomic::write_atomic;
 use crate::sync::identity::{FileSecretStore, SecretStore};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -29,6 +32,14 @@ const MAX_CALENDARS: usize = 20;
 const MAX_NAME: usize = 60;
 const TIMEOUT: Duration = Duration::from_secs(25);
 const LIST_FILE: &str = "list.json";
+const GONE_FILE: &str = "gone.json";
+/// How many removals are remembered, and for how long (a device that was away longer than this
+/// may bring a removed calendar back, which is the safe way round).
+const MAX_GONE: usize = 100;
+const GONE_DAYS: u64 = 180;
+/// The most a shared list may be: well under the 60,000 bytes one message on the encrypted
+/// connection can hold (20 calendars of at most 2,000 characters each, and the removals).
+pub const MAX_SHARED: usize = 56_000;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CalError {
@@ -191,11 +202,14 @@ pub struct Subscription {
     pub fetched: u64,
     /// The code of the last problem, or empty when the last try worked.
     pub error: String,
+    /// When it was added or its name or colour last changed, in seconds since 1970. It decides
+    /// between two devices that changed it. 0 for one made before 0.8.9.
+    pub changed: u64,
 }
 
 impl Subscription {
     pub fn to_json(&self) -> Value {
-        json!({ "id": self.id, "name": self.name, "colour": self.colour, "fetched": self.fetched, "error": self.error })
+        json!({ "id": self.id, "name": self.name, "colour": self.colour, "fetched": self.fetched, "error": self.error, "changed": self.changed })
     }
 
     fn from_json(value: &Value) -> Option<Subscription> {
@@ -209,6 +223,7 @@ impl Subscription {
             colour: clean_colour(value.get("colour").and_then(Value::as_str).unwrap_or("")),
             fetched: value.get("fetched").and_then(Value::as_u64).unwrap_or(0),
             error: value.get("error").and_then(Value::as_str).unwrap_or("").chars().take(30).collect(),
+            changed: value.get("changed").and_then(Value::as_u64).unwrap_or(0),
         })
     }
 }
@@ -274,7 +289,7 @@ impl Subscriptions {
         let url = clean_address(typed)?;
         let text = read(&url)?;
         let id = new_id()?;
-        let sub = Subscription { id: id.clone(), name: clean_name(name), colour: clean_colour(colour), fetched: now(), error: String::new() };
+        let sub = Subscription { id: id.clone(), name: clean_name(name), colour: clean_colour(colour), fetched: now(), error: String::new(), changed: now() };
         // The address goes in first: a list entry with no address could never be refreshed.
         self.urls.save(&id, &url)?;
         let kept = fs::create_dir_all(&self.dir).map_err(CalError::from).and_then(|_| write_atomic(&self.dir.join(format!("{id}.ics")), text.as_bytes()).map_err(CalError::from));
@@ -317,6 +332,7 @@ impl Subscriptions {
         let sub = list.iter_mut().find(|s| s.id == id).ok_or(CalError::Unknown)?;
         sub.name = clean_name(name);
         sub.colour = clean_colour(colour);
+        sub.changed = now();
         self.save_list(&list)
     }
 
@@ -330,6 +346,10 @@ impl Subscriptions {
         self.save_list(&list)?;
         let _ = self.urls.delete(id);
         let _ = fs::remove_file(self.dir.join(format!("{id}.ics")));
+        // Remembered, so the other devices take it away too and never hand it back.
+        let mut gone = self.load_gone();
+        gone.insert(id.to_string(), now());
+        let _ = self.save_gone(&gone);
         Ok(())
     }
 
@@ -357,6 +377,148 @@ fn code_error(code: &str) -> CalError {
         "calendar-unknown" => CalError::Unknown,
         _ => CalError::Storage,
     }
+}
+
+// ---------- handing the list to the person's other devices (0.8.9) ----------
+//
+// The list travels only over the encrypted connection between a person's own paired devices
+// (sync/calsync.rs), never through the notes folder, so the secret addresses are not in
+// anything a share partner or a backup of the vault could read. Whatever arrives is untrusted:
+// ids must be hex, addresses go through `clean_address` again, names and colours are cleaned,
+// and sizes are limited, exactly as for something typed in.
+
+/// What one device tells another: its calendars with their addresses, and what it removed.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Shared {
+    pub calendars: Vec<(Subscription, String)>,
+    pub gone: BTreeMap<String, u64>,
+}
+
+/// What a merge did, so the screen knows whether to look again.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Merged {
+    pub added: usize,
+    pub removed: usize,
+    pub renamed: usize,
+}
+
+impl Merged {
+    pub fn any(&self) -> bool {
+        self.added + self.removed + self.renamed > 0
+    }
+}
+
+impl Subscriptions {
+    fn load_gone(&self) -> BTreeMap<String, u64> {
+        let Ok(bytes) = fs::read(self.dir.join(GONE_FILE)) else { return BTreeMap::new() };
+        if bytes.len() > 32 * 1024 {
+            return BTreeMap::new();
+        }
+        let Ok(Value::Object(map)) = serde_json::from_slice::<Value>(&bytes) else { return BTreeMap::new() };
+        map.iter().filter(|(id, _)| valid_id(id)).filter_map(|(id, at)| Some((id.clone(), at.as_u64()?))).take(MAX_GONE).collect()
+    }
+
+    /// Keeps the newest removals only, and drops old ones.
+    fn save_gone(&self, gone: &BTreeMap<String, u64>) -> Result<(), CalError> {
+        let oldest = now().saturating_sub(GONE_DAYS * 86_400);
+        let mut kept: Vec<(&String, &u64)> = gone.iter().filter(|(_, at)| **at >= oldest).collect();
+        kept.sort_by(|a, b| b.1.cmp(a.1));
+        kept.truncate(MAX_GONE);
+        let object: serde_json::Map<String, Value> = kept.into_iter().map(|(id, at)| (id.clone(), json!(at))).collect();
+        fs::create_dir_all(&self.dir)?;
+        write_atomic(&self.dir.join(GONE_FILE), Value::Object(object).to_string().as_bytes())?;
+        Ok(())
+    }
+
+    /// The list with its addresses, as bytes for the encrypted connection. A calendar whose
+    /// address cannot be read is left out. `None` when it would not fit in one message.
+    pub fn export(&self) -> Option<Vec<u8>> {
+        let calendars: Vec<Value> = self
+            .list()
+            .iter()
+            .filter_map(|sub| {
+                let url = self.urls.load(&sub.id).ok().flatten()?;
+                Some(json!({ "id": sub.id, "name": sub.name, "colour": sub.colour, "changed": sub.changed, "address": url }))
+            })
+            .collect();
+        let gone: serde_json::Map<String, Value> = self.load_gone().into_iter().map(|(id, at)| (id, json!(at))).collect();
+        let bytes = json!({ "calendars": calendars, "gone": gone }).to_string().into_bytes();
+        (bytes.len() <= MAX_SHARED).then_some(bytes)
+    }
+
+    /// Takes what another of this person's devices sent. A calendar that is new here is added
+    /// (its copy is read at the next refresh), a newer name or colour wins, and a removal newer
+    /// than the calendar takes it away. An older removal does not remove a calendar added again.
+    pub fn merge(&self, shared: &Shared) -> Result<Merged, CalError> {
+        let mut merged = Merged::default();
+        let mut list = self.list();
+        let mut gone = self.load_gone();
+        for (id, at) in &shared.gone {
+            if gone.get(id).is_none_or(|mine| mine < at) {
+                gone.insert(id.clone(), *at);
+            }
+        }
+        // A removal takes a calendar away only when it is not older than the last change to it.
+        let (kept, dropped): (Vec<Subscription>, Vec<Subscription>) = list.into_iter().partition(|sub| gone.get(&sub.id).is_none_or(|at| *at < sub.changed));
+        list = kept;
+        merged.removed = dropped.len();
+        for sub in &dropped {
+            let _ = self.urls.delete(&sub.id);
+            let _ = fs::remove_file(self.dir.join(format!("{}.ics", sub.id)));
+        }
+        for (theirs, address) in &shared.calendars {
+            if gone.get(&theirs.id).is_some_and(|at| *at >= theirs.changed) {
+                continue;
+            }
+            match list.iter_mut().find(|s| s.id == theirs.id) {
+                Some(mine) => {
+                    if theirs.changed > mine.changed && (mine.name != theirs.name || mine.colour != theirs.colour) {
+                        mine.name = theirs.name.clone();
+                        mine.colour = theirs.colour.clone();
+                        mine.changed = theirs.changed;
+                        merged.renamed += 1;
+                    }
+                }
+                None => {
+                    if list.len() >= MAX_CALENDARS {
+                        continue;
+                    }
+                    let Ok(url) = clean_address(address) else { continue };
+                    self.urls.save(&theirs.id, &url)?;
+                    // fetched 0: no copy yet, so the next refresh reads it first.
+                    list.push(Subscription { fetched: 0, error: String::new(), ..theirs.clone() });
+                    merged.added += 1;
+                }
+            }
+        }
+        if merged.any() || gone != self.load_gone() {
+            self.save_gone(&gone)?;
+        }
+        if merged.any() {
+            self.save_list(&list)?;
+        }
+        Ok(merged)
+    }
+}
+
+/// Reads what `export` made. Anything wrong with it makes the whole answer refused.
+pub fn decode_shared(bytes: &[u8]) -> Option<Shared> {
+    if bytes.len() > MAX_SHARED {
+        return None;
+    }
+    let value: Value = serde_json::from_slice(bytes).ok()?;
+    let mut shared = Shared::default();
+    for item in value.get("calendars")?.as_array()?.iter().take(MAX_CALENDARS) {
+        let sub = Subscription::from_json(item)?;
+        let address = clean_address(item.get("address")?.as_str()?).ok()?;
+        shared.calendars.push((Subscription { error: String::new(), fetched: 0, ..sub }, address));
+    }
+    for (id, at) in value.get("gone")?.as_object()?.iter().take(MAX_GONE) {
+        if valid_id(id) {
+            shared.gone.insert(id.clone(), at.as_u64()?);
+        }
+    }
+    Some(shared)
 }
 
 #[cfg(test)]
@@ -516,5 +678,97 @@ mod tests {
             subs.add(&format!("c{n}"), "", "https://example.local/a.ics", &|_| Ok(ICS.to_string())).unwrap();
         }
         assert_eq!(subs.add("one more", "", "https://example.local/a.ics", &|_| Ok(ICS.to_string())), Err(CalError::Limit));
+    }
+
+    fn read_ok(_: &str) -> Result<String, CalError> {
+        Ok(ICS.to_string())
+    }
+
+    #[test]
+    fn a_calendar_reaches_the_other_device_with_its_address_and_is_read_there_next() {
+        let (a, b) = (Temp::new("sync-a"), Temp::new("sync-b"));
+        let (one, two) = (store(&a), store(&b));
+        let sub = one.add("Study", "blue", "https://example.local/secret-token/basic.ics", &read_ok).unwrap();
+        let shared = decode_shared(&one.export().unwrap()).unwrap();
+        let merged = two.merge(&shared).unwrap();
+        assert_eq!((merged.added, merged.removed, merged.renamed), (1, 0, 0));
+        let list = two.list();
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].id.as_str(), list[0].name.as_str(), list[0].fetched), (sub.id.as_str(), "Study", 0));
+        // The address is in the second device's own store and not in its list file.
+        assert_eq!(two.urls.load(&sub.id).unwrap().as_deref(), Some("https://example.local/secret-token/basic.ics"));
+        assert!(!fs::read_to_string(b.0.join("calendars").join(LIST_FILE)).unwrap().contains("secret-token"));
+        // The same list again changes nothing.
+        assert!(!two.merge(&shared).unwrap().any());
+    }
+
+    #[test]
+    fn a_removal_travels_and_an_old_removal_does_not_remove_a_calendar_added_again() {
+        let (a, b) = (Temp::new("gone-a"), Temp::new("gone-b"));
+        let (one, two) = (store(&a), store(&b));
+        let sub = one.add("Study", "", "https://example.local/a.ics", &read_ok).unwrap();
+        two.merge(&decode_shared(&one.export().unwrap()).unwrap()).unwrap();
+        two.remove(&sub.id).unwrap();
+        let back = one.merge(&decode_shared(&two.export().unwrap()).unwrap()).unwrap();
+        assert_eq!(back.removed, 1);
+        assert!(one.list().is_empty() && one.urls.load(&sub.id).unwrap().is_none() && one.cached(&sub.id).is_none());
+        // A removed calendar is not handed back by a device that still lists it.
+        let stale = Shared { calendars: vec![(Subscription { changed: 1, fetched: 0, ..sub.clone() }, "https://example.local/a.ics".into())], gone: BTreeMap::new() };
+        assert!(!two.merge(&stale).unwrap().any());
+        assert!(two.list().is_empty());
+        // One added again later (a newer change than the removal) stays.
+        let again = Shared { calendars: vec![(Subscription { changed: now() + 100, fetched: 0, ..sub }, "https://example.local/a.ics".into())], gone: BTreeMap::new() };
+        assert_eq!(two.merge(&again).unwrap().added, 1);
+    }
+
+    #[test]
+    fn the_newer_name_wins() {
+        let (a, b) = (Temp::new("name-a"), Temp::new("name-b"));
+        let (one, two) = (store(&a), store(&b));
+        let sub = one.add("Study", "", "https://example.local/a.ics", &read_ok).unwrap();
+        two.merge(&decode_shared(&one.export().unwrap()).unwrap()).unwrap();
+        let mut newer = decode_shared(&one.export().unwrap()).unwrap();
+        newer.calendars[0].0.name = "Lectures".into();
+        newer.calendars[0].0.changed += 10;
+        assert_eq!(two.merge(&newer).unwrap().renamed, 1);
+        assert_eq!(two.list()[0].name, "Lectures");
+        let mut older = decode_shared(&one.export().unwrap()).unwrap();
+        older.calendars[0].0.name = "Old".into();
+        assert!(!two.merge(&older).unwrap().any(), "an older name does not win");
+        assert_eq!(sub.id, two.list()[0].id);
+    }
+
+    #[test]
+    fn what_arrives_from_another_device_is_checked() {
+        let good = r#"{"calendars":[{"id":"0123456789abcdef","name":"A","colour":"blue","changed":5,"address":"https://example.local/a.ics"}],"gone":{}}"#;
+        assert!(decode_shared(good.as_bytes()).is_some());
+        for bad in [
+            r#"{"calendars":[{"id":"../../etc","name":"A","address":"https://example.local/a.ics"}],"gone":{}}"#,
+            r#"{"calendars":[{"id":"0123456789abcdef","name":"A","address":"http://example.local/a.ics"}],"gone":{}}"#,
+            r#"{"calendars":[{"id":"0123456789abcdef","name":"A","address":"https://user:pw@example.local/a.ics"}],"gone":{}}"#,
+            r#"{"calendars":"x","gone":{}}"#,
+            "not json",
+        ] {
+            assert!(decode_shared(bad.as_bytes()).is_none(), "{bad}");
+        }
+        assert!(decode_shared(&vec![b' '; MAX_SHARED + 1]).is_none());
+        // More than the limit is cut to the limit, never beyond it.
+        let many: Vec<String> = (0..30).map(|n| format!(r#"{{"id":"{n:016x}","name":"c","address":"https://example.local/a.ics"}}"#)).collect();
+        let text = format!(r#"{{"calendars":[{}],"gone":{{}}}}"#, many.join(","));
+        let dir = Temp::new("many");
+        let merged = store(&dir).merge(&decode_shared(text.as_bytes()).unwrap()).unwrap();
+        assert_eq!(merged.added, MAX_CALENDARS);
+    }
+
+    #[test]
+    fn removals_are_remembered_only_up_to_a_limit() {
+        let dir = Temp::new("gonecap");
+        let subs = store(&dir);
+        let gone: BTreeMap<String, u64> = (0..300u64).map(|n| (format!("{n:016x}"), now() - n)).collect();
+        subs.save_gone(&gone).unwrap();
+        assert_eq!(subs.load_gone().len(), MAX_GONE);
+        let old: BTreeMap<String, u64> = [("00000000000000aa".to_string(), 1)].into();
+        subs.save_gone(&old).unwrap();
+        assert!(subs.load_gone().is_empty(), "very old removals are dropped");
     }
 }
