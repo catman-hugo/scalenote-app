@@ -2,7 +2,7 @@
 // view with the hours of the day: drag over them to make an event of that length. In a narrow
 // window the week is a list of days instead.
 
-import { addDays, addMonths, applyChange, DEFAULT_LENGTH, draggedTimes, eventColour, layoutDay, minutesOf, monthWeeks, occurrences, SNAP, timeAt, weekOf } from "./calendarrules.js";
+import { addDays, addMonths, applyChange, DEFAULT_LENGTH, draggedTimes, eventColour, layoutDay, minutesOf, monthWeeks, movedTimes, occurrences, SNAP, timeAt, weekOf } from "./calendarrules.js";
 import { baseName, button, iconButton, make, resolveLink, say } from "./caldom.js";
 import { openEventBox } from "./eventbox.js";
 import { openSubscribedEvent, openSubscriptions } from "./subsbox.js";
@@ -163,7 +163,15 @@ export function openCalendar(page, editor, api, state) {
 
   // Shift held at the press: the box opens even for an event that has a page.
   let shiftHeld = false;
-  page.addEventListener("click", (e) => { shiftHeld = e.shiftKey; }, true);
+  // Letting go of a dragged event must not also press whatever is under the pointer.
+  let justDragged = false;
+  page.addEventListener("click", (e) => {
+    shiftHeld = e.shiftKey;
+    if (justDragged) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, true);
 
   // The page an event is linked to, if it has one that can be opened: pressing the event goes
   // there straight away (0.8.6). Shift and the box's own button still give the box.
@@ -177,6 +185,7 @@ export function openCalendar(page, editor, api, state) {
   }
 
   function edit(event, draft, anchor) {
+    if (justDragged) return;
     const direct = !shiftHeld && pageOf(event);
     shiftHeld = false;
     if (direct) return leave(() => api.openPage(direct));
@@ -246,6 +255,98 @@ export function openCalendar(page, editor, api, state) {
     page.querySelector(`[data-date="${date}"]`)?.focus();
   }
 
+  // ---- moving an event by dragging it (0.8.9) ----
+  // Only the person's own events move; an event from a calendar on the internet is only shown. A
+  // finger scrolls the page, so a drag is for the mouse and the pen; the box does the rest. A
+  // repeating event moves only the day that was dragged, like "only this day" in the box.
+
+  async function moveEvent(event, { date, start, end }) {
+    const base = { date, start, end, folder: event.folder, color: event.color, links: [...event.links] };
+    // A change to one day makes a new event, which needs all the fields; a plain move only the ones that change.
+    const fields = event.series ? { ...base, calendar: event.calendar, location: event.location, notes: event.notes, repeat: event.repeat, until: event.until } : base;
+    try {
+      await api.save(event, event.title, fields, Boolean(event.series));
+      state.day = date;
+    } catch (error) {
+      problem = api.failed(error);
+    }
+    await reload();
+  }
+
+  // The press, the moves and the let-go of one drag. `follow(move)` shows where it would land and
+  // gives back what to do on let-go (or null when nothing changes); `reset()` takes the marks off.
+  function dragging(node, event, follow, reset) {
+    node.classList.add("is-movable");
+    node.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.pointerType === "touch" || closed) return;
+      const from = { x: e.clientX, y: e.clientY };
+      let started = false;
+      let land = null;
+      try {
+        node.setPointerCapture(e.pointerId);
+      } catch {
+        return;
+      }
+      const end = () => {
+        node.removeEventListener("pointermove", move);
+        node.removeEventListener("pointerup", up);
+        node.removeEventListener("pointercancel", cancel);
+        node.removeEventListener("keydown", keys);
+        node.classList.remove("is-dragging");
+        reset();
+      };
+      const move = (m) => {
+        if (!started && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 5) return;
+        if (!started) node.classList.add("is-dragging");
+        started = true;
+        land = follow(m, from);
+      };
+      const up = () => {
+        end();
+        if (!started) return;
+        justDragged = true;
+        setTimeout(() => (justDragged = false), 0);
+        if (land) void moveEvent(event, land);
+      };
+      const cancel = () => end();
+      const keys = (k) => {
+        if (k.key === "Escape") {
+          k.preventDefault();
+          land = null;
+          end();
+        }
+      };
+      node.addEventListener("pointermove", move);
+      node.addEventListener("pointerup", up);
+      node.addEventListener("pointercancel", cancel);
+      node.addEventListener("keydown", keys);
+    });
+  }
+
+  // An entry that moves to another day: the day under the pointer is outlined.
+  const DAY_PLACES = ".cal-day[data-date], .wk-head[data-date], [data-allday]";
+  function dragToDay(node, event) {
+    let over = null;
+    dragging(
+      node,
+      event,
+      (m) => {
+        const place = document.elementFromPoint(m.clientX, m.clientY)?.closest(DAY_PLACES) || null;
+        if (over !== place) {
+          over?.classList.remove("is-drop");
+          over = place;
+          over?.classList.add("is-drop");
+        }
+        const date = place?.dataset.date || place?.dataset.allday;
+        return date && date !== event.date ? { date, start: event.start, end: event.end } : null;
+      },
+      () => {
+        over?.classList.remove("is-drop");
+        over = null;
+      },
+    );
+  }
+
   // ---- month, and the week as a list on narrow screens ----
 
   // `bars` ({ lanes, index, keys }) is given for a day of the month with room for titles: the
@@ -291,7 +392,11 @@ export function openCalendar(page, editor, api, state) {
       if (shown.length) shown[shown.length - 1] = edited;
       else shown.push(edited);
     }
-    for (const event of shown) cell.append(markPending(paint(make("span", "cal-chip", event.start ? `${event.start} ${event.title}` : event.title), event), event));
+    for (const event of shown) {
+      const chip = markPending(paint(make("span", "cal-chip", event.start ? `${event.start} ${event.title}` : event.title), event), event);
+      if (!event.readOnly) dragToDay(chip, event);
+      cell.append(chip);
+    }
     const hidden = onDay.length - barred.size - shown.length;
     if (hidden > 0) cell.append(make("span", "cal-more", `+${hidden}`));
     return cell;
@@ -358,7 +463,34 @@ export function openCalendar(page, editor, api, state) {
     // Pressing an event must not start a drag for a new one.
     node.addEventListener("pointerdown", (e) => e.stopPropagation());
     node.addEventListener("click", (e) => e.stopPropagation());
+    if (!event.readOnly) dragBlock(node, event, from);
     return markPending(node, event);
+  }
+
+  // A timed event moves to another time and day: it follows the pointer in steps of SNAP minutes
+  // and by whole days, and shows the time it would have.
+  function dragBlock(node, event, from) {
+    const clock = node.querySelector(".wk-event-time");
+    const columns = () => [...page.querySelectorAll(".wk-column")];
+    dragging(
+      node,
+      event,
+      (m, begin) => {
+        const all = columns();
+        const origin = all.find((column) => column.dataset.column === event.date);
+        const over = all.find((column) => m.clientX >= column.getBoundingClientRect().left && m.clientX < column.getBoundingClientRect().right) || origin;
+        const times = movedTimes(event.start, event.end, ((m.clientY - begin.y) / HOUR) * 60);
+        const across = origin && over ? over.getBoundingClientRect().left - origin.getBoundingClientRect().left : 0;
+        node.style.transform = `translate(${across}px, ${((minutesOf(times.start) - from) / 60) * HOUR}px)`;
+        if (clock) clock.textContent = event.end ? `${times.start}–${times.end}` : times.start;
+        const date = over?.dataset.column || event.date;
+        return date === event.date && times.start === event.start ? null : { date, ...times };
+      },
+      () => {
+        node.style.transform = "";
+        if (clock) clock.textContent = timeText(event);
+      },
+    );
   }
 
   // Dragging down a day column marks a time; letting go opens the box for it. A finger scrolls
@@ -453,6 +585,7 @@ export function openCalendar(page, editor, api, state) {
         chip.setAttribute("aria-label", event.title);
         if (index > run.from) chip.classList.add("is-after");
         if (index < run.to) chip.classList.add("is-before");
+        if (!event.readOnly) dragToDay(chip, event);
         cell.append(markPending(paint(chip, event), event));
       }
       whole.append(cell);

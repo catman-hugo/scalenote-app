@@ -320,6 +320,18 @@ export function draggedTimes(from, to) {
 }
 
 /**
+ * The start and end of an event after it was moved by `minutes` (0.8.9): snapped to the grid's
+ * steps and kept inside the day, with its length kept. An event without an end stays without
+ * one, and an end that is not after the start (a night) is left as it was.
+ */
+export function movedTimes(start, end, minutes) {
+  const from = minutesOf(start);
+  const length = end ? minutesOf(end) - from : 0;
+  const first = Math.max(0, Math.min(DAY_MINUTES - 1 - Math.max(0, length), from + Math.round(minutes / SNAP) * SNAP));
+  return { start: timeAt(first), end: !end ? "" : length > 0 ? timeAt(first + length) : end };
+}
+
+/**
  * Where the timed events of one day go on the grid: [{ event, from, to, lane, lanes }], in
  * minutes. Events that overlap share the width: each gets a lane out of `lanes`.
  */

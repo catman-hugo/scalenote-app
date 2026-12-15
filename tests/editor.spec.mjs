@@ -13239,6 +13239,7 @@ await test("calendar: an all-day event over several days is one bar in the month
   assert.equal(await page.locator("#calendarPage .cal-month .cal-bar").count(), 5, "one piece of the bar on each of the five days");
   assert.equal(await page.locator("#calendarPage .cal-month .cal-bar.is-after").count(), 4);
   assert.equal(await page.locator("#calendarPage .cal-month .cal-bar.is-before").count(), 4);
+  assert.equal(await page.locator("#calendarPage .cal-month .is-movable").count(), 0, "events from the internet cannot be moved");
   assert.deepEqual(await page.locator("#calendarPage .cal-month .cal-bar").allTextContents(), ["Week 5", "", "", "", ""], "the name once, on the first day");
   // The pieces meet, so it reads as one bar across the lines between the days.
   const joined = await page.evaluate(() => {
@@ -13252,6 +13253,82 @@ await test("calendar: an all-day event over several days is one bar in the month
   const sameTop = await page.evaluate(() => new Set([...document.querySelectorAll(".cal-month .cal-bar")].map((bar) => bar.getBoundingClientRect().top)).size);
   assert.equal(sameTop, 1);
 }, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
+
+const today0 = () => new Date().toLocaleDateString("sv-SE");
+
+await test("calendar: dragging an event in the week moves it to another time and day, and keeps its length", async (page) => {
+  await page.waitForSelector("#openCalendar");
+  await page.click("#openCalendar");
+  await page.click("#calendarPage >> text=Week");
+  await page.waitForSelector("#calendarPage .wk-event");
+  const box = await page.locator("#calendarPage .wk-event").boundingBox();
+  // Another day of the same week: the next one, or the one before on the last day.
+  const target = await page.evaluate(() => {
+    const columns = [...document.querySelectorAll(".wk-column")];
+    const at = columns.findIndex((c) => c.classList.contains("is-today"));
+    const other = columns[at === 6 ? 5 : at + 1];
+    const r = other.getBoundingClientRect();
+    return { x: r.left + r.width / 2, date: other.dataset.column };
+  });
+  await page.mouse.move(box.x + box.width / 2, box.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(target.x, box.y + 10 + 96, { steps: 8 });
+  // While it moves it shows the time it would have.
+  assert.match(await page.locator("#calendarPage .wk-event.is-dragging").innerText(), /10:00–11:00/);
+  await page.mouse.up();
+  await page.waitForFunction((d) => window.__mock.files.get("Calendar/Lecture.md")?.includes(`date: ${d}`), target.date);
+  assert.equal((await files(page))["Calendar/Lecture.md"], `---\ndate: ${target.date}\nstart: "10:00"\nend: "11:00"\n---\n`);
+  // Letting go did not open the box.
+  assert.equal(await page.locator("#eventBox[open]").count(), 0);
+  // A press without a move still opens the box.
+  await page.waitForSelector("#calendarPage .wk-event:not(.is-dragging)");
+  await page.locator("#calendarPage .wk-event").click();
+  await page.waitForSelector("#eventBox[open]");
+}, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "08:00"\nend: "09:00"\n---\n` } });
+
+await test("calendar: dragging an event in the month to another day moves it", async (page) => {
+  await page.waitForSelector("#openCalendar");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-month .cal-chip");
+  const target = await page.evaluate((today) => {
+    const cells = [...document.querySelectorAll(".cal-month .cal-day")];
+    const at = cells.findIndex((c) => c.dataset.date === today);
+    const other = cells[at + 1] || cells[at - 1];
+    const r = other.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height - 8, date: other.dataset.date };
+  }, today0());
+  const chip = await page.locator("#calendarPage .cal-month .cal-chip", { hasText: "Lecture" }).boundingBox();
+  await page.mouse.move(chip.x + chip.width / 2, chip.y + chip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x, target.y, { steps: 8 });
+  assert.equal(await page.locator("#calendarPage .cal-day.is-drop").getAttribute("data-date"), target.date, "the day it would land on is outlined");
+  await page.mouse.up();
+  await page.waitForFunction((d) => window.__mock.files.get("Calendar/Lecture.md")?.includes(`date: ${d}`), target.date);
+  // The time stays; nothing else of the page is touched.
+  assert.equal((await files(page))["Calendar/Lecture.md"], `---\ndate: ${target.date}\nstart: "08:00"\n---\n\nNotes here\n`);
+  assert.equal(await page.locator("#calendarPage .cal-day.is-drop").count(), 0, "the outline goes");
+  assert.equal(await page.locator("#calendarPage .is-dragging").count(), 0);
+}, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "08:00"\n---\n\nNotes here\n` } });
+
+await test("calendar: Escape while dragging leaves the event where it was", async (page) => {
+  await page.waitForSelector("#openCalendar");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-month .cal-chip");
+  const target = await page.evaluate((today) => {
+    const cells = [...document.querySelectorAll(".cal-month .cal-day")];
+    const at = cells.findIndex((c) => c.dataset.date === today);
+    const r = (cells[at + 1] || cells[at - 1]).getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height - 8 };
+  }, today0());
+  const chip = await page.locator("#calendarPage .cal-month .cal-chip", { hasText: "Lecture" }).boundingBox();
+  await page.mouse.move(chip.x + chip.width / 2, chip.y + chip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x, target.y, { steps: 6 });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  assert.equal((await files(page))["Calendar/Lecture.md"], `---\ndate: ${today0()}\nstart: "08:00"\n---\n`);
+}, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "08:00"\n---\n` } });
 
 await test("calendar: pressing an event with a linked page opens the page, for own and internet events", async (page) => {
   await page.waitForSelector("#tree .tree-button");
