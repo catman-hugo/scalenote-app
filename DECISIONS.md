@@ -1283,3 +1283,33 @@ Decision. Plain text is escaped so it stays text. Only http, https and mailto li
 Alternatives. Writing text as it came (rejected: a note about "$5 and $6" would turn into a formula).
 Cost. A little extra backslash in the markdown of some imported pages.
 
+## 2026-12-15: internet calendars go between a person's own devices over the encrypted channel, never through the vault
+Context. The 2026-12-07 decision kept internet calendars per device. The owner asked for them on every device. Their addresses are secrets, and the notes folder is shared with partners and backed up.
+Decision. A new request between paired devices (`KIND_CALENDARS 0x72` / `0x73`) hands over the list with addresses. Each device keeps the address in its own secure storage. A newer name or colour wins; removals are remembered for 180 days so they travel and are not handed back. Readers, share partners and sync that is off or paused are refused. The list is cut to 56,000 bytes.
+Alternatives. A file in the vault (rejected: the address would be readable by anyone the folder is shared with). A shared secret on a server (rejected: no server).
+Cost. Both devices need 0.8.9 and must reach each other; the fetch happens when the calendar page is open and every 5 minutes then. Not tried between two real devices.
+
+## 2026-12-15: dragging events works for mouse and pen, not for a finger
+Context. A finger on the calendar scrolls the page.
+Decision. Drag (5 px threshold, 15 minute steps, Escape cancels) for mouse and pen only. A repeating event moves only the day dragged. Events of internet calendars are not movable.
+Alternatives. Long press then drag for touch (not now: easily confused with the long-press menu).
+Cost. A finger cannot move an event by dragging; the event box still can.
+
+## 2026-12-15: find reads a line as one run of text, not piece by piece
+Context. PDFs cut a line into pieces where the font changes, so a phrase across two pieces was never found.
+Decision. `findAcross` joins the pieces, matches spaces as any run of spaces, and marks every piece a match touches. Used for PDF pages and for PDF pages imported as pictures.
+Alternatives. Fixing it only in the PDF block (rejected: the picture pages use a separate search).
+Cost. A match across a line break is not found.
+
+## 2026-12-15: the window state is kept by the official plugin, with size, place and maximised only
+Context. After an update the app restarted at a quarter of the screen; the system's window buttons are small and drawn by the desktop, not by ScaleNote.
+Decision. tauri-plugin-window-state 2.5.0 (pinned, desktop only) with flags SIZE, POSITION, MAXIMIZED. The updater saves it explicitly before its restart, which does not close the window the usual way.
+Alternatives. Our own file (more code to get wrong); drawing our own window buttons (not now: needs undecorated windows, resize edges and drag areas on every desktop). The title bar on Linux is GTK's own, so the buttons are enlarged with a GTK style (44 px, 4 px between) instead (`titlebuttons.rs`).
+Cost. Neither can be tried here; the Tauri crate is not built in this environment. If the desktop theme ignores the style the buttons stay as they were.
+
+## 2026-12-15: the page list says "Opening your notes" until the folder is read
+Context. After an update the list could look empty for a moment, like deleted notes.
+Decision. The list shows "Opening your notes…" until the first reading, and "could not be listed, nothing was removed" if it fails, never "No pages yet" for either.
+Alternatives. Opening the folder before the What's new window (not changed: the dialog order stays).
+Cost. None.
+

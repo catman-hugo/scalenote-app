@@ -6,7 +6,7 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 
 ## Current progress
 
-*Last updated: 2026-12-12. Latest version: 0.8.8, built and waiting to be merged (import from Notion, Evernote, Word and CSV files). 0.8.7, built before it and merged (a theme maker with a contrast check and theme codes; choose and move buttons; an optional home screen, statistics and graph view). 0.8.6, built before that (your own order in the page list; pages and colours for events of calendars on the internet; one bar for long all-day events; double-click to rename; a calmer calendar layout; the update check works again after GitHub's list of releases grew too large). 0.8.5 was merged and is not tried on a real device; 0.8.4 is the latest release.*
+*Last updated: 2026-12-15. Latest version: 0.8.9, built and waiting to be merged (a Home button, Move up and Move down, long events in the month, dragging events, internet calendars on all your own devices, paste anywhere on a drawing, the window opening as you left it, phrase search in PDFs). 0.8.8 was merged and tagged (importers), as were 0.8.7 and 0.8.6. None of 0.8.9 is tried on a real device yet; the sync of calendars between devices and the window memory could not be run where this was built.*
 
 - **Done:**
   - a block editor with math, code, tables and footnotes, arrows as you type, and tabs on computers;
@@ -18,6 +18,7 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
   - sharing pages with people nearby;
   - a 3DS app that reads your notes: the same folders, pages, pictures, drawings and animations, synced from your computer after pairing with a QR code, and updated from inside the app.
 - **Built for 0.8.5, not released yet:** the AppImage can add itself to the app menu, the publisher name ScaleNote on Windows, and updates of the `.deb` through the system's update program once its key is set up.
+- **Built for 0.8.9, not tried on a real device:** the Home button and Move up and Move down, one bar for long events in the month, moving events by dragging, internet calendars handed between your own devices, paste anywhere on a drawing (right-click or three pen taps), the window remembering its size, and finding a phrase that a PDF splits into pieces.
 - **Built for 0.8.8, not tried on a real device:** importing pages from other apps into a new folder: a Notion export (Markdown & CSV zip), Evernote notebooks (.enex), Word files (.docx) and CSV tables, with a look at what will be made before anything is written, and Stop.
 - **Built for 0.8.7, not tried on a real device:** the theme maker (three colours, a contrast check, theme codes to share), choosing and moving the top bar and page list buttons, and an optional home screen, statistics and graph view (each off until switched on).
 - **Built for 0.8.6, not tried on a real device:** your own order in the page list, pages for calendar events, bars for long all-day events, double-click rename, the calendar layout.

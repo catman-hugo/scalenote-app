@@ -6,6 +6,8 @@
 
 #[cfg(target_os = "linux")]
 mod penbridge;
+#[cfg(target_os = "linux")]
+mod titlebuttons;
 mod appmenu;
 mod lock;
 mod secure;
@@ -1697,6 +1699,9 @@ pub fn run() {
                 let args: Vec<String> = std::env::args().collect();
                 capture::take_arguments(&app.state::<capture::Waiting>(), &args, &cwd);
             }
+            // Bigger window buttons, so a finger can hit them (see titlebuttons.rs).
+            #[cfg(target_os = "linux")]
+            titlebuttons::enlarge();
             // Without this a pen on Linux only ever works as a mouse (see penbridge.rs).
             #[cfg(target_os = "linux")]
             if let Some(window) = app.get_webview_window("main") {
