@@ -27,14 +27,19 @@ export function previewTotal(preview) {
   return preview.send + preview.receive + preview.deleteHere + preview.deleteThere + preview.conflicts;
 }
 
-/** The sentences that summarise a preview, one per kind that is not zero. */
-export function previewLines(preview, name, text) {
+/**
+ * The sentences that summarise a preview, one per kind that is not zero. With `sizeOf` (bytes to
+ * words) the files to send and to receive also say how much data they are: 1212 files alone
+ * sounds like a lot, "72.5 MB" tells what it really is.
+ */
+export function previewLines(preview, name, text, sizeOf) {
   const out = [];
-  const add = (count, template) => {
-    if (count > 0) out.push(fill(template, { n: count, name }));
+  const add = (count, template, size) => {
+    if (count > 0) out.push(fill(template, { n: count, name, size }));
   };
-  add(preview.send, text.previewSend);
-  add(preview.receive, text.previewReceive);
+  const sized = (bytes, plain, withSize) => (sizeOf && bytes > 0 ? [withSize, sizeOf(bytes)] : [plain, ""]);
+  add(preview.send, ...sized(preview.sendBytes, text.previewSend, text.previewSendSize));
+  add(preview.receive, ...sized(preview.receiveBytes, text.previewReceive, text.previewReceiveSize));
   add(preview.deleteHere, text.previewDeleteHere);
   add(preview.deleteThere, text.previewDeleteThere);
   add(preview.conflicts, text.previewConflicts);

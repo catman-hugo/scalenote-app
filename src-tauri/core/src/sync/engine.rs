@@ -135,6 +135,10 @@ pub struct Preview {
     /// File names for the preview (the actions, with sizes), capped for display.
     pub files_here: usize,
     pub files_there: usize,
+    /// How much data the files to send and the files to receive hold, in bytes, so the person
+    /// sees "72.5 MB" and not only "1212 files".
+    pub send_bytes: u64,
+    pub receive_bytes: u64,
     /// Folders to make or remove (foldersync.rs); empty when the other device does not list
     /// folders (an app before 0.6.7) or for a share sync.
     pub folders: Vec<FolderAction>,
@@ -325,6 +329,7 @@ struct Counts {
 
 fn preview_from(plan: Plan, big: Vec<String>, first: bool, local: &Manifest, remote: &Manifest, counts: Counts) -> Preview {
     let summary = plan.summary();
+    let (send_bytes, receive_bytes) = transfer_bytes(&plan, local, remote);
     Preview {
         plan,
         summary,
@@ -336,8 +341,26 @@ fn preview_from(plan: Plan, big: Vec<String>, first: bool, local: &Manifest, rem
         too_big: big,
         files_here: local.files.len(),
         files_there: remote.files.len(),
+        send_bytes,
+        receive_bytes,
         folders: Vec::new(),
     }
+}
+
+/// The size of what would be copied each way. A file changed on both devices is not counted: it
+/// is kept in both versions, and a number that hides that would only mislead.
+fn transfer_bytes(plan: &Plan, local: &Manifest, remote: &Manifest) -> (u64, u64) {
+    let size = |manifest: &Manifest, path: &str| manifest.files.get(path).map_or(0, |file| file.size);
+    let mut sent = 0u64;
+    let mut received = 0u64;
+    for action in &plan.actions {
+        match action {
+            Action::Push { path } => sent = sent.saturating_add(size(local, path)),
+            Action::Pull { path } => received = received.saturating_add(size(remote, path)),
+            _ => {}
+        }
+    }
+    (sent, received)
 }
 
 /// What a sync would do. Changes nothing, here or there.

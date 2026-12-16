@@ -4,9 +4,34 @@
 import { DEFAULT_LAYOUT, normalizeLayout } from "./layoutrules.js";
 import { TOKENS, deriveTheme, normalizeCustomTheme } from "./themerules.js";
 
-// "custom" is the one theme the person makes in the theme maker (themerules.js). It is not in THEMES, which
-// lists the built-in blocks of themes.css, but it can be the chosen theme and the chosen light or dark theme.
-export const CUSTOM = "custom";
+// Themes the person makes in the theme maker (themerules.js) are kept in `customThemes`, each with an id
+// like "custom-2" (the one made before 0.8.10 keeps the id "custom"). They are not in THEMES, which lists
+// the built-in blocks of themes.css, but each can be the chosen theme and the chosen light or dark theme.
+export const MAX_MADE = 8;
+export const isMadeId = (name) => typeof name === "string" && /^custom(-[0-9]{1,3})?$/.test(name);
+export const madeTheme = (list, id) => (isMadeId(id) && list.find((t) => t.id === id)) || null;
+
+/** The next id no made theme uses yet. */
+export function nextMadeId(list) {
+  for (let n = 1; ; n++) if (!list.some((t) => t.id === `custom-${n}`)) return `custom-${n}`;
+}
+
+/**
+ * Reads the saved list of made themes from untrusted json: a theme with a wrong part, a wrong or
+ * repeated id, or past MAX_MADE is dropped. Settings from before 0.8.10 had one `customTheme`; it is
+ * used (with the id "custom") only when there is no list yet.
+ */
+export function normalizeMadeThemes(list, legacy) {
+  const source = Array.isArray(list) ? list : legacy ? [{ ...legacy, id: "custom" }] : [];
+  const out = [];
+  for (const raw of source) {
+    if (out.length >= MAX_MADE) break;
+    const theme = normalizeCustomTheme(raw);
+    if (!theme || !isMadeId(raw.id) || out.some((t) => t.id === raw.id)) continue;
+    out.push({ id: raw.id, ...theme });
+  }
+  return out;
+}
 export const THEMES = ["system", "light", "dark", "sepia", "midnight", "sage", "forest", "lavender", "dusk", "white", "black"];
 // Whether each named theme is a light or a dark one. A test compares this with the colour scheme
 // each block in themes.css declares. The order is the order of the cards: matching colours sit above each
@@ -29,11 +54,11 @@ export const SIDEBAR_STEP = 20;
 
 // `theme` is "system" (Auto) or one fixed theme. `lightTheme` and `darkTheme` are the themes used in light
 // and dark mode, and by Auto when the system is light or dark.
-export const DEFAULT_APPEARANCE = { theme: "system", lightTheme: "light", darkTheme: "dark", customTheme: null, layout: DEFAULT_LAYOUT, fontSize: 100, editorWidth: "medium", sidebarWidth: 280, zoom: 100 };
+export const DEFAULT_APPEARANCE = { theme: "system", lightTheme: "light", darkTheme: "dark", customThemes: [], layout: DEFAULT_LAYOUT, fontSize: 100, editorWidth: "medium", sidebarWidth: 280, zoom: 100 };
 
-/** "light" or "dark" for a theme name, the custom one included (its kind is part of the saved theme). */
-export function kindOf(name, customTheme) {
-  if (name === CUSTOM) return customTheme ? customTheme.kind : null;
+/** "light" or "dark" for a theme name, a made one included (its kind is part of the saved theme). */
+export function kindOf(name, customThemes) {
+  if (isMadeId(name)) return madeTheme(customThemes || [], name)?.kind ?? null;
   return THEME_KIND[name] || null;
 }
 
@@ -42,20 +67,20 @@ export function normalizeAppearance(raw) {
   const source = raw && typeof raw === "object" ? raw : {};
   const d = DEFAULT_APPEARANCE;
   const width = Number(source.sidebarWidth);
-  // The made theme only counts when every part of it is valid; "custom" without one falls back.
-  const customTheme = normalizeCustomTheme(source.customTheme);
-  const fits = (name, kind) => (name === CUSTOM ? customTheme?.kind === kind : THEME_KIND[name] === kind);
-  const theme = THEMES.includes(source.theme) || (source.theme === CUSTOM && customTheme) ? source.theme : d.theme;
+  // A made theme only counts when every part of it is valid; a chosen one that is gone falls back.
+  const customThemes = normalizeMadeThemes(source.customThemes, source.customTheme);
+  const fits = (name, kind) => kindOf(name, customThemes) === kind;
+  const theme = THEMES.includes(source.theme) || madeTheme(customThemes, source.theme) ? source.theme : d.theme;
   // A fixed theme is also the one chosen for its kind, so the picker never shows another card as chosen.
   let lightTheme = fits(source.lightTheme, "light") ? source.lightTheme : d.lightTheme;
   let darkTheme = fits(source.darkTheme, "dark") ? source.darkTheme : d.darkTheme;
-  if (kindOf(theme, customTheme) === "light") lightTheme = theme;
-  if (kindOf(theme, customTheme) === "dark") darkTheme = theme;
+  if (kindOf(theme, customThemes) === "light") lightTheme = theme;
+  if (kindOf(theme, customThemes) === "dark") darkTheme = theme;
   return {
     theme,
     lightTheme,
     darkTheme,
-    customTheme,
+    customThemes,
     layout: normalizeLayout(source.layout),
     fontSize: FONT_SIZES.includes(source.fontSize) ? source.fontSize : d.fontSize,
     editorWidth: Object.hasOwn(EDITOR_WIDTHS, source.editorWidth) ? source.editorWidth : d.editorWidth,
@@ -72,8 +97,8 @@ export function nextZoom(zoom, step) {
 
 /** "auto", "light" or "dark": which of the three the person picked in the mode switch. */
 export function modeOf(appearance) {
-  const { theme, customTheme } = normalizeAppearance(appearance);
-  return theme === "system" ? "auto" : kindOf(theme, customTheme);
+  const { theme, customThemes } = normalizeAppearance(appearance);
+  return theme === "system" ? "auto" : kindOf(theme, customThemes);
 }
 
 /** The change to make when a mode is picked. Light and dark use the theme chosen for them. */
@@ -91,7 +116,7 @@ export function pickMode(appearance, mode) {
  */
 export function pickTheme(appearance, name) {
   const a = normalizeAppearance(appearance);
-  const kind = kindOf(name, a.customTheme);
+  const kind = kindOf(name, a.customThemes);
   if (!kind) return {};
   const patch = kind === "light" ? { lightTheme: name } : { darkTheme: name };
   if (a.theme !== "system") patch.theme = name;
@@ -126,8 +151,9 @@ export function applyAppearance(root, appearance) {
   const shown = effectiveTheme(a, systemIsDark());
   // A made theme sits on the built-in theme of its kind (so every rule written for light or dark still
   // applies) and puts its own colours over it as inline properties. A built-in theme removes them again.
-  const colours = shown === CUSTOM ? deriveTheme(a.customTheme) : null;
-  root.setAttribute("data-theme", colours ? a.customTheme.kind : shown);
+  const made = madeTheme(a.customThemes, shown);
+  const colours = made ? deriveTheme(made) : null;
+  root.setAttribute("data-theme", made ? made.kind : shown);
   for (const token of TOKENS) {
     if (colours) root.style.setProperty(token, colours[token]);
     else root.style.removeProperty?.(token);

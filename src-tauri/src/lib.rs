@@ -1287,6 +1287,8 @@ struct PreviewReply {
     too_big: Vec<String>,
     files_here: usize,
     files_there: usize,
+    send_bytes: u64,
+    receive_bytes: u64,
     items: Vec<PreviewItem>,
     items_truncated: bool,
 }
@@ -1322,6 +1324,8 @@ fn preview_reply(preview: Preview) -> PreviewReply {
         too_big: preview.too_big,
         files_here: preview.files_here,
         files_there: preview.files_there,
+        send_bytes: preview.send_bytes,
+        receive_bytes: preview.receive_bytes,
         items,
         items_truncated,
     }

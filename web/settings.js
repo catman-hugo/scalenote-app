@@ -1,7 +1,7 @@
 // The settings dialog. Changes are applied as they are made and handed to `onChange`,
 // which saves them. Nothing here is typed text: every label comes from strings.js.
 
-import { CUSTOM, DARK_THEMES, EDITOR_WIDTHS, FONT_SIZES, LIGHT_THEMES, ZOOMS, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_STEP, modeOf, normalizeAppearance, pickMode, pickTheme } from "./appearance.js";
+import { DARK_THEMES, EDITOR_WIDTHS, FONT_SIZES, LIGHT_THEMES, ZOOMS, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_STEP, madeTheme, modeOf, normalizeAppearance, pickMode, pickTheme } from "./appearance.js";
 import { strings } from "./strings.js";
 import { addLayer } from "./backlayers.js";
 import { layoutSettings } from "./layoutsettings.js";
@@ -43,7 +43,7 @@ function paintCustomSwatch(swatch, theme) {
 // The mode switch (Auto, Light, Dark) and the theme cards. Each card shows the theme's own colours in a
 // small swatch (themes.css paints it through data-card). The chosen card of each kind is marked, so True
 // black is listed under Dark themes where it can be seen instead of hidden in a drop-down.
-function themePicker(state, change) {
+function themePicker(state, change, onPick) {
   const s = strings.settings;
   const box = make("div", "setting-row theme-picker");
   const modeLabel = make("span", "setting-label", s.mode);
@@ -70,6 +70,7 @@ function themePicker(state, change) {
     button.addEventListener("click", () => {
       change(pickMode(state(), mode));
       paint();
+      onPick();
     });
     modes.append(button);
   }
@@ -86,24 +87,24 @@ function themePicker(state, change) {
       swatch.dataset.card = name;
       swatch.setAttribute("aria-hidden", "true");
       swatch.append(make("span", "swatch-text"), make("span", "swatch-accent"));
-      if (name === CUSTOM) paintCustomSwatch(swatch, normalizeAppearance(state()).customTheme);
-      card.append(swatch, make("span", "theme-name", name === CUSTOM ? normalizeAppearance(state()).customTheme?.name || s.maker.defaultName : s.themes[name]));
+      const made = madeTheme(normalizeAppearance(state()).customThemes, name);
+      if (made) paintCustomSwatch(swatch, made);
+      card.append(swatch, make("span", "theme-name", made ? made.name || s.maker.defaultName : s.themes[name]));
       card.addEventListener("click", () => {
         change(pickTheme(state(), name));
         paint();
+        onPick();
       });
       grid.append(card);
     }
     section.append(grid);
     return section;
   };
-  // The made theme is a card in the list of its kind, next to the built-in ones.
+  // Each made theme is a card in the list of its kind, after the built-in ones.
   const drawCards = () => {
-    const made = normalizeAppearance(state()).customTheme;
-    cards.replaceChildren(
-      group(s.lightThemes, made?.kind === "light" ? [...LIGHT_THEMES, CUSTOM] : LIGHT_THEMES),
-      group(s.darkThemes, made?.kind === "dark" ? [...DARK_THEMES, CUSTOM] : DARK_THEMES),
-    );
+    const made = normalizeAppearance(state()).customThemes;
+    const ofKind = (kind) => made.filter((t) => t.kind === kind).map((t) => t.id);
+    cards.replaceChildren(group(s.lightThemes, [...LIGHT_THEMES, ...ofKind("light")]), group(s.darkThemes, [...DARK_THEMES, ...ofKind("dark")]));
     paint();
   };
   box.append(modeLabel, modes, cards);
@@ -135,10 +136,13 @@ export function openSettings(dialog, current, onChange, groups = {}) {
     onChange(state);
   };
 
-  const picker = themePicker(() => state, change);
+  // The maker shows the chosen made theme, so it is drawn again when another card is picked.
+  let maker = null;
+  const picker = themePicker(() => state, change, () => maker?.redraw());
+  maker = themeMaker(() => state, change, () => picker.redraw());
   const look = [
     picker,
-    themeMaker(() => state, change, () => picker.redraw()),
+    maker,
     field(s.fontSize, select(FONT_SIZES.map((n) => [n, s.fontSizes[n]]), state.fontSize, (v) => change({ fontSize: Number(v) }))),
     field(s.zoom, select(ZOOMS.map((n) => [n, `${n}%`]), state.zoom || 100, (v) => change({ zoom: Number(v) }))),
     make("p", "setting-hint", s.zoomHint),

@@ -1307,6 +1307,24 @@ Decision. tauri-plugin-window-state 2.5.0 (pinned, desktop only) with flags SIZE
 Alternatives. Our own file (more code to get wrong); drawing our own window buttons (not now: needs undecorated windows, resize edges and drag areas on every desktop). The title bar on Linux is GTK's own, so the buttons are enlarged with a GTK style (44 px, 4 px between) instead (`titlebuttons.rs`).
 Cost. Neither can be tried here; the Tauri crate is not built in this environment. If the desktop theme ignores the style the buttons stay as they were.
 
+## 2026-12-15: the sync preview shows the size of the data
+Context. The first sync with the home server said "1212 to send", which scared the owner; the folder is 72.5 MB.
+Decision. The preview adds the size ("72.5 MB of data") to the files to send and to receive, from the file lists already exchanged. A file changed on both devices is not counted, because both versions are kept.
+Alternatives. A progress bar only (rejected: the worry is before the yes).
+Cost. None.
+
+## 2026-12-15: the month shows as many events per day as its cell has room for
+Context. A tall month cell showed "+1" with room for a third event.
+Decision. The room is measured once the cells are on screen (cell height minus number, padding and one line kept for "+n"), at least 2 and at most 8, and the month is drawn again when it changes, also when the window is resized. The narrow (phone) month is unchanged.
+Alternatives. A fixed larger number (rejected: too many for a short window).
+Cost. One extra draw when the page opens.
+
+## 2026-12-16: resizing events by their bottom edge, and a list of made themes
+Context. The owner asked for resizing an event by dragging, and for more than one made theme (both listed as gaps after 0.8.9 and 0.8.7), to go into 0.8.10.
+Decision. (1) Week view only: a handle on the bottom edge of a timed event (mouse and pen, not a finger, which scrolls) changes the end in steps of 15 minutes, at least one step long, inside the day; the start stays; the same save as moving is used. A night event (end not after start) has no handle. Escape cancels, and the let-go after Escape no longer counts as a press. (2) Made themes are a list `customThemes` (up to 8), each with an id `custom-N`; the earlier single `customTheme` is read once as id `custom` when there is no list yet, so nobody loses their theme. The maker shows one theme at a time with a "Theme to change" list; a theme code adds a theme.
+Alternatives. Resizing the top edge and in the month (not asked, later). A separate editor page per theme (more screens for little gain).
+Cost. Settings files from 0.8.10 have `customThemes`; an older version reads them as having no made theme.
+
 ## 2026-12-15: the page list says "Opening your notes" until the folder is read
 Context. After an update the list could look empty for a moment, like deleted notes.
 Decision. The list shows "Opening your notes…" until the first reading, and "could not be listed, nothing was removed" if it fails, never "No pages yet" for either.

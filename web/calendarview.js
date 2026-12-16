@@ -2,7 +2,7 @@
 // view with the hours of the day: drag over them to make an event of that length. In a narrow
 // window the week is a list of days instead.
 
-import { addDays, addMonths, applyChange, DEFAULT_LENGTH, draggedTimes, eventColour, layoutDay, minutesOf, monthWeeks, movedTimes, occurrences, SNAP, timeAt, weekOf } from "./calendarrules.js";
+import { addDays, addMonths, applyChange, DEFAULT_LENGTH, draggedTimes, eventColour, layoutDay, minutesOf, monthWeeks, movedTimes, occurrences, resizedEnd, SNAP, timeAt, weekOf } from "./calendarrules.js";
 import { baseName, button, iconButton, make, resolveLink, say } from "./caldom.js";
 import { openEventBox } from "./eventbox.js";
 import { openSubscribedEvent, openSubscriptions } from "./subsbox.js";
@@ -11,8 +11,10 @@ import { isoDate } from "./daynotes.js";
 import { icon } from "./icons.js";
 import { strings } from "./strings.js";
 
-// How many event titles a day of the month view shows before "+2".
+// How many event titles a day of the month view shows before "+2" until the cells have been
+// measured: after that it is as many as the cell has room for (`monthCapacity`).
 const PER_DAY = 2;
+const MOST_PER_DAY = 8;
 // The height of one hour on the week grid, in pixels (the style sheet uses the same number).
 const HOUR = 48;
 // The week grid opens scrolled to 07:00, a little above it so that its label is whole.
@@ -108,6 +110,7 @@ export function openCalendar(page, editor, api, state) {
     return page.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) <= NARROW;
   };
   let narrow = false;
+  let perDay = PER_DAY;
   let events = [];
   let truncated = false;
   let problem = "";
@@ -282,6 +285,9 @@ export function openCalendar(page, editor, api, state) {
       const from = { x: e.clientX, y: e.clientY };
       let started = false;
       let land = null;
+      // After Escape the pointer is still down: the drag stays cancelled until it is let go, and that
+      // let-go must not press the event (it would open the box).
+      let cancelled = false;
       try {
         node.setPointerCapture(e.pointerId);
       } catch {
@@ -296,6 +302,7 @@ export function openCalendar(page, editor, api, state) {
         reset();
       };
       const move = (m) => {
+        if (cancelled) return;
         if (!started && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 5) return;
         if (!started) node.classList.add("is-dragging");
         started = true;
@@ -310,10 +317,12 @@ export function openCalendar(page, editor, api, state) {
       };
       const cancel = () => end();
       const keys = (k) => {
-        if (k.key === "Escape") {
+        if (k.key === "Escape" && started) {
           k.preventDefault();
           land = null;
-          end();
+          cancelled = true;
+          node.classList.remove("is-dragging");
+          reset();
         }
       };
       node.addEventListener("pointermove", move);
@@ -369,7 +378,7 @@ export function openCalendar(page, editor, api, state) {
     if (bars) {
       const runOn = (lane) => lane.find((item) => item.from <= bars.index && bars.index <= item.to);
       const used = bars.lanes.reduce((last, lane, at) => (runOn(lane) ? at : last), -1);
-      for (const lane of bars.lanes.slice(0, Math.min(used + 1, PER_DAY))) {
+      for (const lane of bars.lanes.slice(0, Math.min(used + 1, perDay))) {
         const run = runOn(lane);
         const event = run?.byDay.get(date);
         places++;
@@ -386,7 +395,7 @@ export function openCalendar(page, editor, api, state) {
       }
     }
     const rest = bars ? onDay.filter((event) => event.start || !bars.keys.has(eventKey(event))) : onDay;
-    const shown = state.view === "month" ? rest.slice(0, Math.max(0, PER_DAY - places)) : rest;
+    const shown = state.view === "month" ? rest.slice(0, Math.max(0, perDay - places)) : rest;
     // The event being changed is never one of the hidden ones.
     const edited = rest.find((event) => changing && (event === changing || event.series === changing));
     if (edited && !shown.includes(edited)) {
@@ -464,8 +473,36 @@ export function openCalendar(page, editor, api, state) {
     // Pressing an event must not start a drag for a new one.
     node.addEventListener("pointerdown", (e) => e.stopPropagation());
     node.addEventListener("click", (e) => e.stopPropagation());
-    if (!event.readOnly) dragBlock(node, event, from);
+    if (!event.readOnly) {
+      dragBlock(node, event, from);
+      resizeBlock(node, event, from, to);
+    }
     return markPending(node, event);
+  }
+
+  // The bottom edge of a timed event is a handle: dragging it down or up changes when the event
+  // ends, in steps of SNAP minutes, and shows the end it would have (0.8.10). The start stays.
+  function resizeBlock(node, event, from, to) {
+    if (resizedEnd(event.start, event.end, 0) === null) return;
+    const handle = make("span", "wk-resize");
+    handle.setAttribute("aria-hidden", "true");
+    node.append(handle);
+    const clock = node.querySelector(".wk-event-time");
+    handle.addEventListener("pointerdown", (e) => e.stopPropagation());
+    dragging(
+      handle,
+      event,
+      (m, begin) => {
+        const end = resizedEnd(event.start, event.end, ((m.clientY - begin.y) / HOUR) * 60);
+        node.style.height = `${((minutesOf(end) - from) / 60) * HOUR - 2}px`;
+        if (clock) clock.textContent = `${event.start}–${end}`;
+        return end === (event.end || timeAt(from + (to - from))) ? null : { date: event.date, start: event.start, end };
+      },
+      () => {
+        node.style.height = `${((to - from) / 60) * HOUR - 2}px`;
+        if (clock) clock.textContent = timeText(event);
+      },
+    );
   }
 
   // A timed event moves to another time and day: it follows the pointer in steps of SNAP minutes
@@ -674,10 +711,37 @@ export function openCalendar(page, editor, api, state) {
     const scroll = page.querySelector(".wk-scroll");
     if (scroll) scroll.scrollTop = scrolled;
     focusButton(focused);
+    // A tall cell shows more than two events: the room is measured once the cells are on screen,
+    // and the month is drawn again when that changes the count.
+    const room = monthCapacity();
+    if (room && room !== perDay) {
+      perDay = room;
+      draw();
+    }
+  }
+
+  // How many event lines a cell of the month has room for, one line kept for "+n". Null when
+  // there is nothing to measure (week view, narrow screen, page not shown).
+  function monthCapacity() {
+    if (state.view !== "month" || narrow) return null;
+    const cell = page.querySelector(".cal-month .cal-day");
+    if (!cell || !cell.clientHeight) return null;
+    const style = getComputedStyle(cell);
+    const gap = parseFloat(style.rowGap) || 0;
+    const probe = make("span", "cal-chip", "\u00a0");
+    cell.append(probe);
+    const line = probe.offsetHeight;
+    probe.remove();
+    const number = cell.querySelector(".cal-number")?.offsetHeight || 0;
+    if (!line) return null;
+    const free = cell.clientHeight - (parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0) - number - gap;
+    const lines = Math.floor((free + gap) / (line + gap));
+    return Math.min(MOST_PER_DAY, Math.max(PER_DAY, lines - 1));
   }
 
   const watcher = new ResizeObserver(() => {
-    if (isNarrow() !== narrow) draw();
+    const room = monthCapacity();
+    if (isNarrow() !== narrow || (room && room !== perDay)) draw();
   });
   draw();
   watcher.observe(page);

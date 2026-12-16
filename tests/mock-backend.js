@@ -427,7 +427,7 @@
     sync_compare: ({ id }) => {
       window.__compares = [...(window.__compares || []), id];
       if (window.__failSyncRun) fail(window.__failSyncRun);
-      return window.__syncPreview || { first: false, send: 0, receive: 0, deleteHere: 0, deleteThere: 0, conflicts: 0, clashes: 0, skippedHere: 0, skippedThere: 0, tooBig: [], filesHere: 3, filesThere: 3, items: [], itemsTruncated: false };
+      return window.__syncPreview || { first: false, send: 0, receive: 0, deleteHere: 0, deleteThere: 0, conflicts: 0, clashes: 0, skippedHere: 0, skippedThere: 0, tooBig: [], filesHere: 3, filesThere: 3, sendBytes: 0, receiveBytes: 0, items: [], itemsTruncated: false };
     },
     sync_run: ({ id, approved }) => {
       window.__runs = [...(window.__runs || []), { id, approved }];

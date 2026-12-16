@@ -6,7 +6,7 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 
 ## Current progress
 
-*Last updated: 2026-12-15. Latest version: 0.8.9, built and waiting to be merged (a Home button, Move up and Move down, long events in the month, dragging events, internet calendars on all your own devices, paste anywhere on a drawing, the window opening as you left it, phrase search in PDFs). 0.8.8 was merged and tagged (importers), as were 0.8.7 and 0.8.6. None of 0.8.9 is tried on a real device yet; the sync of calendars between devices and the window memory could not be run where this was built.*
+*Last updated: 2026-12-16. Latest version: 0.8.10, built and waiting to be merged (the sync preview shows how much data it is, not only the number of files; the month shows as many events as fit; events can be resized by their bottom edge in the week; more than one theme of your own). 0.8.9 was merged and released (a Home button, Move up and Move down, long events in the month, dragging events, internet calendars on all your own devices, paste anywhere on a drawing, the window opening as you left it, phrase search in PDFs). 0.8.8 was merged and tagged (importers), as were 0.8.7 and 0.8.6. None of 0.8.9 is tried on a real device yet; the sync of calendars between devices and the window memory could not be run where this was built.*
 
 - **Done:**
   - a block editor with math, code, tables and footnotes, arrows as you type, and tabs on computers;
