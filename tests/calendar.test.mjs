@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyChange, calendarName, isCalendarsText, occurrences, parseCalendars, writeCalendars, cleanTime, addDays, addMonths, draggedTimes, eventColour, layoutDay, lengthText, isEventPath, monthWeeks, parseDate, parseEvent, sortEvents, weekOf, writeEvent, movedTimes } from "../web/calendarrules.js";
+import { applyChange, calendarName, isCalendarsText, occurrences, parseCalendars, writeCalendars, cleanTime, addDays, addMonths, draggedTimes, eventColour, layoutDay, lengthText, resizedEnd, isEventPath, monthWeeks, parseDate, parseEvent, sortEvents, weekOf, writeEvent, movedTimes } from "../web/calendarrules.js";
 import { dailyPath, fromTemplate, isoDate, templatesIn } from "../web/daynotes.js";
 
 test("dates: real ones only, and day arithmetic over months and years", () => {
@@ -150,6 +150,15 @@ test("the list of calendars reads back, and a page of the person's own is not on
   assert.equal(calendarName('  A: "b"\n '), "A 'b'");
   assert.equal(eventColour({ color: "", folder: "" }, [], () => "", "teal"), "teal");
   assert.equal(eventColour({ color: "", folder: "S" }, [], () => "red", "teal"), "red");
+});
+
+test("resizing an event by its bottom edge snaps, keeps the start and stays inside the day", () => {
+  assert.equal(resizedEnd("08:00", "09:00", 60), "10:00");
+  assert.equal(resizedEnd("08:00", "09:00", -20), "08:45", "20 minutes snap to 15");
+  assert.equal(resizedEnd("08:00", "09:00", -600), "08:15", "at least one step long");
+  assert.equal(resizedEnd("22:00", "23:00", 600), "23:59", "not after the end of the day");
+  assert.equal(resizedEnd("08:00", "", 30), "09:30", "no end counts as an hour");
+  assert.equal(resizedEnd("23:00", "01:00", 60), null, "a night event is not resized on the grid");
 });
 
 test("moving an event by minutes snaps to the grid, keeps its length and stays inside the day", () => {

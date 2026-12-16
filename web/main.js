@@ -1670,8 +1670,8 @@ async function showWhatsNewOnce(freshInstall) {
 }
 
 function appearanceOf(settings) {
-  const { theme, lightTheme, darkTheme, customTheme, layout, fontSize, editorWidth, sidebarWidth, zoom } = settings;
-  return { theme, lightTheme, darkTheme, customTheme, layout, fontSize, editorWidth, sidebarWidth, zoom };
+  const { theme, lightTheme, darkTheme, customThemes, layout, fontSize, editorWidth, sidebarWidth, zoom } = settings;
+  return { theme, lightTheme, darkTheme, customThemes, layout, fontSize, editorWidth, sidebarWidth, zoom };
 }
 
 // Puts the look settings on the page, and the zoom on the window. On a computer the window itself

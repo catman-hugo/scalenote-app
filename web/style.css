@@ -1454,6 +1454,7 @@ body.block-dragging .float-bar { visibility: hidden; }
 .maker-colour input[type="color"] { width: 3rem; height: 2rem; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: transparent; }
 .maker-button { padding: var(--space-1) var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: var(--text); font: inherit; cursor: pointer; }
 .maker-button:hover { background: var(--bg-hover); }
+.maker-body > .maker-button { align-self: flex-start; }
 .maker-subtitle { margin: var(--space-2) 0 0; font-size: 0.9em; font-weight: 600; }
 .maker-check { margin: 0; padding: 0; list-style: none; font-size: 0.9em; }
 .maker-check li { padding: 2px 0; }
@@ -2756,6 +2757,8 @@ button.storage-row:hover { background: var(--bg-hover); }
   -webkit-user-select: none;
 }
 .wk-event { position: absolute; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; overflow: hidden; min-height: 0; margin: 1px 0 0; line-height: 1.25; }
+.wk-resize { position: absolute; left: 0; right: 0; bottom: 0; height: 0.5rem; cursor: ns-resize; }
+.wk-resize.is-dragging { cursor: ns-resize; opacity: 1; }
 .wk-event-title { flex: none; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wk-event-time { color: var(--text-soft); white-space: nowrap; }
 .wk-ghost { position: absolute; left: 0; right: 3px; pointer-events: none; overflow: hidden; }

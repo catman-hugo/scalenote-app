@@ -2,7 +2,7 @@
 // view with the hours of the day: drag over them to make an event of that length. In a narrow
 // window the week is a list of days instead.
 
-import { addDays, addMonths, applyChange, DEFAULT_LENGTH, draggedTimes, eventColour, layoutDay, minutesOf, monthWeeks, movedTimes, occurrences, SNAP, timeAt, weekOf } from "./calendarrules.js";
+import { addDays, addMonths, applyChange, DEFAULT_LENGTH, draggedTimes, eventColour, layoutDay, minutesOf, monthWeeks, movedTimes, occurrences, resizedEnd, SNAP, timeAt, weekOf } from "./calendarrules.js";
 import { baseName, button, iconButton, make, resolveLink, say } from "./caldom.js";
 import { openEventBox } from "./eventbox.js";
 import { openSubscribedEvent, openSubscriptions } from "./subsbox.js";
@@ -285,6 +285,9 @@ export function openCalendar(page, editor, api, state) {
       const from = { x: e.clientX, y: e.clientY };
       let started = false;
       let land = null;
+      // After Escape the pointer is still down: the drag stays cancelled until it is let go, and that
+      // let-go must not press the event (it would open the box).
+      let cancelled = false;
       try {
         node.setPointerCapture(e.pointerId);
       } catch {
@@ -299,6 +302,7 @@ export function openCalendar(page, editor, api, state) {
         reset();
       };
       const move = (m) => {
+        if (cancelled) return;
         if (!started && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 5) return;
         if (!started) node.classList.add("is-dragging");
         started = true;
@@ -313,10 +317,12 @@ export function openCalendar(page, editor, api, state) {
       };
       const cancel = () => end();
       const keys = (k) => {
-        if (k.key === "Escape") {
+        if (k.key === "Escape" && started) {
           k.preventDefault();
           land = null;
-          end();
+          cancelled = true;
+          node.classList.remove("is-dragging");
+          reset();
         }
       };
       node.addEventListener("pointermove", move);
@@ -467,8 +473,36 @@ export function openCalendar(page, editor, api, state) {
     // Pressing an event must not start a drag for a new one.
     node.addEventListener("pointerdown", (e) => e.stopPropagation());
     node.addEventListener("click", (e) => e.stopPropagation());
-    if (!event.readOnly) dragBlock(node, event, from);
+    if (!event.readOnly) {
+      dragBlock(node, event, from);
+      resizeBlock(node, event, from, to);
+    }
     return markPending(node, event);
+  }
+
+  // The bottom edge of a timed event is a handle: dragging it down or up changes when the event
+  // ends, in steps of SNAP minutes, and shows the end it would have (0.8.10). The start stays.
+  function resizeBlock(node, event, from, to) {
+    if (resizedEnd(event.start, event.end, 0) === null) return;
+    const handle = make("span", "wk-resize");
+    handle.setAttribute("aria-hidden", "true");
+    node.append(handle);
+    const clock = node.querySelector(".wk-event-time");
+    handle.addEventListener("pointerdown", (e) => e.stopPropagation());
+    dragging(
+      handle,
+      event,
+      (m, begin) => {
+        const end = resizedEnd(event.start, event.end, ((m.clientY - begin.y) / HOUR) * 60);
+        node.style.height = `${((minutesOf(end) - from) / 60) * HOUR - 2}px`;
+        if (clock) clock.textContent = `${event.start}–${end}`;
+        return end === (event.end || timeAt(from + (to - from))) ? null : { date: event.date, start: event.start, end };
+      },
+      () => {
+        node.style.height = `${((to - from) / 60) * HOUR - 2}px`;
+        if (clock) clock.textContent = timeText(event);
+      },
+    );
   }
 
   // A timed event moves to another time and day: it follows the pointer in steps of SNAP minutes

@@ -332,6 +332,20 @@ export function movedTimes(start, end, minutes) {
 }
 
 /**
+ * The end of a timed event after its bottom edge was dragged by `minutes` (0.8.10): snapped to the
+ * grid's steps, at least one step after the start and kept inside the day. An event without an end
+ * counts as DEFAULT_LENGTH long. Returns null for an event that runs over midnight (its end is not
+ * after its start), which is not resized on the grid.
+ */
+export function resizedEnd(start, end, minutes) {
+  const from = minutesOf(start);
+  const base = end ? minutesOf(end) : from + DEFAULT_LENGTH;
+  if (end && base <= from) return null;
+  const wanted = base + Math.round(minutes / SNAP) * SNAP;
+  return timeAt(Math.max(from + SNAP, Math.min(DAY_MINUTES - 1, wanted)));
+}
+
+/**
  * Where the timed events of one day go on the grid: [{ event, from, to, lane, lanes }], in
  * minutes. Events that overlap share the width: each gets a lane out of `lanes`.
  */

@@ -2,7 +2,7 @@
 // changes, share it as a code, or use a code someone sent. The rules are in themerules.js; this file
 // only draws them. Every sentence comes from strings.js.
 
-import { CUSTOM, normalizeAppearance } from "./appearance.js";
+import { MAX_MADE, madeTheme, nextMadeId, normalizeAppearance } from "./appearance.js";
 import { checkContrast, decodeThemeCode, deriveTheme, encodeThemeCode, NAME_MAX_LENGTH } from "./themerules.js";
 import { strings } from "./strings.js";
 
@@ -44,13 +44,29 @@ export function themeMaker(state, change, onShape) {
   const body = make("div", "maker-body");
   box.append(make("h3", "theme-group-title", s.title), body);
 
-  const update = (patch) => {
+  // The made theme being changed: the chosen one when it is a made theme, else the last one looked at.
+  let editing = null;
+  const current = (a) => madeTheme(a.customThemes, a.theme) || madeTheme(a.customThemes, editing) || a.customThemes[0] || null;
+
+  // Saves the list with one theme replaced, and makes that theme the chosen one so the page shows it.
+  const update = (id, patch) => {
     const a = normalizeAppearance(state());
-    change({ customTheme: { ...a.customTheme, ...patch }, theme: CUSTOM });
+    editing = id;
+    change({ customThemes: a.customThemes.map((t) => (t.id === id ? { ...t, ...patch } : t)), theme: id });
     draw();
   };
 
-  function drawCode(a) {
+  // Adds a theme to the list (the id is made here) and chooses it.
+  const add = (theme) => {
+    const a = normalizeAppearance(state());
+    const id = nextMadeId(a.customThemes);
+    editing = id;
+    change({ customThemes: [...a.customThemes, { id, ...theme }], theme: id });
+    draw();
+    onShape();
+  };
+
+  function drawCode(t) {
     const code = make("div", "maker-code");
     const copy = make("button", "maker-button", s.copyCode);
     copy.type = "button";
@@ -58,7 +74,7 @@ export function themeMaker(state, change, onShape) {
     note.setAttribute("role", "status");
     copy.addEventListener("click", async () => {
       try {
-        await navigator.clipboard.writeText(encodeThemeCode(a.customTheme));
+        await navigator.clipboard.writeText(encodeThemeCode(t));
         note.textContent = s.copied;
       } catch {
         note.textContent = s.copyFailed;
@@ -68,10 +84,10 @@ export function themeMaker(state, change, onShape) {
     return code;
   }
 
-  function drawCheck(a) {
+  function drawCheck(t) {
     const list = make("ul", "maker-check");
     list.setAttribute("aria-label", s.checkTitle);
-    for (const row of checkContrast(deriveTheme(a.customTheme))) {
+    for (const row of checkContrast(deriveTheme(t))) {
       const item = make("li", row.ok ? "maker-pass" : "maker-fail");
       // Words as well as colour, so a pass and a fail do not depend on seeing the colour.
       item.textContent = `${s.pairs[row.id]}: ${row.ratio.toFixed(1)} (${row.need} ${s.needed}) ${row.ok ? s.pass : s.fail}`;
@@ -80,15 +96,31 @@ export function themeMaker(state, change, onShape) {
     return list;
   }
 
-  function drawEditor(a) {
-    const t = a.customTheme;
+  function drawEditor(a, t) {
+    if (a.customThemes.length > 1) {
+      const which = make("select");
+      for (const item of a.customThemes) {
+        const option = make("option", "", item.name || s.defaultName);
+        option.value = item.id;
+        which.append(option);
+      }
+      which.value = t.id;
+      which.setAttribute("aria-label", s.which);
+      which.addEventListener("change", () => {
+        editing = which.value;
+        change({ theme: which.value });
+        draw();
+        onShape();
+      });
+      body.append(which);
+    }
     const name = make("input");
     name.type = "text";
     name.maxLength = NAME_MAX_LENGTH;
     name.value = t.name;
     name.setAttribute("aria-label", s.name);
     name.placeholder = s.name;
-    name.addEventListener("change", () => update({ name: name.value }));
+    name.addEventListener("change", () => update(t.id, { name: name.value }));
     const kind = make("select");
     for (const k of ["light", "dark"]) {
       const option = make("option", "", s.kinds[k]);
@@ -98,14 +130,15 @@ export function themeMaker(state, change, onShape) {
     kind.value = t.kind;
     kind.setAttribute("aria-label", s.kind);
     kind.addEventListener("change", () => {
-      update({ kind: kind.value });
+      update(t.id, { kind: kind.value });
       onShape();
     });
     const remove = make("button", "maker-button", s.remove);
     remove.type = "button";
     remove.addEventListener("click", () => {
       // The made theme goes; if it was the chosen one the app goes back to the plain theme of its kind.
-      change({ customTheme: null, theme: a.theme === CUSTOM ? (t.kind === "dark" ? "dark" : "light") : a.theme });
+      change({ customThemes: a.customThemes.filter((item) => item.id !== t.id), theme: a.theme === t.id ? (t.kind === "dark" ? "dark" : "light") : a.theme });
+      editing = null;
       draw();
       onShape();
     });
@@ -113,24 +146,28 @@ export function themeMaker(state, change, onShape) {
     row.append(name, kind, remove);
     body.append(
       row,
-      colourInput(s.page, t.bg, (v) => update({ bg: v })),
-      colourInput(s.text, t.text, (v) => update({ text: v })),
-      colourInput(s.accent, t.accent, (v) => update({ accent: v })),
+      colourInput(s.page, t.bg, (v) => update(t.id, { bg: v })),
+      colourInput(s.text, t.text, (v) => update(t.id, { text: v })),
+      colourInput(s.accent, t.accent, (v) => update(t.id, { accent: v })),
       make("h4", "maker-subtitle", s.checkTitle),
-      drawCheck(a),
-      drawCode(a),
+      drawCheck(t),
+      drawCode(t),
     );
   }
 
-  function drawStart() {
-    const start = make("button", "maker-button", s.make);
+  // The names are unique in the list ("My theme", "My theme 2", ...) so the cards can be told apart.
+  const newName = (a) => {
+    const names = new Set(a.customThemes.map((t) => t.name));
+    let name = s.defaultName;
+    for (let n = 2; names.has(name); n++) name = `${s.defaultName} ${n}`;
+    return name;
+  };
+
+  function drawStart(made) {
+    const start = make("button", "maker-button", made ? s.makeAnother : s.make);
     start.type = "button";
-    start.addEventListener("click", () => {
-      change({ customTheme: { name: s.defaultName, ...currentColours() }, theme: CUSTOM });
-      draw();
-      onShape();
-    });
-    body.append(make("p", "setting-hint", s.hint), start);
+    start.addEventListener("click", () => add({ name: newName(normalizeAppearance(state())), ...currentColours() }));
+    return start;
   }
 
   function drawImport() {
@@ -149,9 +186,11 @@ export function themeMaker(state, change, onShape) {
         note.textContent = s.badCode;
         return;
       }
-      change({ customTheme: theme, theme: CUSTOM });
-      draw();
-      onShape();
+      if (normalizeAppearance(state()).customThemes.length >= MAX_MADE) {
+        note.textContent = s.tooMany.replace("{n}", String(MAX_MADE));
+        return;
+      }
+      add(theme);
     });
     const row = make("div", "maker-row");
     row.append(input, use);
@@ -161,10 +200,15 @@ export function themeMaker(state, change, onShape) {
   function draw() {
     body.replaceChildren();
     const a = normalizeAppearance(state());
-    if (a.customTheme) drawEditor(a);
-    else drawStart();
+    const t = current(a);
+    if (t) drawEditor(a, t);
+    else body.append(make("p", "setting-hint", s.hint));
+    // A new theme can be made until the list is full.
+    if (a.customThemes.length < MAX_MADE) body.append(drawStart(Boolean(t)));
+    else body.append(make("p", "setting-hint", s.tooMany.replace("{n}", String(MAX_MADE))));
     drawImport();
   }
   draw();
+  box.redraw = draw;
   return box;
 }

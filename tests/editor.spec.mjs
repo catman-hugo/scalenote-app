@@ -10884,7 +10884,7 @@ await test("the theme maker: a made theme shows in the list, is checked for cont
   assert.equal(await page.evaluate(() => document.documentElement.dataset.custom), "true");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
   assert.deepEqual(await page.locator("#settings .theme-group").nth(0).locator(".theme-name").allTextContents(), ["Light", "Sepia", "Sage", "Lavender", "True white", "My theme"]);
-  assert.equal(await page.getAttribute('#settings .theme-card[data-theme="custom"]', "aria-checked"), "true");
+  assert.equal(await page.getAttribute('#settings .theme-card[data-theme="custom-1"]', "aria-checked"), "true");
   assert.equal(await page.locator("#settings .maker-check li").count(), 10);
   assert.equal(await page.locator("#settings .maker-fail").count(), 0);
   // Changing a colour changes the page at once and keeps the check honest.
@@ -10906,17 +10906,33 @@ await test("the theme maker: a made theme shows in the list, is checked for cont
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
   assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "#10141c");
   assert.deepEqual(await page.locator("#settings .theme-group").nth(1).locator(".theme-name").allTextContents(), ["Dark", "Midnight", "Forest", "Dusk", "True black", "Night ink"]);
-  assert.equal(await page.locator("#settings .theme-group").nth(0).locator(".theme-name").count(), 5);
+  // The first made theme is still there: a code adds a theme, it does not replace one.
+  assert.equal(await page.locator("#settings .theme-group").nth(0).locator(".theme-name").count(), 6);
+  // With two made themes the maker offers a list to choose which one to change, and a third can be made.
+  assert.equal(await page.locator('#settings select[aria-label="Theme to change"] option').count(), 2);
+  await page.click('#settings .maker-button:has-text("Make another theme")');
+  assert.equal(await page.locator('#settings select[aria-label="Theme to change"] option').count(), 3);
+  assert.equal(await page.locator("#settings .theme-card[data-theme^='custom']").count(), 3);
+  const names = await page.locator('#settings select[aria-label="Theme to change"] option').allTextContents();
+  assert.equal(new Set(names).size, 3, "the names differ: " + names.join(", "));
+  // Choosing another one in the list changes the page to it, and its colours are what the pickers show.
+  await page.selectOption('#settings select[aria-label="Theme to change"]', "custom-2");
+  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "#10141c");
+  assert.equal(await page.getAttribute('#settings .theme-card[data-theme="custom-2"]', "aria-checked"), "true");
+  if (process.env.SHOTS_DIR_0810) await page.screenshot({ path: `${process.env.SHOTS_DIR_0810}/v0810-theme-list-dark.png` });
+  // The look is kept in the settings as a list.
+  assert.equal(await page.evaluate(() => JSON.parse(window.__mock.getSettings() || "{}").customThemes?.length ?? -1), 3);
   if (shots) await page.screenshot({ path: `${shots}/v087-theme-maker-dark.png` });
   // A built-in card takes the page back and clears the made colours; removing the theme takes its card away.
   await page.click('#settings .theme-card[data-theme="sepia"]');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.custom ?? "none"), "none");
   assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "");
-  await page.click('#settings .theme-card[data-theme="custom"]');
+  await page.click('#settings .theme-card[data-theme="custom-1"]');
   await page.click('#settings .maker-button:has-text("Remove this theme")');
-  assert.equal(await page.locator('#settings .theme-card[data-theme="custom"]').count(), 0);
+  assert.equal(await page.locator('#settings .theme-card[data-theme="custom-1"]').count(), 0);
+  assert.equal(await page.locator("#settings .theme-card[data-theme^='custom']").count(), 2, "the others stay");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.custom ?? "none"), "none");
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
 }, { settings: existingUser({ updates: false }) });
 
 await test("Settings, Look, Buttons: hide and move buttons, the top bar at the bottom, and a hidden button still works from the search box", async (page) => {
@@ -13377,6 +13393,33 @@ await test("calendar: dragging an event in the week moves it to another time and
   await page.waitForSelector("#calendarPage .wk-event:not(.is-dragging)");
   await page.locator("#calendarPage .wk-event").click();
   await page.waitForSelector("#eventBox[open]");
+}, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "08:00"\nend: "09:00"\n---\n` } });
+
+await test("calendar: dragging the bottom edge of an event in the week changes its end, and Escape cancels", async (page) => {
+  await page.waitForSelector("#openCalendar");
+  await page.click("#openCalendar");
+  await page.click("#calendarPage >> text=Week");
+  await page.waitForSelector("#calendarPage .wk-event .wk-resize");
+  const edge = await page.locator("#calendarPage .wk-resize").boundingBox();
+  const x = edge.x + edge.width / 2;
+  const y = edge.y + edge.height / 2;
+  // Escape puts it back.
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 48, { steps: 6 });
+  assert.match(await page.locator("#calendarPage .wk-event").innerText(), /08:00–10:00/);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  assert.match(await page.locator("#calendarPage .wk-event").innerText(), /08:00–09:00/);
+  assert.match((await files(page))["Calendar/Lecture.md"], /end: "09:00"/);
+  // An hour down: it ends at 10:00, starts at 08:00 as before and is saved.
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 48, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForFunction(() => window.__mock.files.get("Calendar/Lecture.md")?.includes('end: "10:00"'));
+  assert.equal((await files(page))["Calendar/Lecture.md"], `---\ndate: ${today0()}\nstart: "08:00"\nend: "10:00"\n---\n`);
+  assert.equal(await page.locator("#eventBox[open]").count(), 0, "letting go did not open the box");
 }, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "08:00"\nend: "09:00"\n---\n` } });
 
 await test("calendar: dragging an event in the month to another day moves it", async (page) => {
