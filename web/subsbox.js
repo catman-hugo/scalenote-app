@@ -232,6 +232,10 @@ export function openSubscribedEvent(dialog, event, { anchor, colour = "", setCol
     box.append(make("p", "ev-note", t.subs.eventColour), swatches);
   }
   dialog.replaceChildren(box);
+  // A press outside the box closes it. Nothing in it can be half done, so nothing is lost.
+  dialog.onpointerdown = (e) => {
+    if (e.target === dialog) dialog.close();
+  };
   dialog.showModal();
   place(dialog, anchor);
 }

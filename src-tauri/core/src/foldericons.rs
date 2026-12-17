@@ -14,7 +14,6 @@ use crate::atomic::write_atomic;
 use crate::vault::{NoteContent, NoteVersion, Result, Vault, VaultError};
 use std::fs;
 use std::io;
-use std::path::PathBuf;
 
 /// Plenty for thousands of folders, small enough that a damaged or hostile file is harmless.
 pub const MAX_FOLDER_ICONS_BYTES: u64 = 256 * 1024;
@@ -92,6 +91,7 @@ impl Vault {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     fn vault(name: &str) -> (PathBuf, Vault) {
         let dir = std::env::temp_dir().join(format!("sn-icons-{name}-{}", std::process::id()));

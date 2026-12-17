@@ -10023,7 +10023,7 @@ await test("Settings has tabs: Look first, one tab shown at a time, arrow keys m
   assert.equal(await page.getAttribute('#settingsTab-look', "aria-selected"), "true");
   assert.equal(await page.locator('#settings .settings-body:visible').count(), 1, "one tab shown at a time");
   assert.equal(await page.locator("#settings h2").textContent(), "Look");
-  assert.equal(await page.locator('#settings .settings-body:visible select').count(), 4, "text size, zoom, page width and the top bar position are on Look, next to the theme cards");
+  assert.equal(await page.locator('#settings .settings-body:visible select').count(), 7, "text size, zoom, page width, the top bar position and the date format, clock and first day of the week are on Look, next to the theme cards");
   assert.equal(await page.locator("#settings .settings-body:visible .theme-card").count(), 10, "the theme cards are on Look");
   await page.focus("#settingsTab-look");
   await page.keyboard.press("ArrowDown");
@@ -13322,6 +13322,11 @@ await test("calendar: an all-day event over several days is one bar in the week"
   assert.equal(await page.locator("#calendarPage .wk-allday .wk-chip.is-before").count(), 4);
   // The name is written once, on the first day.
   assert.deepEqual(await page.locator("#calendarPage .wk-allday .wk-chip:not(.wk-spacer)").allTextContents(), ["Week 5", "", "", "", ""]);
+  // The box of an event from the internet closes with a press anywhere outside it, not only with the x.
+  await page.click("#calendarPage .wk-allday .wk-chip:not(.wk-spacer)");
+  await page.waitForSelector("#eventBox[open] .subs-title");
+  await page.mouse.click(5, 400);
+  await page.waitForFunction(() => !document.getElementById("eventBox").open);
 }, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
 
 await test("calendar: an all-day event over several days is one bar in the month too", async (page) => {
