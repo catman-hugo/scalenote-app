@@ -251,6 +251,23 @@ fn write_folder_icons(text: String, expected: Option<String>, state: State<AppSt
     with_vault(&state, "save folder icons", |vault| vault.write_folder_icons(&text, expected).map(version_to_text))
 }
 
+/// The study file (see `scalenote_core::study`): when each flashcard is next due.
+#[tauri::command]
+fn read_study(state: State<AppState>) -> Result<Option<NoteReply>, String> {
+    with_vault(&state, "read study progress", |vault| {
+        Ok(vault.read_study()?.map(|c| NoteReply { text: c.text, version: version_to_text(c.version) }))
+    })
+}
+
+#[tauri::command]
+fn write_study(text: String, expected: Option<String>, state: State<AppState>) -> Result<String, String> {
+    let expected = match expected {
+        Some(text) => Some(version_from_text(&text)?),
+        None => None,
+    };
+    with_vault(&state, "save study progress", |vault| vault.write_study(&text, expected).map(version_to_text))
+}
+
 #[tauri::command]
 fn create_note(parent: String, title: String, state: State<AppState>) -> Result<String, String> {
     with_vault(&state, "create note", |vault| vault.create_note(&parent, &title))
@@ -1762,6 +1779,8 @@ pub fn run() {
             write_canvas,
             read_folder_icons,
             write_folder_icons,
+            read_study,
+            write_study,
             create_note,
             create_folder,
             rename_entry,

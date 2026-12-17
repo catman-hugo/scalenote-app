@@ -2884,3 +2884,23 @@ textarea.ev-field { width: 100%; resize: vertical; }
 .tag-rename { padding: var(--space-2) var(--space-3); }
 .tag-rename-form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .tag-rename-form .tags-filter { flex: 1 1 12rem; width: auto; margin: 0; }
+
+/* ---- flashcards (0.9.0) ---- */
+.study-dialog { width: min(34rem, calc(100vw - 2 * var(--space-3))); }
+.study-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.study-deck { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+.study-deck-name { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.study-counts, .study-progress { font-size: var(--text-s); color: var(--text-soft); }
+.study-side { display: flex; flex-direction: column; gap: var(--space-1); overflow-wrap: anywhere; }
+.study-line { margin: 0; white-space: pre-wrap; }
+.study-front { font-size: var(--text-l); padding: var(--space-3) 0; }
+.study-answer { padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+.study-picture { max-width: 100%; max-height: 14rem; object-fit: contain; align-self: flex-start; }
+.study-grades, .study-choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.study-choices { flex-direction: column; align-items: stretch; }
+.study-choice { text-align: left; }
+.study-choice.is-right { border-color: var(--kind-ok); color: var(--kind-ok); }
+.study-choice.is-wrong { border-color: var(--bad); color: var(--bad); }
+.study-right { color: var(--kind-ok); }
+.study-wrong { color: var(--bad); }
+.study-score, .study-done { font-size: var(--text-l); }

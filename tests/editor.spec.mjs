@@ -13810,6 +13810,57 @@ await test("reminders: nothing is offered or handed over until switched on; then
   await page.waitForFunction(() => window.__reminders.length === 0);
 }, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${dayPlus(1)}\nstart: "12:00"\nend: "13:00"\nremind: 10\n---\n` } });
 
+const studyPage = "---\ncards: true\n---\n\nPowerhouse of the cell :: Mitochondrion\nSite of photosynthesis :: Chloroplast\nControls the cell :: Nucleus\nMakes proteins :: Ribosome\nWrapping :: Cell membrane\n\nWhat is shown?\n?\nA plant cell\nwith a wall\n";
+
+await test("flashcards: off until switched on, review keeps progress, a quiz scores and asks the missed ones sooner", async (page) => {
+  await page.waitForSelector("#newNote");
+  assert.equal(await page.isVisible("#openStudy"), false, "no button while off");
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  await page.check("#settings #studyOn");
+  await page.keyboard.press("Escape");
+  await page.click("#openStudy");
+  await page.waitForSelector("#studyBox[open] .study-deck");
+  assert.match(await page.textContent("#studyBox .study-counts"), /0 due · 6 new · 6 cards/);
+  assert.equal(await page.locator("#studyBox .study-deck-name span").first().textContent(), "Biology");
+  // Review: show the answer, grade, and the card is scheduled.
+  await page.click("#studyBox .study-review");
+  await page.waitForSelector("#studyShow");
+  assert.match(await page.textContent("#studyBox .study-progress"), /Card 1 of 6/);
+  const first = await page.textContent("#studyBox .study-front");
+  await page.click("#studyShow");
+  await page.click("#study-good");
+  await page.waitForFunction(() => window.__mock.study.text !== null);
+  const saved = await page.evaluate(() => JSON.parse(window.__mock.study.text));
+  assert.equal(Object.keys(saved.cards).length, 1);
+  assert.equal(Object.values(saved.cards)[0].interval, 1);
+  // "Again" brings the card back during the same go; the number answered does not go up.
+  await page.waitForSelector("#studyShow");
+  await page.click("#studyShow");
+  await page.click("#study-again");
+  await page.waitForSelector("#studyShow");
+  assert.match(await page.textContent("#studyBox .study-progress"), /Card 2 of 6/);
+  await page.click("#studyBox >> text=Back to the list");
+  assert.match(await page.textContent("#studyBox .study-counts"), /1 due · 4 new|0 due · 4 new/);
+  // Quiz: choices for short answers, a score at the end.
+  await page.click("#studyBox .study-quiz");
+  await page.waitForSelector("#studyBox .study-choice");
+  assert.equal(await page.locator("#studyBox .study-choice").count(), 4);
+  assert.match(await page.textContent("#studyBox .study-progress"), /Question 1 of 6/);
+  for (let i = 0; i < 6; i += 1) {
+    if (await page.locator("#studyBox .study-choice").count()) {
+      await page.locator("#studyBox .study-choice").first().click();
+      await page.click("#studyNext");
+    } else {
+      await page.click("#studyShow");
+      await page.click("#studyBox >> text=I did not");
+    }
+  }
+  await page.waitForSelector("#studyBox .study-score");
+  assert.match(await page.textContent("#studyBox .study-score"), /^\d of 6 right \(\d+%\)$/);
+  assert.ok(first.length > 0);
+}, { settings: calendarUser(), files: { "Biology.md": studyPage } });
+
 await browser.close();
 server.close();
 // Nothing should have gone over the local network (see serveApp); if something did, the

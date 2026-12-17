@@ -80,6 +80,9 @@ export const backend = {
   writeCanvas: (path, text, expected) => call("write_canvas", { path, text, expected }),
   readFolderIcons: () => call("read_folder_icons"),
   writeFolderIcons: (text, expected) => call("write_folder_icons", { text, expected }),
+  // How well each flashcard is known (0.9.0): one small hidden file, read and written as text.
+  readStudy: () => call("read_study"),
+  writeStudy: (text, expected) => call("write_study", { text, expected }),
   createNote: (parent, title) => call("create_note", { parent, title }),
   createFolder: (parent, name) => call("create_folder", { parent, name }),
   rename: (path, newName) => call("rename_entry", { path, newName }),

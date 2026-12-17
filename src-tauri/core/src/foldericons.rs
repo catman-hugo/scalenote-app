@@ -24,13 +24,20 @@ pub const SETTINGS_DIR: &str = ".scalenote";
 const FILE_NAME: &str = "folder-icons.json";
 
 impl Vault {
-    fn folder_icons_path(&self) -> PathBuf {
-        self.root().join(SETTINGS_DIR).join(FILE_NAME)
-    }
-
     /// The folder icon file, or `None` when nothing has been chosen yet.
     pub fn read_folder_icons(&self) -> Result<Option<NoteContent>> {
-        let path = self.folder_icons_path();
+        self.read_settings_file(FILE_NAME, MAX_FOLDER_ICONS_BYTES)
+    }
+
+    /// Saves the file. `expected` is the version last read, or `None` when there was no file.
+    pub fn write_folder_icons(&self, text: &str, expected: Option<NoteVersion>) -> Result<NoteVersion> {
+        self.write_settings_file(FILE_NAME, MAX_FOLDER_ICONS_BYTES, text, expected)
+    }
+
+    /// One small file in the hidden settings folder (also used by `study.rs`), or `None` when it
+    /// does not exist yet.
+    pub(crate) fn read_settings_file(&self, name: &str, max: u64) -> Result<Option<NoteContent>> {
+        let path = self.root().join(SETTINGS_DIR).join(name);
         let meta = match fs::symlink_metadata(&path) {
             Ok(meta) => meta,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -40,7 +47,7 @@ impl Vault {
         if !meta.is_file() {
             return Err(VaultError::NotANote);
         }
-        if meta.len() > MAX_FOLDER_ICONS_BYTES {
+        if meta.len() > max {
             return Err(VaultError::TooLarge);
         }
         let bytes = fs::read(&path)?;
@@ -49,15 +56,15 @@ impl Vault {
         Ok(Some(NoteContent { text, version }))
     }
 
-    /// Saves the file. `expected` is the version last read, or `None` when there was no file.
-    pub fn write_folder_icons(&self, text: &str, expected: Option<NoteVersion>) -> Result<NoteVersion> {
-        let path = self.folder_icons_path();
-        if text.len() as u64 > MAX_FOLDER_ICONS_BYTES {
+    /// Saves such a file. `expected` is the version last read, or `None` when there was no file.
+    pub(crate) fn write_settings_file(&self, name: &str, max: u64, text: &str, expected: Option<NoteVersion>) -> Result<NoteVersion> {
+        let path = self.root().join(SETTINGS_DIR).join(name);
+        if text.len() as u64 > max {
             return Err(VaultError::TooLarge);
         }
         match (fs::symlink_metadata(&path), expected) {
             (Ok(meta), Some(expected)) => {
-                if !meta.is_file() || meta.len() > MAX_FOLDER_ICONS_BYTES || NoteVersion::of(&fs::read(&path)?) != expected {
+                if !meta.is_file() || meta.len() > max || NoteVersion::of(&fs::read(&path)?) != expected {
                     return Err(VaultError::Conflict);
                 }
             }

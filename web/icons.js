@@ -29,6 +29,8 @@ const paths = {
   template: "M3 2.5h10v11H3zM5.5 5.5h5M5.5 8h5M5.5 10.5h3",
   pin: "M8 14s-4.5-4.3-4.5-8a4.5 4.5 0 0 1 9 0c0 3.7-4.5 8-4.5 8zM8 4.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z",
   repeat: "M3 7V6a2 2 0 0 1 2-2h7M10.5 2L13 4l-2.5 2M13 9v1a2 2 0 0 1-2 2H4M5.5 10L3 12l2.5 2",
+  // Two cards on top of each other: flashcards.
+  cards: "M4.5 5.5h9v7h-9zM2.5 3.5h9M2.5 3.5v6.5",
   bell: "M4 11V7.5a4 4 0 0 1 8 0V11l1 1.5H3zM6.5 14h3",
   lines: "M3 4h10M3 8h10M3 12h6",
   // A house: the home screen.
