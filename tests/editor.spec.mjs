@@ -13861,6 +13861,50 @@ await test("flashcards: off until switched on, review keeps progress, a quiz sco
   assert.ok(first.length > 0);
 }, { settings: calendarUser(), files: { "Biology.md": studyPage } });
 
+// Screenshots of the new screens in 0.9.0, light and dark; SHOTS_DIR_090 picks only these.
+const shots090 = process.env.SHOTS_DIR_090;
+if (shots090) {
+  for (const scheme of ["light", "dark"]) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: scheme, timezoneId: "Europe/Amsterdam" });
+    await context.addInitScript((text) => { window.__seedSettings = text; }, JSON.stringify(calendarUser({ study: true, reminders: { on: true, forNew: 10, internet: null }, regional: { dateFormat: "dmy", timeFormat: "24h", weekStart: "sunday", weekNumbers: true } })));
+    await context.addInitScript((files) => { window.__seedFiles = files; window.__seedFolders = ["Calendar"]; }, { "Biology.md": studyPage, "Chemistry.md": "---\ncards: true\n---\n\nH2O :: Water\nNaCl :: Salt\n", "Calendar/Lecture.md": `---\ndate: ${dayPlus(1)}\nstart: "12:00"\nend: "13:00"\nremind: 10\n---\n` });
+    await context.addInitScript({ path: path.join(here, "mock-backend.js") });
+    const page = await context.newPage();
+    await page.route("https://**/*", (route) => route.abort());
+    await page.goto(url);
+    await page.waitForSelector("#openCalendar");
+    await page.click("#openSettings");
+    await page.waitForSelector("#settings[open]");
+    await page.locator("#settings #weekStart").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-1-settings.png` });
+    await page.locator("#settings #remindersOn").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-2-settings-reminders.png` });
+    await page.keyboard.press("Escape");
+    await page.click("#openCalendar");
+    await page.waitForSelector("#calendarPage .cal-weeknum");
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-3-calendar.png` });
+    await page.click(`#calendarPage .cal-day[data-date="${dayPlus(1)}"]`);
+    await page.click("#calendarPage .cal-event-main", { modifiers: ["Shift"] });
+    await page.waitForSelector("#eventRemind");
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-4-event.png` });
+    await page.keyboard.press("Escape");
+    await page.click("#openStudy");
+    await page.waitForSelector("#studyBox .study-deck");
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-5-study-list.png` });
+    await page.locator("#studyBox .study-review").first().click();
+    await page.waitForSelector("#studyShow");
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-6-card-front.png` });
+    await page.click("#studyShow");
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-7-card-answer.png` });
+    await page.click("#studyBox >> text=Back to the list");
+    await page.locator("#studyBox .study-quiz").first().click();
+    await page.waitForSelector("#studyBox .study-choice");
+    await page.locator("#studyBox .study-choice").first().click();
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-8-quiz.png` });
+    await context.close();
+  }
+}
+
 await browser.close();
 server.close();
 // Nothing should have gone over the local network (see serveApp); if something did, the

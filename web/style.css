@@ -2887,7 +2887,7 @@ textarea.ev-field { width: 100%; resize: vertical; }
 
 /* ---- flashcards (0.9.0) ---- */
 .study-dialog { width: min(34rem, calc(100vw - 2 * var(--space-3))); }
-.study-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.dialog .study-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .study-deck { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
 .study-deck-name { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .study-counts, .study-progress { font-size: var(--text-s); color: var(--text-soft); }

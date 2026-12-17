@@ -103,3 +103,15 @@ test("missed reminders: after the last run, before now, event not started, not s
   const seen = splitMissed(pending, now, lastRun, new Set(["Calendar/Lecture.md|2026-12-17|10:00"]));
   assert.deepEqual(seen.missed.map((i) => i.title), ["B"], "the one already shown is left out, the other is not");
 });
+
+import { reminderText } from "../web/reminders.js";
+
+test("what a notification says; with the app lock on, no title", () => {
+  const item = { title: "Lecture", time: "10:00", place: "Room 2", allDay: false };
+  assert.deepEqual(reminderText(item, false), { title: "Lecture", body: "Starts at 10:00 · Room 2" });
+  assert.deepEqual(reminderText({ ...item, place: "" }, false), { title: "Lecture", body: "Starts at 10:00" });
+  assert.deepEqual(reminderText({ ...item, allDay: true, time: "", place: "" }, false), { title: "Lecture", body: "All day" });
+  const hidden = reminderText(item, true);
+  assert.equal(JSON.stringify(hidden).includes("Lecture"), false);
+  assert.equal(JSON.stringify(hidden).includes("Room 2"), false);
+});
