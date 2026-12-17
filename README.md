@@ -136,7 +136,7 @@ Open an [issue](../../issues) and say which system and version you use, and what
 
 ## Licence
 
-ScaleNote is free software under the [GNU Affero General Public License, version 3 or later](LICENSE), with a few extra terms in [NOTICE.md](NOTICE.md). You may use, change and share it, also for money. Anyone who shares a version, or runs a changed version for others over a network, must give its full source code away under the same licence. A changed version must keep the line saying who started ScaleNote, and must be marked as changed and not the official ScaleNote. It must also use another name and logo. ScaleNote comes with no warranty. The libraries it uses keep their own licences.
+ScaleNote is free software under the [GNU Affero General Public License, version 3 or later](LICENSE), with a few extra terms in [NOTICE.md](NOTICE.md). You may use, change and share it. Anyone who shares a version, or runs a changed version for others over a network, must give its full source code away under the same licence. A changed version must keep the line saying who started ScaleNote, and must be marked as changed and not the official ScaleNote. ScaleNote comes with no warranty. The libraries it uses keep their own licences.
 
 ## Star History
 
