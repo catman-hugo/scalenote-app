@@ -6,11 +6,12 @@ import { COLOURS, COLOUR_HEX } from "./foldericons.js";
 import { button, iconButton, make, say } from "./caldom.js";
 import { place } from "./eventbox.js";
 import { strings } from "./strings.js";
+import { clock } from "./regionalnow.js";
 
 const t = strings.calendar;
 const baseOf = (path) => path.replace(/\.md$/i, "").split("/").pop();
 const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]);
-const timeText = (event) => (event.start ? (event.end ? `${event.start}–${event.end}` : event.start) : t.allDay);
+const timeText = (event) => (event.start ? (event.end ? `${clock(event.start)}–${clock(event.end)}` : clock(event.start)) : t.allDay);
 // What a problem is called to the person: the sentence for its code, else a plain one.
 export const problemText = (error) => t.subs.problems[typeof error === "string" ? error : error?.code] || t.subs.problems.failed;
 

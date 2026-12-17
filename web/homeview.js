@@ -2,6 +2,7 @@
 // calls back to open something. Every sentence comes from strings.js.
 
 import { WIDGETS } from "./homerules.js";
+import { clock } from "./regionalnow.js";
 import { strings } from "./strings.js";
 
 function make(tag, className, text) {
@@ -51,7 +52,7 @@ export function drawHome(container, data, actions) {
           cell.addEventListener("click", () => actions.openDay(day.iso));
         }
         if (day.today) cell.setAttribute("aria-current", "date");
-        cell.append(make("span", "home-weekday", s.weekdays[index]), make("span", "home-date", String(day.day)));
+        cell.append(make("span", "home-weekday", s.weekdays[(new Date(`${day.iso}T12:00:00`).getDay() + 6) % 7]), make("span", "home-date", String(day.day)));
         cell.dataset.date = day.iso;
         strip.append(cell);
       }
@@ -65,7 +66,7 @@ export function drawHome(container, data, actions) {
         const list = make("ul", "home-list");
         for (const event of data.events) {
           const row = make("li", "home-event");
-          row.append(make("span", "home-time", event.start || s.allDay), make("span", "", event.title));
+          row.append(make("span", "home-time", event.start ? clock(event.start) : s.allDay), make("span", "", event.title));
           list.append(row);
         }
         box.append(list);

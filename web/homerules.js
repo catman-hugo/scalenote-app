@@ -24,7 +24,7 @@ export function setWidget(home, id, on) {
   return { ...h, widgets: { ...h.widgets, [id]: on === true } };
 }
 
-/** The seven days of the week holding `todayIso` (Monday first), the day of the month and which one is today. */
+/** The seven days of the week holding `todayIso` (from the first day of the week), the day of the month and which one is today. */
 export function weekStrip(todayIso) {
   return weekOf(todayIso).map((iso) => ({ iso, day: Number(iso.slice(8)), today: iso === todayIso }));
 }

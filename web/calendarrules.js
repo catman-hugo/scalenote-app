@@ -10,6 +10,7 @@
 //   color: green         (optional: only when chosen by hand, see eventColour)
 //   calendar: "Subjects" (optional: which of the person's calendars it is in)
 //   location: "Room 1"   (optional)
+//   remind: 10           (optional: minutes before the start to be reminded, 0 is at the start)
 //   repeat: weekly       (optional, with until: and skip: for the days left out)
 //   title: "Lecture"     (optional: only when the file name could not be the title)
 // Text below the properties that is not a link line is the event's description.
@@ -25,6 +26,17 @@ import { COLOURS } from "./foldericons.js";
 
 export const CALENDAR_FOLDER = "Calendar";
 export const MAX_EVENTS = 2000;
+
+// How long before an event a reminder can be set, in minutes (0.9.0). Any other number in a file
+// is not a choice and counts as no reminder.
+export const REMIND_CHOICES = [0, 5, 10, 15, 30, 60, 120, 1440, 2880];
+
+/** The minutes of a reminder from a property or a choice, or null when there is none. */
+export function cleanRemind(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const minutes = Number(value);
+  return REMIND_CHOICES.includes(minutes) ? minutes : null;
+}
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -58,10 +70,17 @@ export function addMonths(iso, months) {
   return isoDate(date);
 }
 
-/** The seven days of the week holding `iso`, Monday first. */
+// The day a week starts on (Date.getDay(): Sunday 0, Monday 1, Saturday 6). Monday until the
+// date settings say otherwise (regionalnow.js sets it).
+let firstDay = 1;
+export function setFirstDay(day) {
+  firstDay = [0, 1, 6].includes(day) ? day : 1;
+}
+
+/** The seven days of the week holding `iso`, starting on the first day of the week. */
 export function weekOf(iso) {
-  const monday = addDays(iso, -((parseDate(iso).getDay() + 6) % 7));
-  return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  const first = addDays(iso, -((parseDate(iso).getDay() - firstDay + 7) % 7));
+  return Array.from({ length: 7 }, (_, i) => addDays(first, i));
 }
 
 /** The weeks shown for the month holding `iso`: whole weeks, so a few days of its neighbours. */
@@ -106,6 +125,7 @@ export function parseEvent(path, text) {
     end: isTime(start) && isTime(end) ? end : "",
     folder: readProperty(front, "folder") || "",
     color: COLOURS.includes(color) ? color : "",
+    remind: cleanRemind(readProperty(front, "remind")),
     links: linkedPages(body),
   };
 }
@@ -171,6 +191,7 @@ export function writeEvent(text, fields) {
   optional("title", "title", quoted);
   optional("calendar", "calendar", quoted);
   optional("location", "location", quoted);
+  optional("remind", "remind", (value) => (cleanRemind(value) === null ? "" : String(value)));
   optional("repeat", "repeat", (value) => (REPEATS.includes(value) ? value : ""));
   optional("until", "until", (value) => (fields.repeat && parseDate(value) ? value : ""));
   optional("skip", "skip", (days) => (fields.repeat && days.length ? `"${days.join(", ")}"` : ""));

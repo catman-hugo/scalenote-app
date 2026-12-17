@@ -3,6 +3,8 @@
 
 import { DEFAULT_APPEARANCE } from "./appearance.js";
 import { DEFAULT_HOME } from "./homerules.js";
+import { DEFAULT_REGIONAL } from "./regionalrules.js";
+import { DEFAULT_REMINDERS } from "./reminderrules.js";
 import { DEFAULT_STATS } from "./statsrules.js";
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
@@ -38,6 +40,8 @@ export const RESETTABLE = {
   dailyNotes: false,
   templates: false,
   home: DEFAULT_HOME,
+  regional: DEFAULT_REGIONAL,
+  reminders: DEFAULT_REMINDERS,
   graphView: false,
 };
 

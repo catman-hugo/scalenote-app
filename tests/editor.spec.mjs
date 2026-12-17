@@ -13746,6 +13746,70 @@ if (shots088) {
   }
 }
 
+// ---- 0.9.0: date settings and reminders ----
+const dayPlus = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString("sv-SE"); };
+
+await test("date settings: the week starts on the chosen day, the clock can be 12-hour, and week numbers show", async (page) => {
+  await page.waitForSelector("#openCalendar");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-month .cal-weekday");
+  // Monday first until changed.
+  assert.equal((await page.locator("#calendarPage .cal-weekday").first().textContent()).trim(), "Mon");
+  assert.equal(await page.locator("#calendarPage .cal-weeknum").count(), 0);
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  await page.selectOption("#settings #weekStart", "sunday");
+  await page.selectOption("#settings #timeFormat", "12h");
+  await page.check("#settings #weekNumbersOn");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#calendarPage .cal-weeknum");
+  assert.equal((await page.locator("#calendarPage .cal-weekday").first().textContent()).trim(), "Sun");
+  assert.match(await page.locator("#calendarPage .cal-chip").first().innerText(), /2:30 PM/);
+  const kept = await page.evaluate(() => JSON.parse(window.__mock.getSettings()).regional);
+  assert.deepEqual(kept, { dateFormat: "system", timeFormat: "12h", weekStart: "sunday", weekNumbers: true });
+}, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "14:30"\nend: "15:30"\n---\n` } });
+
+await test("reminders: nothing is offered or handed over until switched on; then every event can have one", async (page) => {
+  await page.waitForSelector("#openCalendar");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-chip");
+  await page.waitForTimeout(4600);
+  assert.equal(await page.evaluate(() => window.__reminders === undefined), true, "nothing handed over while off");
+  await page.click(`#calendarPage .cal-day[data-date="${dayPlus(1)}"]`);
+  await page.click("#calendarPage .cal-event-main", { modifiers: ["Shift"] });
+  await page.waitForSelector("#eventBox[open]");
+  assert.equal(await page.locator("#eventRemind").count(), 0, "no reminder row while off");
+  await page.keyboard.press("Escape");
+  // Switch on.
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  await page.check("#settings #remindersOn");
+  await page.waitForFunction(() => Array.isArray(window.__reminders));
+  const list = await page.evaluate(() => window.__reminders);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].title, "Lecture");
+  assert.equal(list[0].body, "Starts at 12:00");
+  const tomorrow = new Date(`${dayPlus(1)}T11:50:00`).getTime();
+  assert.equal(list[0].at, tomorrow, "10 minutes before 12:00");
+  assert.match(list[0].id, /^Calendar\/Lecture\.md\|/);
+  await page.keyboard.press("Escape");
+  // The event box offers the choice, and it is written to the page.
+  await page.click("#calendarPage .cal-event-main", { modifiers: ["Shift"] });
+  await page.waitForSelector("#eventRemind");
+  assert.equal(await page.inputValue("#eventRemind"), "10");
+  await page.selectOption("#eventRemind", "60");
+  await page.click("#eventBox button[type=submit]");
+  await page.waitForFunction(() => window.__mock.files.get("Calendar/Lecture.md")?.includes("remind: 60"));
+  await page.waitForFunction((at) => window.__reminders[0]?.at === at, new Date(`${dayPlus(1)}T11:00:00`).getTime());
+  const after = await page.evaluate(() => window.__reminders);
+  assert.equal(after[0].at, new Date(`${dayPlus(1)}T11:00:00`).getTime(), "an hour before");
+  // Switching off takes them back.
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  await page.uncheck("#settings #remindersOn");
+  await page.waitForFunction(() => window.__reminders.length === 0);
+}, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${dayPlus(1)}\nstart: "12:00"\nend: "13:00"\nremind: 10\n---\n` } });
+
 await browser.close();
 server.close();
 // Nothing should have gone over the local network (see serveApp); if something did, the

@@ -403,7 +403,7 @@ export function parseIcs(text, { from, to, zone } = {}) {
 // Adds the days of one occurrence that fall inside the window.
 function emit(out, event, startWhen, length, { from, to, zone }) {
   const title = event.title || "";
-  const base = { title, calendar: "", location: event.location, notes: event.notes, repeat: "", until: "", skip: [], folder: "", color: "", links: [], readOnly: true, uid: event.uid };
+  const base = { title, calendar: "", remind: null, location: event.location, notes: event.notes, repeat: "", until: "", skip: [], folder: "", color: "", links: [], readOnly: true, uid: event.uid };
   const inside = (date) => (!from || date >= from) && (!to || date <= to);
   if (startWhen.allDay) {
     for (let i = 0; i < Math.max(1, Math.min(length, MAX_SPAN_DAYS)); i += 1) {

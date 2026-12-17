@@ -121,6 +121,12 @@ export const backend = {
   // The app menu entry of an AppImage (appmenu.rs): "none" (another kind of copy), "on" or "off".
   appMenuStatus: () => call("appmenu_status"),
   appMenuSet: (enabled) => call("appmenu_set", { enabled }),
+  // Reminders (0.9.0): the list of what to show and when (see reminders.js and src/reminders.rs),
+  // the question for the right to show notifications ("granted" or "denied"), and what the
+  // program tells the window once it showed one.
+  remindersSet: (list) => call("reminders_set", { list }),
+  remindersPermission: () => call("reminders_permission"),
+  onReminderShown: (handler) => listen("reminder-shown", (event) => handler(String(event.payload || ""))),
   traySet: (enabled, showLabel, newLabel, quitLabel) => call("tray_set", { enabled, showLabel, newLabel, quitLabel }),
   hideWindow: () => call("hide_main_window"),
   autostartGet: () => call("autostart_get"),

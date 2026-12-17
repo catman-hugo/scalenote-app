@@ -2,6 +2,15 @@
 // translated later without touching the screens. English only for now.
 export const strings = {
   appName: "ScaleNote",
+  // What a reminder says. A locked app shows no event title in a notification.
+  reminder: {
+    title: "Reminder",
+    starts: "Starts at {time}",
+    startsAt: "Starts at {time} · {place}",
+    allDay: "All day",
+    allDayAt: "All day · {place}",
+    hidden: "An event is about to start",
+  },
 
   welcome: {
     title: "Welcome to ScaleNote",
@@ -541,6 +550,23 @@ export const strings = {
       on: "Home screen",
       hint: "Shown when no page is open. Choose what it holds.",
       widgets: { week: "This week", today: "Today's events", recent: "Recent pages", favourites: "Favourites" },
+    },
+    reminders: {
+      on: "Remind me before events",
+      hint: "Shows a notification before an event starts. Each event can have its own reminder; nothing is shown until you switch this on.",
+      forNew: "New events",
+      internet: "Events from internet calendars",
+      denied: "Notifications are blocked for ScaleNote. Allow them in the system settings to get reminders.",
+      needsCalendar: "Reminders are for the calendar, which is switched off.",
+    },
+    regional: {
+      dateFormat: "Date format",
+      dateFormats: { system: "Written out (3 December 2026)", iso: "2026-12-03", dmy: "03/12/2026", mdy: "12/03/2026" },
+      timeFormat: "Clock",
+      timeFormats: { "24h": "24 hours (14:30)", "12h": "12 hours (2:30 PM)" },
+      weekStart: "First day of the week",
+      weekStarts: { monday: "Monday", sunday: "Sunday", saturday: "Saturday" },
+      weekNumbers: "Show week numbers (ISO)",
     },
     layout: {
       title: "Buttons",
@@ -1439,6 +1465,8 @@ export const strings = {
     month: "Month",
     week: "Week",
     today: "Today",
+    weekShort: "Wk",
+    weekHeading: "Week {n}",
     previousMonth: "Previous month",
     nextMonth: "Next month",
     previousWeek: "Previous week",
@@ -1477,6 +1505,8 @@ export const strings = {
     location: "Add a location",
     description: "Add a description",
     repeat: "Repeat",
+    remind: "Reminder",
+    reminds: { "": "No reminder", 0: "At the start", 5: "5 minutes before", 10: "10 minutes before", 15: "15 minutes before", 30: "30 minutes before", 60: "1 hour before", 120: "2 hours before", 1440: "1 day before", 2880: "2 days before" },
     repeats: { "": "Does not repeat", daily: "Every day", weekdays: "Every weekday", weekly: "Every week", fortnightly: "Every 2 weeks", monthly: "Every month", yearly: "Every year" },
     until: "Until {date}",
     noUntil: "No end date",

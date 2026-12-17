@@ -2686,6 +2686,7 @@ button.storage-row:hover { background: var(--bg-hover); }
   font-size: var(--text-s);
 }
 .cal-day.is-outside { color: var(--text-soft); background: var(--bg-side); }
+.cal-weeknum { margin-top: auto; align-self: flex-end; color: var(--text-soft); font-size: var(--text-s); }
 .cal-day.is-today .cal-number { font-weight: 600; color: var(--accent); text-decoration: underline; }
 .cal-day.is-chosen { background: var(--accent-soft); }
 .cal-chip, .cal-more { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

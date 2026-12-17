@@ -26,7 +26,7 @@ test("weeks start on Monday and a month shows whole weeks", () => {
 test("a new event is a page with properties and link lines", () => {
   const text = writeEvent("", { date: "2026-12-03", start: "09:00", end: "10:30", folder: "Study/Biology", links: ["Cells", "Study/Notes"] });
   assert.equal(text, '---\ndate: 2026-12-03\nstart: "09:00"\nend: "10:30"\nfolder: "Study/Biology"\n---\n\n- [[Cells]]\n- [[Study/Notes]]\n');
-  assert.deepEqual(parseEvent("Calendar/Exam.md", text), { path: "Calendar/Exam.md", title: "Exam", date: "2026-12-03", start: "09:00", end: "10:30", folder: "Study/Biology", color: "", links: ["Cells", "Study/Notes"], calendar: "", location: "", notes: "", repeat: "", until: "", skip: [] });
+  assert.deepEqual(parseEvent("Calendar/Exam.md", text), { path: "Calendar/Exam.md", title: "Exam", date: "2026-12-03", start: "09:00", end: "10:30", folder: "Study/Biology", color: "", links: ["Cells", "Study/Notes"], calendar: "", location: "", notes: "", repeat: "", until: "", skip: [], remind: null });
 });
 
 test("changing an event keeps everything else byte for byte", () => {

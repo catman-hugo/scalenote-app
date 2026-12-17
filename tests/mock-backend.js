@@ -290,6 +290,11 @@
         lock_biometric_unlock: () => { seed(); if (!window.__biometricOk) return false; lock.locked = false; return true; },
       };
     })(),
+    // Reminders (0.9.0): the last list the window handed over, and the answer to the permission question.
+    reminders_set: ({ list }) => {
+      window.__reminders = list;
+    },
+    reminders_permission: () => window.__reminderPermission || "granted",
     tray_set: ({ enabled, showLabel, newLabel, quitLabel }) => {
       if (window.__failTray) fail(window.__failTray);
       window.__tray = { enabled, showLabel, newLabel, quitLabel };

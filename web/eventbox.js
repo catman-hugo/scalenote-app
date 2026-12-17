@@ -2,7 +2,7 @@
 // at the bottom of a narrow window. Its own date, time, link and colour controls are used instead
 // of the system's, which differ per device and write dates and times in other ways than ScaleNote.
 
-import { addMonths, calendarName, cleanTime, DEFAULT_LENGTH, eventColour, lengthText, MAX_CALENDARS, minutesOf, monthWeeks, parseDate, REPEATS, SNAP, timeAt, weekOf } from "./calendarrules.js";
+import { addMonths, calendarName, cleanTime, DEFAULT_LENGTH, eventColour, lengthText, MAX_CALENDARS, minutesOf, monthWeeks, parseDate, REMIND_CHOICES, REPEATS, SNAP, timeAt, weekOf } from "./calendarrules.js";
 import { baseName, button, iconButton, make, resolveLink, say } from "./caldom.js";
 import { COLOUR_HEX, COLOURS } from "./foldericons.js";
 import { isoDate } from "./daynotes.js";
@@ -144,7 +144,7 @@ export function openEventBox(dialog, api, { event, draft, anchor, calendars, don
   const pages = api.pages();
   const folders = api.folders();
   const from = event?.path || "";
-  const was = event || { title: "", folder: "", color: "", links: [], calendar: "", location: "", notes: "", repeat: "", until: "", ...draft };
+  const was = event || { title: "", folder: "", color: "", links: [], calendar: "", location: "", notes: "", repeat: "", until: "", remind: api.remindersOn?.() ? api.remindNew?.() ?? null : null, ...draft };
   let calendar = was.calendar;
   let until = was.until;
   const repeating = Boolean(event?.series);
@@ -517,6 +517,14 @@ export function openEventBox(dialog, api, { event, draft, anchor, calendars, don
   repeat.setAttribute("aria-label", t.repeat);
   for (const value of ["", ...REPEATS]) repeat.append(new Option(t.repeats[value], value));
   repeat.value = was.repeat;
+  // The reminder: only offered once reminders are switched on in the settings.
+  const remind = make("select", "ev-field");
+  remind.id = "eventRemind";
+  remind.setAttribute("aria-label", t.remind);
+  remind.append(new Option(t.reminds[""], ""));
+  for (const minutes of REMIND_CHOICES) remind.append(new Option(t.reminds[minutes], String(minutes)));
+  remind.value = was.remind === null || was.remind === undefined ? "" : String(was.remind);
+  const remindNow = () => (remind.value === "" ? null : Number(remind.value));
   const untilButton = button("", () => {
     untilBox.hidden = !untilBox.hidden;
     if (!untilBox.hidden) {
@@ -565,7 +573,7 @@ export function openEventBox(dialog, api, { event, draft, anchor, calendars, don
   showUntil();
 
   // Everything the box holds, as it would be saved.
-  const fieldsNow = (begin, stop) => ({ date, start: begin, end: stop, folder, color, links: [...links], calendar, location: where.value.trim(), notes: notes.value, repeat: repeat.value, until: repeat.value ? until : "", skip: was.skip || [] });
+  const fieldsNow = (begin, stop) => ({ date, start: begin, end: stop, folder, color, links: [...links], calendar, location: where.value.trim(), notes: notes.value, repeat: repeat.value, until: repeat.value ? until : "", skip: was.skip || [], ...(api.remindersOn?.() ? { remind: remindNow() } : {}) });
 
   // ---- colour ----
   const swatches = make("div", "ev-swatches");
@@ -658,6 +666,7 @@ export function openEventBox(dialog, api, { event, draft, anchor, calendars, don
     title,
     row("clock", dateButton, month, times, allDayLabel),
     row("repeat", repeat, untilButton, untilBox, scope),
+    ...(api.remindersOn?.() ? [row("bell", remind)] : []),
     row("pin", where),
     row("lines", notes),
     row("folder", chips, linkBox),

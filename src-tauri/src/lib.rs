@@ -15,6 +15,7 @@ mod selfupdate;
 mod tray;
 mod calendars;
 mod capture;
+mod reminders;
 
 use scalenote_core::atomic::write_atomic;
 use scalenote_core::attachments::MAX_ATTACHMENT_BASE64;
@@ -1687,9 +1688,11 @@ pub fn run() {
         // First, as the plugin asks: a second start must hand over before anything else runs.
         .plugin(single_instance_plugin())
         .manage(capture::Waiting::default())
+        .manage(reminders::Scheduler::default())
         .plugin(shortcut_plugin())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(autostart_plugin())
         .plugin(window_state_plugin())
         .plugin(biometric_plugin())
@@ -1775,6 +1778,8 @@ pub fn run() {
             lock::lock_now,
             lock::lock_set_biometric,
             lock::lock_biometric_unlock,
+            reminders::reminders_set,
+            reminders::reminders_permission,
             tray::set_zoom,
             selfupdate::install_kind,
             selfupdate::install_update,

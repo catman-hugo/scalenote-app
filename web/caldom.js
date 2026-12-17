@@ -2,6 +2,7 @@
 
 import { createResolver } from "./wikilinkrules.js";
 import { parseDate } from "./calendarrules.js";
+import { dateNumbers } from "./regionalnow.js";
 import { icon } from "./icons.js";
 import { strings } from "./strings.js";
 
@@ -27,7 +28,13 @@ export function iconButton(name, label, onClick) {
   return node;
 }
 
-export const say = (date, options) => parseDate(date).toLocaleDateString(strings.calendar.locale, options);
+// A whole date follows the date format setting; a month name, a weekday or a day number stay as written.
+export function say(date, options) {
+  const numbers = options && options.day && options.month && options.year ? dateNumbers(date) : null;
+  if (!numbers) return parseDate(date).toLocaleDateString(strings.calendar.locale, options);
+  if (!options.weekday) return numbers;
+  return `${parseDate(date).toLocaleDateString(strings.calendar.locale, { weekday: options.weekday })} ${numbers}`;
+}
 export const baseName = (path) => path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "");
 
 // The page a link line points at, or null.
