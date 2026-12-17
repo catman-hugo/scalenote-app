@@ -10,6 +10,7 @@ pub mod attachments;
 pub mod canvas;
 pub mod cleanup;
 pub mod foldericons;
+pub mod study;
 pub mod applock;
 pub mod backup;
 pub mod calsub;

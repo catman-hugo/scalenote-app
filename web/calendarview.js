@@ -10,6 +10,8 @@ import { COLOUR_HEX } from "./foldericons.js";
 import { isoDate } from "./daynotes.js";
 import { icon } from "./icons.js";
 import { strings } from "./strings.js";
+import { clock as clockOf, regionalNow } from "./regionalnow.js";
+import { isoWeekNumber } from "./regionalrules.js";
 
 // How many event titles a day of the month view shows before "+2" until the cells have been
 // measured: after that it is as many as the cell has room for (`monthCapacity`).
@@ -24,7 +26,7 @@ const FIRST_SCROLL = 7 * HOUR - 12;
 const NARROW = 560;
 
 const longDay = (date) => say(date, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-const timeText = (event) => (event.start ? (event.end ? `${event.start}–${event.end}` : event.start) : strings.calendar.allDay);
+const timeText = (event) => (event.start ? (event.end ? `${clockOf(event.start)}–${clockOf(event.end)}` : clockOf(event.start)) : strings.calendar.allDay);
 
 /**
  * Shows the calendar in `page`, the part of the window where a note is shown, and returns
@@ -403,7 +405,7 @@ export function openCalendar(page, editor, api, state) {
       else shown.push(edited);
     }
     for (const event of shown) {
-      const chip = markPending(paint(make("span", "cal-chip", event.start ? `${event.start} ${event.title}` : event.title), event), event);
+      const chip = markPending(paint(make("span", "cal-chip", event.start ? `${clockOf(event.start)} ${event.title}` : event.title), event), event);
       if (!event.readOnly) dragToDay(chip, event);
       cell.append(chip);
     }
@@ -421,7 +423,11 @@ export function openCalendar(page, editor, api, state) {
     for (const week of weeks) {
       const barDays = new Map(week.map((date) => [date, (byDate.get(date) || []).filter((event) => !event.start && keys.has(eventKey(event)))]));
       const lanes = keys.size ? allDayLanes(week, barDays) : [];
-      week.forEach((date, index) => box.append(dayCell(date, byDate.get(date) || [], keys.size ? { lanes, index, keys } : null)));
+      week.forEach((date, index) => {
+        const cell = dayCell(date, byDate.get(date) || [], keys.size ? { lanes, index, keys } : null);
+        if (index === 0 && regionalNow().weekNumbers && state.view === "month") cell.append(make("span", "cal-weeknum", `${t.weekShort} ${isoWeekNumber(date)}`));
+        box.append(cell);
+      });
     }
     return box;
   }
@@ -495,7 +501,7 @@ export function openCalendar(page, editor, api, state) {
       (m, begin) => {
         const end = resizedEnd(event.start, event.end, ((m.clientY - begin.y) / HOUR) * 60);
         node.style.height = `${((minutesOf(end) - from) / 60) * HOUR - 2}px`;
-        if (clock) clock.textContent = `${event.start}–${end}`;
+        if (clock) clock.textContent = `${clockOf(event.start)}–${clockOf(end)}`;
         return end === (event.end || timeAt(from + (to - from))) ? null : { date: event.date, start: event.start, end };
       },
       () => {
@@ -520,7 +526,7 @@ export function openCalendar(page, editor, api, state) {
         const times = movedTimes(event.start, event.end, ((m.clientY - begin.y) / HOUR) * 60);
         const across = origin && over ? over.getBoundingClientRect().left - origin.getBoundingClientRect().left : 0;
         node.style.transform = `translate(${across}px, ${((minutesOf(times.start) - from) / 60) * HOUR}px)`;
-        if (clock) clock.textContent = event.end ? `${times.start}–${times.end}` : times.start;
+        if (clock) clock.textContent = event.end ? `${clockOf(times.start)}–${clockOf(times.end)}` : clockOf(times.start);
         const date = over?.dataset.column || event.date;
         return date === event.date && times.start === event.start ? null : { date, ...times };
       },
@@ -542,7 +548,7 @@ export function openCalendar(page, editor, api, state) {
       ghost ||= column.appendChild(make("div", "wk-ghost"));
       ghost.style.top = `${(minutesOf(times.start) / 60) * HOUR}px`;
       ghost.style.height = `${((minutesOf(times.end) - minutesOf(times.start)) / 60) * HOUR}px`;
-      ghost.textContent = `${times.start}–${times.end}`;
+      ghost.textContent = `${clockOf(times.start)}–${clockOf(times.end)}`;
     };
     const finish = (times) => {
       state.day = date;
@@ -663,7 +669,8 @@ export function openCalendar(page, editor, api, state) {
     const days = state.view === "month" ? monthWeeks(state.day).flat() : weekOf(state.day);
     for (const event of occurrences(afterChange(), days[0], days.at(-1))) byDate.set(event.date, [...(byDate.get(event.date) || []), event]);
     const week = weekOf(state.day);
-    const heading = state.view === "month" ? say(state.day, { month: "long", year: "numeric" }) : `${say(week[0], { day: "numeric", month: "short" })} – ${say(week[6], { day: "numeric", month: "short", year: "numeric" })}`;
+    const range = `${say(week[0], { day: "numeric", month: "short" })} – ${say(week[6], { day: "numeric", month: "short", year: "numeric" })}`;
+    const heading = state.view === "month" ? say(state.day, { month: "long", year: "numeric" }) : regionalNow().weekNumbers ? `${range} (${t.weekHeading.replace("{n}", String(isoWeekNumber(week[0])))})` : range;
     narrow = isNarrow();
     const hours = state.view === "week" && !narrow;
 

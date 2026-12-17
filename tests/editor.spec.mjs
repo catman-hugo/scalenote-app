@@ -10023,7 +10023,7 @@ await test("Settings has tabs: Look first, one tab shown at a time, arrow keys m
   assert.equal(await page.getAttribute('#settingsTab-look', "aria-selected"), "true");
   assert.equal(await page.locator('#settings .settings-body:visible').count(), 1, "one tab shown at a time");
   assert.equal(await page.locator("#settings h2").textContent(), "Look");
-  assert.equal(await page.locator('#settings .settings-body:visible select').count(), 4, "text size, zoom, page width and the top bar position are on Look, next to the theme cards");
+  assert.equal(await page.locator('#settings .settings-body:visible select').count(), 7, "text size, zoom, page width, the top bar position and the date format, clock and first day of the week are on Look, next to the theme cards");
   assert.equal(await page.locator("#settings .settings-body:visible .theme-card").count(), 10, "the theme cards are on Look");
   await page.focus("#settingsTab-look");
   await page.keyboard.press("ArrowDown");
@@ -13322,6 +13322,11 @@ await test("calendar: an all-day event over several days is one bar in the week"
   assert.equal(await page.locator("#calendarPage .wk-allday .wk-chip.is-before").count(), 4);
   // The name is written once, on the first day.
   assert.deepEqual(await page.locator("#calendarPage .wk-allday .wk-chip:not(.wk-spacer)").allTextContents(), ["Week 5", "", "", "", ""]);
+  // The box of an event from the internet closes with a press anywhere outside it, not only with the x.
+  await page.click("#calendarPage .wk-allday .wk-chip:not(.wk-spacer)");
+  await page.waitForSelector("#eventBox[open] .subs-title");
+  await page.mouse.click(5, 400);
+  await page.waitForFunction(() => !document.getElementById("eventBox").open);
 }, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
 
 await test("calendar: an all-day event over several days is one bar in the month too", async (page) => {
@@ -13742,6 +13747,165 @@ if (shots088) {
     await page.getByRole("button", { name: "Import", exact: true }).click();
     await page.waitForSelector("#importBox .import-status:has-text('Done')");
     await page.screenshot({ path: `${shots088}/v088-${scheme}-4-done.png` });
+    await context.close();
+  }
+}
+
+// ---- 0.9.0: date settings and reminders ----
+const dayPlus = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString("sv-SE"); };
+
+await test("date settings: the week starts on the chosen day, the clock can be 12-hour, and week numbers show", async (page) => {
+  await page.waitForSelector("#openCalendar");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-month .cal-weekday");
+  // Monday first until changed.
+  assert.equal((await page.locator("#calendarPage .cal-weekday").first().textContent()).trim(), "Mon");
+  assert.equal(await page.locator("#calendarPage .cal-weeknum").count(), 0);
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  await page.selectOption("#settings #weekStart", "sunday");
+  await page.selectOption("#settings #timeFormat", "12h");
+  await page.check("#settings #weekNumbersOn");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#calendarPage .cal-weeknum");
+  assert.equal((await page.locator("#calendarPage .cal-weekday").first().textContent()).trim(), "Sun");
+  assert.match(await page.locator("#calendarPage .cal-chip").first().innerText(), /2:30 PM/);
+  const kept = await page.evaluate(() => JSON.parse(window.__mock.getSettings()).regional);
+  assert.deepEqual(kept, { dateFormat: "system", timeFormat: "12h", weekStart: "sunday", weekNumbers: true });
+}, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "14:30"\nend: "15:30"\n---\n` } });
+
+await test("reminders: nothing is offered or handed over until switched on; then every event can have one", async (page) => {
+  await page.waitForSelector("#openCalendar");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-chip");
+  await page.waitForTimeout(4600);
+  assert.equal(await page.evaluate(() => window.__reminders === undefined), true, "nothing handed over while off");
+  await page.click(`#calendarPage .cal-day[data-date="${dayPlus(1)}"]`);
+  await page.click("#calendarPage .cal-event-main", { modifiers: ["Shift"] });
+  await page.waitForSelector("#eventBox[open]");
+  assert.equal(await page.locator("#eventRemind").count(), 0, "no reminder row while off");
+  await page.keyboard.press("Escape");
+  // Switch on.
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  await page.check("#settings #remindersOn");
+  await page.waitForFunction(() => Array.isArray(window.__reminders));
+  const list = await page.evaluate(() => window.__reminders);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].title, "Lecture");
+  assert.equal(list[0].body, "Starts at 12:00");
+  const tomorrow = new Date(`${dayPlus(1)}T11:50:00`).getTime();
+  assert.equal(list[0].at, tomorrow, "10 minutes before 12:00");
+  assert.match(list[0].id, /^Calendar\/Lecture\.md\|/);
+  await page.keyboard.press("Escape");
+  // The event box offers the choice, and it is written to the page.
+  await page.click("#calendarPage .cal-event-main", { modifiers: ["Shift"] });
+  await page.waitForSelector("#eventRemind");
+  assert.equal(await page.inputValue("#eventRemind"), "10");
+  await page.selectOption("#eventRemind", "60");
+  await page.click("#eventBox button[type=submit]");
+  await page.waitForFunction(() => window.__mock.files.get("Calendar/Lecture.md")?.includes("remind: 60"));
+  await page.waitForFunction((at) => window.__reminders[0]?.at === at, new Date(`${dayPlus(1)}T11:00:00`).getTime());
+  const after = await page.evaluate(() => window.__reminders);
+  assert.equal(after[0].at, new Date(`${dayPlus(1)}T11:00:00`).getTime(), "an hour before");
+  // Switching off takes them back.
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  await page.uncheck("#settings #remindersOn");
+  await page.waitForFunction(() => window.__reminders.length === 0);
+}, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${dayPlus(1)}\nstart: "12:00"\nend: "13:00"\nremind: 10\n---\n` } });
+
+const studyPage = "---\ncards: true\n---\n\nPowerhouse of the cell :: Mitochondrion\nSite of photosynthesis :: Chloroplast\nControls the cell :: Nucleus\nMakes proteins :: Ribosome\nWrapping :: Cell membrane\n\nWhat is shown?\n?\nA plant cell\nwith a wall\n";
+
+await test("flashcards: off until switched on, review keeps progress, a quiz scores and asks the missed ones sooner", async (page) => {
+  await page.waitForSelector("#newNote");
+  assert.equal(await page.isVisible("#openStudy"), false, "no button while off");
+  await page.click("#openSettings");
+  await page.waitForSelector("#settings[open]");
+  await page.check("#settings #studyOn");
+  await page.keyboard.press("Escape");
+  await page.click("#openStudy");
+  await page.waitForSelector("#studyBox[open] .study-deck");
+  assert.match(await page.textContent("#studyBox .study-counts"), /0 due · 6 new · 6 cards/);
+  assert.equal(await page.locator("#studyBox .study-deck-name span").first().textContent(), "Biology");
+  // Review: show the answer, grade, and the card is scheduled.
+  await page.click("#studyBox .study-review");
+  await page.waitForSelector("#studyShow");
+  assert.match(await page.textContent("#studyBox .study-progress"), /Card 1 of 6/);
+  const first = await page.textContent("#studyBox .study-front");
+  await page.click("#studyShow");
+  await page.click("#study-good");
+  await page.waitForFunction(() => window.__mock.study.text !== null);
+  const saved = await page.evaluate(() => JSON.parse(window.__mock.study.text));
+  assert.equal(Object.keys(saved.cards).length, 1);
+  assert.equal(Object.values(saved.cards)[0].interval, 1);
+  // "Again" brings the card back during the same go; the number answered does not go up.
+  await page.waitForSelector("#studyShow");
+  await page.click("#studyShow");
+  await page.click("#study-again");
+  await page.waitForSelector("#studyShow");
+  assert.match(await page.textContent("#studyBox .study-progress"), /Card 2 of 6/);
+  await page.click("#studyBox >> text=Back to the list");
+  assert.match(await page.textContent("#studyBox .study-counts"), /1 due · 4 new|0 due · 4 new/);
+  // Quiz: choices for short answers, a score at the end.
+  await page.click("#studyBox .study-quiz");
+  await page.waitForSelector("#studyBox .study-choice");
+  assert.equal(await page.locator("#studyBox .study-choice").count(), 4);
+  assert.match(await page.textContent("#studyBox .study-progress"), /Question 1 of 6/);
+  for (let i = 0; i < 6; i += 1) {
+    if (await page.locator("#studyBox .study-choice").count()) {
+      await page.locator("#studyBox .study-choice").first().click();
+      await page.click("#studyNext");
+    } else {
+      await page.click("#studyShow");
+      await page.click("#studyBox >> text=I did not");
+    }
+  }
+  await page.waitForSelector("#studyBox .study-score");
+  assert.match(await page.textContent("#studyBox .study-score"), /^\d of 6 right \(\d+%\)$/);
+  assert.ok(first.length > 0);
+}, { settings: calendarUser(), files: { "Biology.md": studyPage } });
+
+// Screenshots of the new screens in 0.9.0, light and dark; SHOTS_DIR_090 picks only these.
+const shots090 = process.env.SHOTS_DIR_090;
+if (shots090) {
+  for (const scheme of ["light", "dark"]) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: scheme, timezoneId: "Europe/Amsterdam" });
+    await context.addInitScript((text) => { window.__seedSettings = text; }, JSON.stringify(calendarUser({ study: true, reminders: { on: true, forNew: 10, internet: null }, regional: { dateFormat: "dmy", timeFormat: "24h", weekStart: "sunday", weekNumbers: true } })));
+    await context.addInitScript((files) => { window.__seedFiles = files; window.__seedFolders = ["Calendar"]; }, { "Biology.md": studyPage, "Chemistry.md": "---\ncards: true\n---\n\nH2O :: Water\nNaCl :: Salt\n", "Calendar/Lecture.md": `---\ndate: ${dayPlus(1)}\nstart: "12:00"\nend: "13:00"\nremind: 10\n---\n` });
+    await context.addInitScript({ path: path.join(here, "mock-backend.js") });
+    const page = await context.newPage();
+    await page.route("https://**/*", (route) => route.abort());
+    await page.goto(url);
+    await page.waitForSelector("#openCalendar");
+    await page.click("#openSettings");
+    await page.waitForSelector("#settings[open]");
+    await page.locator("#settings #weekStart").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-1-settings.png` });
+    await page.locator("#settings #remindersOn").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-2-settings-reminders.png` });
+    await page.keyboard.press("Escape");
+    await page.click("#openCalendar");
+    await page.waitForSelector("#calendarPage .cal-weeknum");
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-3-calendar.png` });
+    await page.click(`#calendarPage .cal-day[data-date="${dayPlus(1)}"]`);
+    await page.click("#calendarPage .cal-event-main", { modifiers: ["Shift"] });
+    await page.waitForSelector("#eventRemind");
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-4-event.png` });
+    await page.keyboard.press("Escape");
+    await page.click("#openStudy");
+    await page.waitForSelector("#studyBox .study-deck");
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-5-study-list.png` });
+    await page.locator("#studyBox .study-review").first().click();
+    await page.waitForSelector("#studyShow");
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-6-card-front.png` });
+    await page.click("#studyShow");
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-7-card-answer.png` });
+    await page.click("#studyBox >> text=Back to the list");
+    await page.locator("#studyBox .study-quiz").first().click();
+    await page.waitForSelector("#studyBox .study-choice");
+    await page.locator("#studyBox .study-choice").first().click();
+    await page.screenshot({ path: `${shots090}/v090-${scheme}-8-quiz.png` });
     await context.close();
   }
 }

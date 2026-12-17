@@ -10,6 +10,7 @@
   const attachments = new Map(); // path -> base64 text
   const trashed = []; // oldest first
   const folderIcons = { text: window.__seedFolderIcons || null };
+  const study = { text: window.__seedStudy || null };
   const canvases = new Map(); // path of the page -> text of its drawing
   const history = new Map(); // path -> [{ id, time (seconds), text }]
   const drawingHistory = new Map(); // the same for drawings, oldest first
@@ -155,6 +156,12 @@
       if (folderIcons.text === null ? expected : expected !== hash(folderIcons.text)) fail("conflict");
       folderIcons.text = text; return hash(text);
     },
+    // The study file (.scalenote/study.json in the real vault).
+    read_study: () => (study.text === null ? null : { text: study.text, version: hash(study.text) }),
+    write_study: ({ text, expected }) => {
+      if (study.text === null ? expected : expected !== hash(study.text)) fail("conflict");
+      study.text = text; return hash(text);
+    },
     // A stand-in for the page history: the copies a test puts in window.__mock.history are listed
     // as they are. The real rules (when copies are made, thinning, limits) are tested in Rust.
     history_list: ({ path }) => {
@@ -290,6 +297,11 @@
         lock_biometric_unlock: () => { seed(); if (!window.__biometricOk) return false; lock.locked = false; return true; },
       };
     })(),
+    // Reminders (0.9.0): the last list the window handed over, and the answer to the permission question.
+    reminders_set: ({ list }) => {
+      window.__reminders = list;
+    },
+    reminders_permission: () => window.__reminderPermission || "granted",
     tray_set: ({ enabled, showLabel, newLabel, quitLabel }) => {
       if (window.__failTray) fail(window.__failTray);
       window.__tray = { enabled, showLabel, newLabel, quitLabel };
@@ -731,5 +743,5 @@
     incoming,
     share: (item) => pushIncoming(item),
     account,
-    shares, emit: (event, payload) => { for (const l of listeners) if (l.event === event && callbacks.has(l.handler)) callbacks.get(l.handler)({ event, id: l.handler, payload }); }, installed: [], syncPeers: () => syncPairing.peers, readerChoices: () => syncPairing.readerChoices, peerPairs: (id) => { syncPairing.peers.push({ id: id || "p" + syncPairing.peers.length, name: "alice-phone", fingerprint: "9999 8888 7777 6666 5555", added: syncStamp(), lastSync: "", lastChanged: 0, hasHistory: false }); syncPairing.events.push({ when: syncStamp(), kind: "paired", name: "alice-phone" }); }, canvases, folderIcons, opened: [], setSettings: (t) => { settings = t; }, files, folders, attachments, trashed, history, logs, hash, getSettings: () => settings };
+    shares, emit: (event, payload) => { for (const l of listeners) if (l.event === event && callbacks.has(l.handler)) callbacks.get(l.handler)({ event, id: l.handler, payload }); }, installed: [], syncPeers: () => syncPairing.peers, readerChoices: () => syncPairing.readerChoices, peerPairs: (id) => { syncPairing.peers.push({ id: id || "p" + syncPairing.peers.length, name: "alice-phone", fingerprint: "9999 8888 7777 6666 5555", added: syncStamp(), lastSync: "", lastChanged: 0, hasHistory: false }); syncPairing.events.push({ when: syncStamp(), kind: "paired", name: "alice-phone" }); }, canvases, folderIcons, study, opened: [], setSettings: (t) => { settings = t; }, files, folders, attachments, trashed, history, logs, hash, getSettings: () => settings };
 })();

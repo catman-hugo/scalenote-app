@@ -15,6 +15,7 @@ mod selfupdate;
 mod tray;
 mod calendars;
 mod capture;
+mod reminders;
 
 use scalenote_core::atomic::write_atomic;
 use scalenote_core::attachments::MAX_ATTACHMENT_BASE64;
@@ -248,6 +249,23 @@ fn write_folder_icons(text: String, expected: Option<String>, state: State<AppSt
         None => None,
     };
     with_vault(&state, "save folder icons", |vault| vault.write_folder_icons(&text, expected).map(version_to_text))
+}
+
+/// The study file (see `scalenote_core::study`): when each flashcard is next due.
+#[tauri::command]
+fn read_study(state: State<AppState>) -> Result<Option<NoteReply>, String> {
+    with_vault(&state, "read study progress", |vault| {
+        Ok(vault.read_study()?.map(|c| NoteReply { text: c.text, version: version_to_text(c.version) }))
+    })
+}
+
+#[tauri::command]
+fn write_study(text: String, expected: Option<String>, state: State<AppState>) -> Result<String, String> {
+    let expected = match expected {
+        Some(text) => Some(version_from_text(&text)?),
+        None => None,
+    };
+    with_vault(&state, "save study progress", |vault| vault.write_study(&text, expected).map(version_to_text))
 }
 
 #[tauri::command]
@@ -1687,9 +1705,11 @@ pub fn run() {
         // First, as the plugin asks: a second start must hand over before anything else runs.
         .plugin(single_instance_plugin())
         .manage(capture::Waiting::default())
+        .manage(reminders::Scheduler::default())
         .plugin(shortcut_plugin())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(autostart_plugin())
         .plugin(window_state_plugin())
         .plugin(biometric_plugin())
@@ -1759,6 +1779,8 @@ pub fn run() {
             write_canvas,
             read_folder_icons,
             write_folder_icons,
+            read_study,
+            write_study,
             create_note,
             create_folder,
             rename_entry,
@@ -1775,6 +1797,8 @@ pub fn run() {
             lock::lock_now,
             lock::lock_set_biometric,
             lock::lock_biometric_unlock,
+            reminders::reminders_set,
+            reminders::reminders_permission,
             tray::set_zoom,
             selfupdate::install_kind,
             selfupdate::install_update,

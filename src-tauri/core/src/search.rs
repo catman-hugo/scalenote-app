@@ -21,6 +21,9 @@ pub const MAX_RESULTS: usize = 50;
 /// A search stops collecting after this many matching pages, so a one-letter query in a huge
 /// vault does not build a giant list. The best ones among those are still returned.
 const MAX_COLLECTED: usize = 2_000;
+/// Most pictures looked at per page, and most characters of picture words added to one page.
+const MAX_PICTURES_PER_PAGE: usize = 200;
+const MAX_PICTURE_WORD_CHARS: usize = 400_000;
 /// A search stops reading after this much text, so it always ends in reasonable time.
 const MAX_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
 /// Length of the line shown under a result, in letters.
@@ -128,7 +131,14 @@ impl Vault {
             }
             read_bytes += meta.len();
             let Ok(bytes) = fs::read(&path) else { continue };
-            let Ok(text) = String::from_utf8(bytes) else { continue };
+            let Ok(mut text) = String::from_utf8(bytes) else { continue };
+            // The words of pictures on the page (imported PDF slides) are searched like the page's own.
+            let in_pictures = self.picture_words(&text);
+            if !in_pictures.is_empty() {
+                read_bytes += in_pictures.len() as u64;
+                text.push('\n');
+                text.push_str(&in_pictures);
+            }
             if let Some(candidate) = match_page(&relative, &text, &words, &whole_query) {
                 candidates.push(candidate);
             }
@@ -142,6 +152,42 @@ impl Vault {
         });
         results.hits = candidates.into_iter().take(limit).map(|c| c.hit).collect();
         Ok(results)
+    }
+
+    /// The words kept beside the pictures a page shows (`<picture>.text.json`, see attachments.rs),
+    /// joined with spaces. Pictures without words, and files that are not what is expected, give
+    /// nothing; the work per page is limited, since the file may come from another device.
+    fn picture_words(&self, text: &str) -> String {
+        let mut words = String::new();
+        if !text.contains("attachments/") {
+            return words;
+        }
+        let mut seen: Vec<String> = Vec::new();
+        for (index, _) in text.match_indices("attachments/") {
+            if seen.len() >= MAX_PICTURES_PER_PAGE || words.len() >= MAX_PICTURE_WORD_CHARS {
+                break;
+            }
+            let rest = &text[index + "attachments/".len()..];
+            let end = rest.find(|c: char| matches!(c, ')' | ']' | '|' | '"' | '\n') || c.is_whitespace()).unwrap_or(rest.len());
+            let name = percent_decode(&rest[..end]);
+            if name.is_empty() || seen.contains(&name) {
+                continue;
+            }
+            seen.push(name.clone());
+            let Ok(raw) = self.read_page_text(&format!("attachments/{name}")) else { continue };
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else { continue };
+            let Some(items) = value.get("items").and_then(|items| items.as_array()) else { continue };
+            for item in items {
+                if let Some(piece) = item.get(0).and_then(|piece| piece.as_str()) {
+                    words.push_str(piece);
+                    words.push(' ');
+                    if words.len() >= MAX_PICTURE_WORD_CHARS {
+                        break;
+                    }
+                }
+            }
+        }
+        words
     }
 
     /// Every page in the vault as (vault path, real path), within the same limits and with
@@ -236,6 +282,26 @@ pub(crate) fn without_page_id(text: &str) -> String {
         }
     }
     out
+}
+
+/// A picture name as written in a link, with %20 style escapes turned back into characters.
+fn percent_decode(name: &str) -> String {
+    let bytes = name.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(high), Some(low)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push((high * 16 + low) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| name.to_string())
 }
 
 fn match_page(relative: &str, text: &str, words: &[Vec<char>], whole_query: &[char]) -> Option<Candidate> {
@@ -531,7 +597,21 @@ mod tests {
         assert_eq!(match_titles(pages.iter(), "a", 1).len(), 1, "the limit holds");
     }
 
-    #[test]
+        #[test]
+    fn words_kept_beside_a_picture_are_searched_with_the_page() {
+        let (dir, vault) = vault("pictures", &[("Slides.md", "# Slides\n\n![Lecture p1](attachments/lecture%20p1.png)\n"), ("Other.md", "nothing here\n")]);
+        std::fs::create_dir_all(dir.join("attachments")).expect("dir");
+        std::fs::write(dir.join("attachments/lecture p1.png.text.json"), "{\"format\":1,\"items\":[[\"Different types of\",0.1,0.1,0.5,0.1],[\"cytoskeleton\",0.1,0.2,0.4,0.1]]}").expect("words");
+        let results = vault.search("cytoskeleton types", 10).expect("search");
+        assert_eq!(paths(&results), vec!["Slides.md"]);
+        assert!(joined(&results.hits[0]).contains("cytoskeleton"));
+        // A broken or hostile words file is ignored, not an error.
+        std::fs::write(dir.join("attachments/lecture p1.png.text.json"), "not json").expect("bad");
+        assert!(paths(&vault.search("cytoskeleton", 10).expect("search")).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+#[test]
     fn a_search_with_a_deadline_that_has_passed_stops_and_says_so() {
         let dir = std::env::temp_dir().join(format!("sn-search-deadline-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

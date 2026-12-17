@@ -6,7 +6,7 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 
 ## Current progress
 
-*Last updated: 2026-12-16. Latest version: 0.8.10, built and waiting to be merged (the sync preview shows how much data it is, not only the number of files; the month shows as many events as fit; events can be resized by their bottom edge in the week; more than one theme of your own). 0.8.9 was merged and released (a Home button, Move up and Move down, long events in the month, dragging events, internet calendars on all your own devices, paste anywhere on a drawing, the window opening as you left it, phrase search in PDFs). 0.8.8 was merged and tagged (importers), as were 0.8.7 and 0.8.6. None of 0.8.9 is tried on a real device yet; the sync of calendars between devices and the window memory could not be run where this was built.*
+*Last updated: 2026-12-17. Latest version: 0.9.0, built and waiting to be merged (date settings, reminders on every event, flashcards, quizzes and spaced repetition; the 3DS part of 0.9 is not started). Before it: 0.8.10, merged and tagged (the sync preview shows how much data it is, not only the number of files; the month shows as many events as fit; events can be resized by their bottom edge in the week; more than one theme of your own). 0.8.9 was merged and released (a Home button, Move up and Move down, long events in the month, dragging events, internet calendars on all your own devices, paste anywhere on a drawing, the window opening as you left it, phrase search in PDFs). 0.8.8 was merged and tagged (importers), as were 0.8.7 and 0.8.6. None of 0.8.9 is tried on a real device yet; the sync of calendars between devices and the window memory could not be run where this was built.*
 
 - **Done:**
   - a block editor with math, code, tables and footnotes, arrows as you type, and tabs on computers;
@@ -22,7 +22,8 @@ A note-taking app that keeps your notes as plain markdown files in a normal fold
 - **Built for 0.8.8, not tried on a real device:** importing pages from other apps into a new folder: a Notion export (Markdown & CSV zip), Evernote notebooks (.enex), Word files (.docx) and CSV tables, with a look at what will be made before anything is written, and Stop.
 - **Built for 0.8.7, not tried on a real device:** the theme maker (three colours, a contrast check, theme codes to share), choosing and moving the top bar and page list buttons, and an optional home screen, statistics and graph view (each off until switched on).
 - **Built for 0.8.6, not tried on a real device:** your own order in the page list, pages for calendar events, bars for long all-day events, double-click rename, the calendar layout.
-- **Working on next:** the 3DS ink, reminders and calendar import for 0.9.0.
+- **Built for 0.9.0, not tried on a real device:** the first day of the week, a 12-hour clock, numeric dates and week numbers; a reminder before any event (Windows, Linux, Android, off until switched on); flashcards, quizzes and spaced repetition in normal pages.
+- **Working on next:** the 3DS ink and flashcards on the 3DS, then calendar import.
 - **Not tried on a real device yet:** most of what came after 0.6.7, all of 0.8.3, what was added to 0.8.4 after its first release, and all of 0.8.5: calendars from the internet (the app part was not built here, and no real address has been read yet), tag colours, archive, renaming tags, tag suggestions, the loop over text and white. Updating the 3DS app from inside it and its pairing camera have been tried; syncing the 3DS has not worked yet and 0.8.3 is meant to fix it.
 
 The details, version by version, are in [PROGRESS.md](PROGRESS.md).
@@ -31,7 +32,7 @@ The details, version by version, are in [PROGRESS.md](PROGRESS.md).
 
 - **0.8.7 (merged):** a theme maker, a customisable toolbar and sidebar, a home screen, statistics and a graph view.
 - **0.8.8 (built):** importers from other apps: Notion, Evernote, Word and CSV.
-- **0.9.0:** writing on the 3DS, over the text and on the canvas, synced back; reminders, calendar import, flashcards and quizzes.
+- **0.9.0 (built, computer and Android part):** date settings, reminders, flashcards, quizzes and spaced repetition. Still to come in 0.9: writing on the 3DS, over the text and on the canvas, synced back; flashcards on the 3DS; calendar import.
 - **1.0.0:** notes, drawing and sync working well on phone, tablet, laptop and desktop.
 - **Later:** an optional study assistant (off by default, and completely absent until you turn it on). The public release is 2.0.0, after a security review.
 

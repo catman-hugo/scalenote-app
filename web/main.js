@@ -5,6 +5,11 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { applyLayout } from "./layoutrules.js";
 import { DEFAULT_HOME, normalizeHome } from "./homerules.js";
 import { homeSettingsRows } from "./homesettings.js";
+import { reminderSettingsRows } from "./remindersettings.js";
+import { normalizeReminders } from "./reminderrules.js";
+import { regionalSettingsRows } from "./regionalsettings.js";
+import { normalizeRegional } from "./regionalrules.js";
+import { setRegional } from "./regionalnow.js";
 import { DEFAULT_STATS, normalizeStats, recordWriting } from "./statsrules.js";
 import { statsSettingsRows } from "./statssettings.js";
 import { graphSettingsRows } from "./graphsettings.js";
@@ -112,7 +117,7 @@ const app = {
   calendar: null,
   // The page that was in split view before its Markdown or the pen over its text was opened.
   backToSplit: null,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, graphView: false, keepDays: KEEP_DEFAULT, keepSince: 0 },
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, study: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, graphView: false, keepDays: KEEP_DEFAULT, keepSince: 0, reminders: normalizeReminders(null) },
   entries: [],
   // Everything in the folder, and what of it belongs to the calendar and is not shown as pages.
   allEntries: [],
@@ -238,6 +243,12 @@ function parentOf(path) {
 
 // ---------- settings ----------
 
+// Hands the date and time settings to the screens that show dates (and the week start to the calendar rules).
+function applyRegional() {
+  setRegional(app.settings.regional);
+  if (app.calendar) void app.calendar.reload?.();
+}
+
 async function loadSettings() {
   try {
     const raw = await backend.getSettings();
@@ -272,8 +283,12 @@ async function loadSettings() {
       calendar: parsed.calendar === true,
       dailyNotes: parsed.dailyNotes === true,
       templates: parsed.templates === true,
+      study: parsed.study === true,
       // The home screen, shown when no page is open. Off until turned on.
       home: normalizeHome(parsed.home),
+      // Date format, clock, first day of the week, week numbers.
+      regional: normalizeRegional(parsed.regional),
+      reminders: normalizeReminders(parsed.reminders),
       // Statistics: nothing is counted until turned on.
       stats: normalizeStats(parsed.stats),
       // The graph view: off until turned on.
@@ -612,7 +627,7 @@ function writingRows() {
   suggestRow.append(textElement("span", s.tagSuggest, "setting-label"), suggest);
 
   // The three extra tools: each adds its own button at the bottom of the page list.
-  const optional = [["calendar", "calendarOn", strings.calendar.setting], ["dailyNotes", "dailyOn", strings.daily.setting], ["templates", "templatesOn", strings.templates.setting]];
+  const optional = [["calendar", "calendarOn", strings.calendar.setting], ["dailyNotes", "dailyOn", strings.daily.setting], ["templates", "templatesOn", strings.templates.setting], ["study", "studyOn", strings.study.setting]];
   const rows = optional.map(([key, id, label]) => {
     const check = document.createElement("input");
     check.type = "checkbox";
@@ -625,6 +640,7 @@ function writingRows() {
       if (key === "calendar") {
           void refreshTree();
           if (!app.settings.calendar) void closeTabOf(CALENDAR_TAB);
+          void refreshReminders();
         }
     });
     const line = document.createElement("label");
@@ -661,7 +677,31 @@ function writingRows() {
       void openGraphDialog();
     },
   );
-  return [row, suggestRow, ...rows, homeRows, statsRows, graphRows];
+  const regionalRows = regionalSettingsRows(
+    () => app.settings.regional,
+    (next) => {
+      app.settings.regional = normalizeRegional(next);
+      applyRegional();
+      saveSettings();
+    },
+  );
+  const reminderRows = reminderSettingsRows(
+    () => app.settings.reminders,
+    (next) => {
+      app.settings.reminders = normalizeReminders(next);
+      saveSettings();
+      void refreshReminders();
+    },
+    async () => {
+      try {
+        return (await backend.remindersPermission()) === "granted";
+      } catch (error) {
+        logProblem("the permission for reminders could not be asked for", error instanceof BackendError ? error.code : error);
+        return false;
+      }
+    },
+  );
+  return [row, suggestRow, ...rows, homeRows, statsRows, graphRows, regionalRows, reminderRows];
 }
 
 function updateSettingsRows() {
@@ -959,6 +999,7 @@ async function showLocked(status) {
   app.locked = true;
   await showLockScreen(status);
   app.locked = false;
+  void refreshReminders();
 }
 
 // The tray and the login list. Both are off until turned on. The tray switch is kept in the
@@ -3113,6 +3154,7 @@ function openSearch() {
   if (app.settings.home.on) commands.push({ label: strings.home.command, run: () => void showNoNote() });
   if (app.settings.dailyNotes) commands.push({ label: c.daily, run: () => openDailyNote() });
   if (app.settings.templates) commands.push({ label: c.template, run: openTemplatesDialog });
+  if (app.settings.study) commands.push({ label: strings.study.label, run: openStudyDialog });
   if (app.settings.calendar) commands.push({ label: c.calendar, run: showCalendar });
   if (app.current) commands.push({ label: c.favorite, run: toggleFavorite }, { label: c.archivePage, run: () => setArchived(app.current.path, !readArchived(app.current.parts.front)) }, { label: c.history, run: () => openHistoryDialog() }, { label: strings.ink.command, run: () => (app.ink?.active ? null : pressInk()) }, { label: c.canvas, run: toggleCanvas }, { label: c.split, run: toggleSplit }, { label: c.source, run: pressMarkdown });
   if (app.current && !isAndroid) commands.push({ label: c.exportPage, run: exportCurrentPage }, { label: c.printPage, run: printCurrentPage });
@@ -3329,6 +3371,24 @@ async function showHomeOrEmpty() {
 }
 
 // The events of the calendar and of calendars from the internet, for the home screen's Today.
+// Reminders (0.9.0). Nothing of them is loaded until they are switched on.
+let remindersRunner = null;
+async function refreshReminders() {
+  const config = normalizeReminders(app.settings.reminders);
+  if (!remindersRunner) {
+    if (!config.on || !app.settings.calendar) return;
+    const { createReminders } = await import("./reminders.js");
+    remindersRunner = createReminders({
+      backend,
+      loadEvents: homeEvents,
+      settings: () => ({ calendar: app.settings.calendar, reminders: app.settings.reminders }),
+    });
+    await remindersRunner.start();
+    return;
+  }
+  await remindersRunner.refresh();
+}
+
 async function homeEvents() {
   const [store, subscribed, { entries }] = await Promise.all([import("./calendarstore.js"), import("./calendarsubs.js"), backend.tree()]);
   const own = await store.loadEvents(backend, entries, app.offline.notHere);
@@ -4266,10 +4326,43 @@ async function openTemplatesDialog() {
   }
 }
 
+// Flashcards (0.9.0). Off until switched on; the code is only fetched when the box is opened.
+// The pages are read to find the ones that hold cards, so a big vault takes a moment.
+const MAX_PAGES_READ = 3000;
+async function openStudyDialog() {
+  if (!app.settings.study || el("studyBox").open) return;
+  try {
+    if (app.autosave) await app.autosave.flush();
+    const [{ parseCards, parseStudy, studyText }, { openStudy }] = await Promise.all([import("./cardrules.js"), import("./studybox.js")]);
+    const notes = app.allEntries.filter((entry) => entry.kind === "note" && !entry.path.startsWith("Trash/")).slice(0, MAX_PAGES_READ);
+    const decks = [];
+    for (const entry of notes) {
+      const text = (await backend.readNote(entry.path))?.text;
+      const cards = parseCards(entry.path, text);
+      if (cards.length) decks.push({ path: entry.path, name: entry.path.replace(/\.md$/i, ""), cards });
+    }
+    let file = await backend.readStudy();
+    let version = file ? file.version : null;
+    openStudy(el("studyBox"), {
+      decks,
+      study: parseStudy(file ? file.text : null),
+      today: new Date().toLocaleDateString("sv-SE"),
+      loadImage: (path) => backend.readAttachment(pathForVault(path)),
+      save: async (study) => {
+        version = await backend.writeStudy(studyText(study), version);
+      },
+    });
+  } catch (error) {
+    logProblem("flashcards failed", error);
+    showBanner(strings.study.failed);
+  }
+}
+
 function paintToolButtons() {
   el("openHome").hidden = !normalizeHome(app.settings.home).on;
   el("openDaily").hidden = !app.settings.dailyNotes;
   el("openTemplates").hidden = !app.settings.templates;
+  el("openStudy").hidden = !app.settings.study;
   el("openCalendar").hidden = !app.settings.calendar;
 }
 
@@ -4337,6 +4430,7 @@ function calendarApi(store, subscribed) {
     await work();
     await refreshTree();
     await reloadOpenPage();
+    void refreshReminders();
   };
   return {
     load: async () => {
@@ -4386,6 +4480,9 @@ function calendarApi(store, subscribed) {
     // read again, and sync.
     subEventColour: (event) => colourOfEvent(app.folderIcons, event),
     setSubEventColour: (event, colour) => changeFolderIcons((parsed) => withEventColour(parsed, event, colour)),
+    // Reminders (0.9.0): the event box offers one only while they are switched on.
+    remindersOn: () => app.settings.calendar && app.settings.reminders.on,
+    remindNew: () => app.settings.reminders.forNew,
     opensLinkedPage: () => true,
     subEventPage: (event) => pageOfEvent(app.folderIcons, event),
     setSubEventPage: (event, page) => changeFolderIcons((parsed) => withEventPage(parsed, event, page)),
@@ -4464,7 +4561,7 @@ function fillStaticText() {
   withIcon("newNote", "plus", strings.sidebar.newNote);
   withIcon("newFolder", "folder", strings.sidebar.newFolder);
   // These three show a short word; the full sentence is the tooltip and accessible name.
-  for (const [id, name, text, label] of [["openHome", "home", strings.home.button, strings.home.label], ["openDaily", "today", strings.daily.button, strings.daily.label], ["openTemplates", "template", strings.templates.button, strings.templates.label], ["openCalendar", "calendar", strings.calendar.button, strings.calendar.button]]) {
+  for (const [id, name, text, label] of [["openHome", "home", strings.home.button, strings.home.label], ["openDaily", "today", strings.daily.button, strings.daily.label], ["openTemplates", "template", strings.templates.button, strings.templates.label], ["openStudy", "cards", strings.study.button, strings.study.label], ["openCalendar", "calendar", strings.calendar.button, strings.calendar.button]]) {
     withIcon(id, name, text);
     el(id).title = label;
     el(id).setAttribute("aria-label", label);
@@ -4657,6 +4754,7 @@ function wireEvents() {
   });
   el("openDaily").addEventListener("click", () => openDailyNote());
   el("openTemplates").addEventListener("click", openTemplatesDialog);
+  el("openStudy").addEventListener("click", openStudyDialog);
   el("openCalendar").addEventListener("click", (event) => ((event.ctrlKey || event.metaKey) && roomForTabs() ? openInNewTab(CALENDAR_TAB) : showCalendar()));
   el("openCalendar").addEventListener("mousedown", (event) => {
     if (event.button === 1) event.preventDefault();
@@ -4776,6 +4874,9 @@ async function start() {
   });
 
   await loadSettings();
+  applyRegional();
+  // A little later, so the start-up is not slowed down; the first look also needs the vault.
+  setTimeout(() => void refreshReminders(), 4000);
   paintToolButtons();
   applyLook();
   // In Auto with a chosen card the attribute depends on the system setting, so repaint when it flips.
