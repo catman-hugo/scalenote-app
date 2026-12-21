@@ -823,7 +823,7 @@ function backupRows() {
   const list = document.createElement("ul");
   list.id = "backupList";
   list.className = "backup-list";
-  const heading = textElement("h4", s.backupListHeading, "setting-subheading");
+  const heading = textElement("h3", s.backupListHeading, "setting-subheading");
 
   const paint = (backups) => {
     last.textContent = backups.length ? fill(s.backupLast, { when: backups[0].when }) : s.backupNone;
@@ -1472,7 +1472,7 @@ function securityCards() {
   const box = document.createElement("section");
   box.className = "security-cards";
   box.id = "securityCards";
-  box.append(textElement("h4", s.securityHeading, "setting-subheading"));
+  box.append(textElement("h3", s.securityHeading, "setting-subheading"));
   for (const card of s.securityCards) {
     const item = document.createElement("div");
     item.className = "security-card";
@@ -4566,6 +4566,11 @@ function fillStaticText() {
     el(id).title = label;
     el(id).setAttribute("aria-label", label);
   }
+  // The page needs one top heading for screen readers; it is not shown.
+  const pageHeading = document.createElement("h1");
+  pageHeading.className = "visually-hidden";
+  pageHeading.textContent = strings.appName;
+  el("sidebar").prepend(pageHeading);
   withIcon("openSettings", "settings", strings.settings.open);
   withIcon("openTags", "tag", strings.sidebar.tags);
   withIcon("openArchive", "archive", strings.sidebar.archive);
@@ -4577,7 +4582,8 @@ function fillStaticText() {
   searchLabel.textContent = strings.sidebar.search;
   search.replaceChildren(icon("search"), searchLabel);
   if (!isAndroid) search.append(Object.assign(document.createElement("kbd"), { className: "shortcut", textContent: strings.search.shortcut }));
-  search.setAttribute("aria-label", strings.sidebar.search);
+  // No aria-label here: the name comes from the visible text (label and shortcut), so a voice
+  // control user can say what they see.
   el("penTest").textContent = strings.sidebar.penTest;
   // The folder name opens the folder menu. On Android the folder is fixed, so it is plain text.
   if (!isAndroid) el("vaultButton").append(icon("chevronDown"));
