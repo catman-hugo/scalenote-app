@@ -48,6 +48,8 @@ typedef struct {
     int done;     // files looked at so far
     int fetched;  // files fetched (new or changed)
     int removed;  // files removed because they are no longer chosen
+    int ink_sent; // drawings the computer took new strokes for (0.9.1)
+    int ink_kept; // drawings whose strokes the computer did not take; they stay here
 } SyncProgress;
 
 // Called after each file, so the screen can show how far it is. `path` is the file at hand.

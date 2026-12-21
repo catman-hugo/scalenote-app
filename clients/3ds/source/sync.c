@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "../vendor/monocypher.h"
+#include "ink.h"
 #include "link.h"
 #include "platform.h"
 #include "sha256.h"
@@ -17,9 +18,12 @@
 #define KIND_LIST 0x30
 #define KIND_GET 0x31
 #define KIND_BYE 0x34
+#define KIND_INK 0x37  // 0.9.1: add strokes to a drawing (sync/readerink.rs)
+#define KIND_OK 0x40
 #define KIND_LISTING 0x41
 #define KIND_FILE 0x42
 #define KIND_MISSING 0x43
+#define KIND_CHANGED 0x44
 #define KIND_NO 0x45
 #define KIND_CHUNK 0x50
 #define MAX_META 1200
@@ -291,6 +295,62 @@ static bool recv_chunk(Link* link, Head* head, const uint8_t** data, size_t* siz
     return true;
 }
 
+// A request with a body: the head, then the body in pieces that fit one message.
+static bool send_blob_body(Link* link, uint8_t kind, const char* meta, const char* body, size_t length) {
+    size_t meta_length = strlen(meta);
+    if (meta_length > MAX_META) return false;
+    uint8_t* head = message;
+    head[0] = kind;
+    head[1] = (uint8_t)(meta_length >> 8);
+    head[2] = (uint8_t)meta_length;
+    memcpy(head + 3, meta, meta_length);
+    for (int i = 0; i < 8; i++) head[3 + meta_length + i] = (uint8_t)((uint64_t)length >> (56 - 8 * i));
+    if (!link_send(link, head, 3 + meta_length + 8)) return false;
+    for (size_t at = 0; at < length;) {
+        size_t piece = length - at < NOISE_MAX_PLAIN - 1 ? length - at : NOISE_MAX_PLAIN - 1;
+        message[0] = KIND_CHUNK;
+        memcpy(message + 1, body + at, piece);
+        if (!link_send(link, message, piece + 1)) return false;
+        at += piece;
+    }
+    return true;
+}
+
+// Sends the strokes drawn since the last sync, one drawing after another. What the computer takes
+// is forgotten here; what it turns down (a page no longer chosen, or a drawing it cannot add to)
+// stays, so nothing drawn is lost, and is counted so the screen can say so.
+static SyncResult send_ink(Link* link, SyncProgress* progress) {
+    static char waiting[16][INK_PATH_MAX];
+    size_t count = ink_waiting(waiting, 16);
+    bool saw_no = false;
+    for (size_t i = 0; i < count; i++) {
+        Ink ink;
+        if (!ink_load(waiting[i], &ink)) continue;
+        size_t length = 0;
+        char* body = ink_body(&ink, &length);
+        ink_free(&ink);
+        if (!body) {
+            ink_forget(waiting[i]);
+            continue;
+        }
+        Head head;
+        bool sent = send_blob_body(link, KIND_INK, waiting[i], body, length) && recv_head(link, &head);
+        free(body);
+        if (!sent) return saw_no ? SYNC_BUSY : SYNC_DAMAGED;
+        if (head.kind == KIND_REFUSED) return SYNC_REFUSED;
+        if (head.kind == KIND_OK) {
+            ink_forget(waiting[i]);
+            progress->ink_sent++;
+        } else {
+            // "No" and "changed" both leave the strokes here. A computer that is paused answers no
+            // and hangs up, so a request that then fails means "busy", not "damaged".
+            progress->ink_kept++;
+            if (head.kind == KIND_NO) saw_no = true;
+        }
+    }
+    return SYNC_OK;
+}
+
 // ---- the list of files ----
 
 typedef struct {
@@ -455,6 +515,13 @@ SyncResult sync_run(const Pairing* pairing, const char* vault, SyncShow show, vo
     SyncResult result = from_link(link_open(&link, pairing->address, pairing->port, key, NULL, pairing->key));
     crypto_wipe(key, sizeof key);
     if (result != SYNC_OK) return result;
+
+    // Ink first, so the drawings that come back already hold it.
+    result = send_ink(&link, progress);
+    if (result != SYNC_OK) {
+        link_close(&link);
+        return result;
+    }
 
     FileList listed = {0}, received = {0}, kept = {0};
     char* body = NULL;

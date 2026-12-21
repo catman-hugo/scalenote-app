@@ -246,11 +246,12 @@ fn the_3ds_sync_code_pairs_and_syncs_with_a_real_service() {
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../clients/3ds");
     let state = dir.0.join("3ds-sync");
     let client = dir.0.join("client_host");
-    let sources = ["tests/client_host.c", "source/sync.c", "source/link.c", "source/platform.c", "source/noise.c", "source/sha256.c", "source/monocypher.c", "source/text.c"];
+    let sources = ["tests/client_host.c", "source/sync.c", "source/link.c", "source/platform.c", "source/noise.c", "source/sha256.c", "source/monocypher.c", "source/text.c", "source/ink.c", "source/canvas.c", "source/json.c", "source/vault.c"];
     let built = Command::new("cc")
         .args(["-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror"])
         .arg(format!("-I{}", here.join("include").display()))
         .arg(format!("-DSYNC_ROOT=\"{}\"", state.display()))
+        .arg(format!("-DINK_ROOT=\"{}\"", dir.0.join("3ds-ink").display()))
         .args(sources.iter().map(|s| here.join(s)))
         .arg("-o")
         .arg(&client)
@@ -302,6 +303,19 @@ fn the_3ds_sync_code_pairs_and_syncs_with_a_real_service() {
     assert_eq!(fs::read_to_string(three_ds.join("Own.md")).unwrap(), "copied by hand");
     // Nothing on the laptop was changed by any of it.
     assert_eq!(fs::read_to_string(root.join("Year 1/Biology.md")).unwrap(), "# Cells, changed\n\n![](attachments/cell.png)\n");
+
+    // Ink: a stroke drawn on the 3DS reaches the laptop's drawing, and comes back in the 3DS's own
+    // copy. A page that is not chosen keeps its strokes waiting and the laptop's drawing alone.
+    write(&root, "Year 2/Physics.canvas.json", "{\"format\":2,\"items\":[]}");
+    assert_eq!(run(&["draw", "Year 2/Physics.canvas.json"]), vec!["ok"]);
+    assert_eq!(run(&["draw", "Year 1/Biology.canvas.json"]), vec!["ok"]);
+    assert_eq!(run(&["inksync", three_ds.to_str().unwrap()]), vec!["0", "1", "1"]);
+    let laptop_drawing = fs::read_to_string(root.join("Year 2/Physics.canvas.json")).unwrap();
+    assert!(laptop_drawing.contains("\"raspberry\"") || laptop_drawing.contains("\"blue\""), "{laptop_drawing}");
+    assert_eq!(fs::read_to_string(three_ds.join("Year 2/Physics.canvas.json")).unwrap(), laptop_drawing, "it comes back in the 3DS's copy");
+    assert_eq!(fs::read_to_string(root.join("Year 1/Biology.canvas.json")).unwrap(), "{\"format\":1}");
+    // Sent strokes are not sent twice; the one that was turned down waits.
+    assert_eq!(run(&["inksync", three_ds.to_str().unwrap()]), vec!["0", "0", "1"]);
 
     // Unpaired on the laptop: the 3DS is refused, and keeps what it has. (Another device stays
     // paired, so the test service keeps its port; a real one always uses the same port.)
