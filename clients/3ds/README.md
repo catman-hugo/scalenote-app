@@ -1,6 +1,6 @@
 # ScaleNote for the 3DS
 
-A small, separate app in C for the 3DS family (New 3DS, New 2DS XL and the older models), for reading your notes when the laptop is out of charge. Writing on pages comes later. The plan is in [docs/v0.8.0-3ds-plan.md](../../docs/v0.8.0-3ds-plan.md).
+A small, separate app in C for the 3DS family (New 3DS, New 2DS XL and the older models), for reading your notes when the laptop is out of charge, and (0.9.1) writing on a page's drawing with the stylus. The plan is in [docs/v0.8.0-3ds-plan.md](../../docs/v0.8.0-3ds-plan.md).
 
 ## Building
 
@@ -25,8 +25,9 @@ What the 3DS reads, all as the laptop writes it:
 - **The page text.** Markdown: headings, paragraphs, lists and to-dos, quotes and callouts, code and formulas (shown as written), tables (as rows of text) and dividers. Bold, links, colours and other marks inside a sentence are taken off, so only the words show.
 - **Pictures.** PNG, JPEG and BMP, including the pages of a PDF added as pictures. A PDF on its own is not shown; the page says so. A picture path is looked up from the page's folder, from the top of the notes folder, and in `attachments/`. It may not lead outside the notes folder.
 - **Drawings.** The page's `Name.canvas.json`, formats 1 to 7: pen and highlighter lines, shapes and sticky notes. Drawing regions (`scalenote-canvas`) and animations (`scalenote-animation`) are shown in the text. Writing over the text is not shown yet.
+- **Writing (0.9.1).** On a page, X (or the Write button) opens the sheet for the stylus on the bottom screen, with all of it on the top screen. A changes pen, highlighter and eraser, L and R the colour, D-pad up and down the width, Y undoes, the circle pad or C-stick moves over the sheet, B goes back. What is written waits on the SD card (`sdmc:/3ds/ScaleNote/ink/`, outside the notes) and the next sync sends it before anything else; the computer adds it to the page's drawing if the page is chosen for this 3DS. Undo and the eraser work only on what was written here since the last sync.
 
-Reading never changes these files.
+Reading never changes these files. Writing never changes them either: it is kept apart until the computer has taken it.
 
 Limits, because a file can come from anywhere:
 

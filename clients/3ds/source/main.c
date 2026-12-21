@@ -27,6 +27,7 @@
 #include "updater.h"
 #include "vault.h"
 #include "version.h"
+#include "write.h"
 
 // The colours of ScaleNote's light theme (web/style.css), so the 3DS looks like the other apps.
 #define COLOUR_BG C2D_Color32(0xf9, 0xf7, 0xf4, 0xff)
@@ -64,7 +65,7 @@ static const float SIZES[] = {0.42f, 0.5f, 0.6f, 0.72f, 0.86f};
 #define SIZE_COUNT (int)(sizeof SIZES / sizeof SIZES[0])
 #define SIZE_NORMAL 1
 
-typedef enum { MODE_LIST, MODE_PAGE, MODE_VIEW, MODE_SETTINGS, MODE_ABOUT, MODE_SYNC, MODE_SCAN, MODE_UPDATE } Mode;
+typedef enum { MODE_LIST, MODE_PAGE, MODE_VIEW, MODE_SETTINGS, MODE_ABOUT, MODE_SYNC, MODE_SCAN, MODE_UPDATE, MODE_WRITE } Mode;
 
 // What is known about a picture, drawing region or animation block of the open page.
 typedef struct {
@@ -110,6 +111,12 @@ typedef struct {
 } App;
 
 static App app;
+// Writing (0.9.1): the strokes waiting for the computer, shown with the page's drawing.
+static Writing writing;
+static Ink view_ink;  // the same strokes, while looking at the whole drawing
+static bool view_ink_loaded;
+static char canvas_path[INK_PATH_MAX];  // the open page's drawing, relative to the notes
+static char page_name[VAULT_MAX_NAME];
 // curl and Mbed TLS run on the main thread while an update downloads (the usual 32 KB is too little).
 u32 __stacksize__ = 128 * 1024;
 
@@ -352,11 +359,18 @@ static void relayout(void) {
 static void page_open(const char* folder, const char* name) {
     page_close();
     text_copy(app.page_folder, sizeof app.page_folder, folder);
+    text_copy(page_name, sizeof page_name, name);
     app.page_open = true;
     app.failed = true;
     app.scroll = 0;
     char relative[VAULT_MAX_PATH], path[VAULT_MAX_PATH];
     if (!text_join(relative, sizeof relative, folder, name) || !text_join(path, sizeof path, VAULT_ROOT, relative)) return;
+    // The drawing's path for writing: "Year 1/Biology.md" has "Year 1/Biology.canvas.json".
+    size_t relative_length = strlen(relative);
+    char drawing_relative[VAULT_MAX_PATH + 16];
+    snprintf(drawing_relative, sizeof drawing_relative, "%.*s.canvas.json", (int)(relative_length - 3), relative);
+    if (strlen(drawing_relative) < sizeof canvas_path) text_copy(canvas_path, sizeof canvas_path, drawing_relative);
+    else canvas_path[0] = '\0';
     size_t length = 0;
     char* text = vault_read(path, PAGE_FILE_LIMIT, &length);
     if (!text) return;
@@ -590,6 +604,18 @@ static bool on_switch(touchPosition t) {
     return t.px >= SWITCH_X && t.px <= SWITCH_X + SWITCH_W && t.py >= SWITCH_Y && t.py <= SWITCH_Y + SWITCH_H;
 }
 
+// The Write button, in the bottom left corner of the page's bottom screen.
+#define WRITE_BTN_X 6.0f
+static void draw_write_button(void) {
+    C2D_DrawRectSolid(WRITE_BTN_X - 1, SWITCH_Y - 1, 0, SWITCH_W + 2, SWITCH_H + 2, COLOUR_LINE);
+    C2D_DrawRectSolid(WRITE_BTN_X, SWITCH_Y, 0, SWITCH_W, SWITCH_H, COLOUR_BG);
+    draw_text(S_WRITE_BUTTON, WRITE_BTN_X + SWITCH_W / 2, SWITCH_Y + 4, 0.48f, COLOUR_TEXT, C2D_AlignCenter);
+}
+
+static bool on_write_button(touchPosition t) {
+    return t.px >= WRITE_BTN_X && t.px <= WRITE_BTN_X + SWITCH_W && t.py >= SWITCH_Y && t.py <= SWITCH_Y + SWITCH_H;
+}
+
 // ---- looking at one thing ----
 
 static void view_open(int block) {
@@ -598,6 +624,8 @@ static void view_open(int block) {
     app.view_x = 0;
     app.view_y = 0;
     if (app.view_picture.loaded) picture_free(&app.view_picture);
+    if (view_ink_loaded) ink_free(&view_ink);
+    view_ink_loaded = block < 0 && canvas_path[0] && ink_load(canvas_path, &view_ink);
     if (block >= 0 && app.page.blocks[block].kind == BLOCK_IMAGE) {
         // A sharper copy than the one in the text, for zooming in.
         size_t length = 0;
@@ -668,6 +696,7 @@ static void draw_view_top(void) {
         return;
     }
     draw_items(&app.drawing.items, &view);
+    if (view_ink_loaded) draw_items(&view_ink.strokes, &view);
 }
 
 static void draw_view_bottom(void) {
@@ -686,6 +715,75 @@ static void draw_view_bottom(void) {
     if (block < 0 && app.has_drawing && app.drawing.partial) draw_wrapped(S_DRAWING_PARTIAL, MARGIN, 150, 0.45f, COLOUR_SOFT, BOTTOM_WIDTH - 2 * MARGIN);
     draw_text(S_VIEW_HINT, MARGIN, 218.0f, 0.42f, COLOUR_SOFT, 0);
     if (block < 0) draw_switch(S_TO_TEXT);
+}
+
+// ---- writing (0.9.1) ----
+
+// Opens the page's drawing for writing. False when the page has no path a drawing can have.
+static bool write_start(void) {
+    if (!canvas_path[0] || !write_open(&writing, canvas_path)) return false;
+    // Start where the drawing starts, or at the top left of an empty sheet.
+    float x0, y0, x1, y1;
+    if (app.has_drawing && canvas_bounds(&app.drawing, &x0, &y0, &x1, &y1)) {
+        writing.x = x0 - 10;
+        writing.y = y0 - 10;
+    }
+    return true;
+}
+
+static void grow_box(float x, float y, float* x0, float* y0, float* x1, float* y1) {
+    if (x < *x0) *x0 = x;
+    if (y < *y0) *y0 = y;
+    if (x > *x1) *x1 = x;
+    if (y > *y1) *y1 = y;
+}
+
+// The top screen shows the whole sheet, with a frame round the part the bottom screen shows.
+static void draw_write_top(void) {
+    float x0 = writing.x, y0 = writing.y, x1 = writing.x + BOTTOM_WIDTH, y1 = writing.y + SCREEN_HEIGHT;
+    float bx0, by0, bx1, by1;
+    if (app.has_drawing && canvas_bounds(&app.drawing, &bx0, &by0, &bx1, &by1)) {
+        grow_box(bx0, by0, &x0, &y0, &x1, &y1);
+        grow_box(bx1, by1, &x0, &y0, &x1, &y1);
+    }
+    for (int i = 0; i < writing.ink.strokes.count; i++) {
+        const Item* item = &writing.ink.strokes.items[i];
+        grow_box(item->left, item->top, &x0, &y0, &x1, &y1);
+        grow_box(item->right, item->bottom, &x0, &y0, &x1, &y1);
+    }
+    float w = x1 - x0 + 20, h = y1 - y0 + 20;
+    float scale = fminf(TOP_WIDTH / w, SCREEN_HEIGHT / h);
+    float left = (TOP_WIDTH - w * scale) / 2 + 10 * scale, top = (SCREEN_HEIGHT - h * scale) / 2 + 10 * scale;
+    View view = {x0, y0, left, top, scale, 0, 0, TOP_WIDTH, SCREEN_HEIGHT, COLOUR_TEXT, app.text_buffer};
+    if (app.has_drawing) draw_items(&app.drawing.items, &view);
+    draw_items(&writing.ink.strokes, &view);
+    float rx = left + (writing.x - x0) * scale, ry = top + (writing.y - y0) * scale;
+    float rw = BOTTOM_WIDTH * scale, rh = SCREEN_HEIGHT * scale;
+    C2D_DrawRectSolid(rx, ry, 0, rw, 1, COLOUR_ACCENT);
+    C2D_DrawRectSolid(rx, ry + rh - 1, 0, rw, 1, COLOUR_ACCENT);
+    C2D_DrawRectSolid(rx, ry, 0, 1, rh, COLOUR_ACCENT);
+    C2D_DrawRectSolid(rx + rw - 1, ry, 0, 1, rh, COLOUR_ACCENT);
+}
+
+static void draw_write_bottom(void) {
+    View view = {writing.x, writing.y, 0, 0, 1.0f, 0, 0, BOTTOM_WIDTH, SCREEN_HEIGHT, COLOUR_TEXT, app.text_buffer};
+    if (app.has_drawing) draw_items(&app.drawing.items, &view);
+    draw_items(&writing.ink.strokes, &view);
+    Item current;
+    if (write_current(&writing, &current)) {
+        ItemList one = {&current, 1};
+        draw_items(&one, &view);
+    }
+    // The tool, colour and width, and the buttons, in a strip along the bottom.
+    C2D_DrawRectSolid(0, SCREEN_HEIGHT - 34, 0, BOTTOM_WIDTH, 34, COLOUR_SIDE);
+    unsigned rgb = writing.colour == PEN_INK ? 0x1a1816 : PEN_RGB[writing.colour];
+    C2D_DrawRectSolid(5, SCREEN_HEIGHT - 31, 0, 14, 14, COLOUR_LINE);
+    C2D_DrawRectSolid(6, SCREEN_HEIGHT - 30, 0, 12, 12, C2D_Color32((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff, 0xff));
+    static const char* const names[TOOL_COUNT] = {S_TOOL_PEN, S_TOOL_HIGHLIGHTER, S_TOOL_ERASER};
+    char line[64];
+    snprintf(line, sizeof line, "%s  %d", names[writing.tool], (int)write_width(&writing));
+    draw_text(line, 26, SCREEN_HEIGHT - 32, 0.45f, COLOUR_TEXT, 0);
+    draw_text(writing.failed ? S_WRITE_FAILED : S_WRITE_KEYS, 5, SCREEN_HEIGHT - 16, 0.36f, writing.failed ? COLOUR_ACCENT : COLOUR_SOFT, 0);
 }
 
 // ---- about ----
@@ -839,6 +937,7 @@ static Mode page_input(const Input* in) {
     } else if ((in->released & KEY_TOUCH) && touching) {
         touching = false;
         // A tap on a picture, drawing or animation opens it on its own.
+        if (!dragged && on_write_button(touch_last) && write_start()) return MODE_WRITE;
         if (!dragged && app.has_drawing && on_switch(touch_last)) {
             view_open(-1);
             return MODE_VIEW;
@@ -874,15 +973,19 @@ static Mode page_input(const Input* in) {
         view_open(-1);
         return MODE_VIEW;
     }
+    if ((in->pressed & KEY_X) && write_start()) return MODE_WRITE;
     return MODE_PAGE;
 }
 
 static Mode view_input(const Input* in) {
     // Y and the switch button go back to the text from the whole drawing, as B does.
     bool switch_back = app.view_block < 0 && ((in->pressed & KEY_Y) || ((in->pressed & KEY_TOUCH) && on_switch(in->touch)));
-    if ((in->pressed & KEY_B) || switch_back) {
+    bool to_write = app.view_block < 0 && !switch_back && !(in->pressed & KEY_B) && (in->pressed & KEY_X) && write_start();
+    if ((in->pressed & KEY_B) || switch_back || to_write) {
         if (app.view_picture.loaded) picture_free(&app.view_picture);
-        return MODE_PAGE;
+        if (view_ink_loaded) ink_free(&view_ink);
+        view_ink_loaded = false;
+        return to_write ? MODE_WRITE : MODE_PAGE;
     }
     if (in->pressed & KEY_R) app.view_zoom = fminf(app.view_zoom * 1.5f, 12.0f);
     if (in->pressed & KEY_L) app.view_zoom = fmaxf(app.view_zoom / 1.5f, 1.0f);
@@ -903,6 +1006,30 @@ static Mode view_input(const Input* in) {
     return MODE_VIEW;
 }
 
+
+static Mode write_input(const Input* in) {
+    if (in->pressed & KEY_B) {
+        write_touch_up(&writing);
+        write_close(&writing);
+        return MODE_PAGE;
+    }
+    if (in->pressed & KEY_A) write_next_tool(&writing);
+    if (in->pressed & KEY_R) write_step_colour(&writing, 1);
+    if (in->pressed & KEY_L) write_step_colour(&writing, -1);
+    if (in->pressed & KEY_DUP) write_step_width(&writing, 1);
+    if (in->pressed & KEY_DDOWN) write_step_width(&writing, -1);
+    if (in->pressed & KEY_Y) write_undo(&writing);
+    // Moving over the sheet: the circle pad, or the C-stick for a bigger step.
+    write_pan(&writing, (float)in->pad_x / 8.0f, -(float)in->pad_y / 8.0f);
+    if (in->held & KEY_CSTICK_LEFT) write_pan(&writing, -12, 0);
+    if (in->held & KEY_CSTICK_RIGHT) write_pan(&writing, 12, 0);
+    if (in->held & KEY_CSTICK_UP) write_pan(&writing, 0, -12);
+    if (in->held & KEY_CSTICK_DOWN) write_pan(&writing, 0, 12);
+    if (in->pressed & KEY_TOUCH) write_touch_down(&writing, (float)in->touch.px, (float)in->touch.py);
+    else if (in->held & KEY_TOUCH) write_touch_move(&writing, (float)in->touch.px, (float)in->touch.py);
+    if (in->released & KEY_TOUCH) write_touch_up(&writing);
+    return MODE_WRITE;
+}
 
 // ---- sync ----
 
@@ -981,6 +1108,22 @@ static void sync_now(void) {
         snprintf(app.sync_message, sizeof app.sync_message, "%s", S_SYNC_SAME);
     } else {
         snprintf(app.sync_message, sizeof app.sync_message, S_SYNC_DONE, progress.fetched, progress.removed);
+    }
+    if (result == SYNC_OK) {
+        size_t used = strlen(app.sync_message);
+        if (progress.ink_sent > 0 && used < sizeof app.sync_message) snprintf(app.sync_message + used, sizeof app.sync_message - used, S_SYNC_INK_SENT, progress.ink_sent);
+        used = strlen(app.sync_message);
+        if (progress.ink_kept > 0 && used < sizeof app.sync_message) snprintf(app.sync_message + used, sizeof app.sync_message - used, S_SYNC_INK_KEPT, progress.ink_kept);
+    }
+    // The open page may have a newer text and drawing now (and now holds the strokes that were just
+    // sent): read it again, in the same place.
+    if (result == SYNC_OK && app.page_open && page_name[0]) {
+        char folder[VAULT_MAX_PATH], name[VAULT_MAX_NAME];
+        text_copy(folder, sizeof folder, app.page_folder);
+        text_copy(name, sizeof name, page_name);
+        float scroll = app.scroll;
+        page_open(folder, name);
+        app.scroll = scroll;
     }
     // Folders, pages and folder colours may have changed: read them again. The folder that was
     // open stays open; one that is gone (or now empty) gives way to the top.
@@ -1319,6 +1462,7 @@ int main(int argc, char** argv) {
             case MODE_LIST: mode = list_input(&in); break;
             case MODE_PAGE: mode = page_input(&in); break;
             case MODE_VIEW: mode = view_input(&in); break;
+            case MODE_WRITE: mode = write_input(&in); break;
             case MODE_SETTINGS: mode = settings_input(&in); break;
             case MODE_ABOUT:
                 if (in.pressed & (KEY_B | KEY_SELECT)) mode = MODE_SETTINGS;
@@ -1337,6 +1481,7 @@ int main(int argc, char** argv) {
             case MODE_LIST: draw_list_top(); break;
             case MODE_PAGE: draw_page_part(TOP_LEFT, app.scroll, true); break;
             case MODE_VIEW: draw_view_top(); break;
+            case MODE_WRITE: draw_write_top(); break;
             case MODE_SETTINGS: draw_settings_top(); break;
             case MODE_ABOUT: draw_about_top(); break;
             case MODE_SYNC: draw_sync_top(); break;
@@ -1350,8 +1495,10 @@ int main(int argc, char** argv) {
             case MODE_PAGE:
                 draw_page_part(MARGIN, app.scroll + SCREEN_HEIGHT, false);
                 if (app.has_drawing && !app.failed) draw_switch(S_TO_DRAWING);
+                if (canvas_path[0] && !app.failed) draw_write_button();
                 break;
             case MODE_VIEW: draw_view_bottom(); break;
+            case MODE_WRITE: draw_write_bottom(); break;
             case MODE_SETTINGS: draw_settings_bottom(); break;
             case MODE_ABOUT: draw_about_bottom(); break;
             case MODE_SYNC: draw_sync_bottom(); break;

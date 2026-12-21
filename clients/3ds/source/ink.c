@@ -122,7 +122,7 @@ char* ink_body(const Ink* ink, size_t* length) {
     if (ink->strokes.count == 0) return NULL;
     char* out = NULL;
     size_t used = 0, size = 0;
-    char piece[160];
+    char piece[320];
     bool ok = put(&out, &used, &size, "{\"format\":2,\"items\":[", 21);
     for (int i = 0; i < ink->strokes.count && ok; i++) {
         const Item* item = &ink->strokes.items[i];
