@@ -3,7 +3,7 @@
 //! speaks the same Noise handshake as the 3DS app.
 
 use super::channel::Channel;
-use super::exchange::{self, KIND_BYE, KIND_FILE, KIND_GET, KIND_LIST, KIND_LISTING, KIND_MISSING, KIND_NO, KIND_PUT};
+use super::exchange::{self, KIND_BYE, KIND_FILE, KIND_GET, KIND_INK, KIND_LIST, KIND_LISTING, KIND_MISSING, KIND_NO, KIND_OK, KIND_PUT};
 use super::hex;
 use super::identity::{Identity, KEY_LEN};
 use super::manifest::hash_bytes;
@@ -191,6 +191,47 @@ fn a_reader_lists_and_fetches_only_what_was_chosen_and_changes_nothing() {
     assert_eq!(listing(&mut channel), vec![".scalenote/folder-icons.json", "Year 2/Physics.md"]);
     // A device that is not a reader cannot be given reader choices.
     assert!(service.choose_for_reader(&hex::encode(&[7u8; KEY_LEN]), "Year 2", true).is_err());
+}
+
+fn send_ink(channel: &mut Channel<TcpStream>, path: &str, body: &[u8]) -> u8 {
+    exchange::send_blob(channel, KIND_INK, path.as_bytes(), body).expect("ink");
+    exchange::recv_blob(channel, 1 << 20).expect("answer").kind
+}
+
+#[test]
+fn a_reader_adds_strokes_to_chosen_drawings_and_nothing_else() {
+    let dir = Dir::new("ink");
+    let root = dir.0.join("vault");
+    write(&root, "Year 1/Biology.md", "# Cells\n");
+    write(&root, "Year 1/Biology.canvas.json", r#"{"format":2,"items":[{"tool":"pen","color":"red","width":2,"points":[[0,0,0.5]]}]}"#);
+    write(&root, "Year 1/Chemistry.md", "# Not chosen");
+    write(&root, "Year 1/Maths.md", "# Chosen, no drawing yet");
+    let service = laptop(&dir);
+    let reader_id = Identity::generate().expect("reader");
+    let qr = pair_reader(&service, &reader_id);
+    let id = hex::encode(reader_id.public());
+    service.choose_for_reader(&id, "Year 1/Biology.md", true).expect("choose");
+    service.choose_for_reader(&id, "Year 1/Maths.md", true).expect("choose");
+    let ink = br#"{"format":1,"items":[{"tool":"highlighter","color":"yellow","width":8,"points":[[1,2,0.5],[3,4,0.5]]}]}"#;
+
+    let mut channel = Channel::connect(stream(qr.port), &reader_id).expect("connect");
+    assert_eq!(send_ink(&mut channel, "Year 1/Biology.canvas.json", ink), KIND_OK);
+    let drawing = fs::read_to_string(root.join("Year 1/Biology.canvas.json")).expect("read");
+    assert!(drawing.contains("\"red\"") && drawing.contains("\"yellow\""), "old stroke kept, new one added: {drawing}");
+    // Sending it again adds nothing.
+    assert_eq!(send_ink(&mut channel, "Year 1/Biology.canvas.json", ink), KIND_OK);
+    assert_eq!(fs::read_to_string(root.join("Year 1/Biology.canvas.json")).expect("read"), drawing);
+    // A chosen page with no drawing gets one.
+    assert_eq!(send_ink(&mut channel, "Year 1/Maths.canvas.json", ink), KIND_OK);
+    assert!(root.join("Year 1/Maths.canvas.json").is_file());
+    // Refused: a page that was not chosen, a note, a path out of the notes, a damaged body.
+    for path in ["Year 1/Chemistry.canvas.json", "Year 1/Biology.md", "../Out.canvas.json", "Year 1/Nothing.canvas.json"] {
+        assert_eq!(send_ink(&mut channel, path, ink), KIND_NO, "{path}");
+    }
+    assert_eq!(send_ink(&mut channel, "Year 1/Biology.canvas.json", b"{\"items\":[{\"tool\":\"pen\"}]}"), KIND_NO);
+    assert!(!root.join("Year 1/Chemistry.canvas.json").exists());
+    assert_eq!(fs::read_to_string(root.join("Year 1/Biology.md")).expect("read"), "# Cells\n");
+    exchange::send_blob(&mut channel, KIND_BYE, &[], &[]).expect("bye");
 }
 
 /// The real 3DS sync code (clients/3ds), built for this computer, against a real service: it
