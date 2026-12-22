@@ -255,6 +255,8 @@ fn the_3ds_sync_code_pairs_and_syncs_with_a_real_service() {
         .args(sources.iter().map(|s| here.join(s)))
         .arg("-o")
         .arg(&client)
+        // The ink code uses sqrtf; some linkers (Linux) need the maths library named explicitly.
+        .arg("-lm")
         .status()
         .expect("a C compiler (cc) is needed for this test");
     assert!(built.success(), "the 3DS sync code builds");
