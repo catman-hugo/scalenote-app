@@ -1202,12 +1202,13 @@ for (const [label, viewport, mustScroll] of [["phone", { width: 390, height: 640
     const d = document.querySelector("#whatsnew").getBoundingClientRect();
     const b = document.querySelector("#whatsnew .dialog-actions .primary").getBoundingClientRect();
     const n = document.querySelector("#whatsnew .notes");
-    return { top: d.top, bottom: d.bottom, left: d.left, right: d.right, buttonBottom: b.bottom, scrolls: n.scrollHeight <= n.clientHeight || ["auto", "scroll"].includes(getComputedStyle(n).overflowY), notesHeight: n.clientHeight, view: [innerWidth, innerHeight] };
+    return { full: n.scrollHeight, top: d.top, bottom: d.bottom, left: d.left, right: d.right, buttonBottom: b.bottom, scrolls: n.scrollHeight <= n.clientHeight || ["auto", "scroll"].includes(getComputedStyle(n).overflowY), notesHeight: n.clientHeight, view: [innerWidth, innerHeight] };
   });
   assert.ok(m.top >= 0 && m.bottom <= m.view[1], "the box is inside the screen: " + JSON.stringify(m));
   assert.ok(m.left >= 0 && m.right <= m.view[0], "the box is inside the screen: " + JSON.stringify(m));
   assert.ok(m.buttonBottom <= m.view[1], "the Close button is on screen: " + JSON.stringify(m));
-  assert.ok(m.notesHeight >= 80, "the notes have room: " + JSON.stringify(m));
+  // A short list needs no more room than its own height; a long one must get at least 80.
+  assert.ok(m.notesHeight >= Math.min(80, m.full), "the notes have room: " + JSON.stringify(m));
   // Short notes fit; longer ones scroll inside the box rather than push Close off the screen.
   if (mustScroll) assert.ok(m.scrolls, "on a short screen the notes scroll inside the box: " + JSON.stringify(m));
   const atEnd = await page.evaluate(() => { const n = document.querySelector("#whatsnew .notes"); n.scrollTop = n.scrollHeight; return n.scrollTop + n.clientHeight >= n.scrollHeight - 1; });
@@ -13849,8 +13850,10 @@ await test("flashcards: off until switched on, review keeps progress, a quiz sco
   assert.match(await page.textContent("#studyBox .study-counts"), /1 due · 4 new|0 due · 4 new/);
   // Quiz: choices for short answers, a score at the end.
   await page.click("#studyBox .study-quiz");
-  await page.waitForSelector("#studyBox .study-choice");
-  assert.equal(await page.locator("#studyBox .study-choice").count(), 4);
+  // The cards come in random order, and a card with a long answer is marked by yourself, so the
+  // first question has four choices or a Show button, never a fixed one of the two.
+  await page.waitForSelector("#studyBox .study-choice, #studyShow");
+  assert.ok([0, 4].includes(await page.locator("#studyBox .study-choice").count()));
   assert.match(await page.textContent("#studyBox .study-progress"), /Question 1 of 6/);
   for (let i = 0; i < 6; i += 1) {
     if (await page.locator("#studyBox .study-choice").count()) {
