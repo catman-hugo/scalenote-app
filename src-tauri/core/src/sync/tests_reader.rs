@@ -3,7 +3,7 @@
 //! speaks the same Noise handshake as the 3DS app.
 
 use super::channel::Channel;
-use super::exchange::{self, KIND_BYE, KIND_FILE, KIND_GET, KIND_LIST, KIND_LISTING, KIND_MISSING, KIND_NO, KIND_PUT};
+use super::exchange::{self, KIND_BYE, KIND_FILE, KIND_GET, KIND_INK, KIND_LIST, KIND_LISTING, KIND_MISSING, KIND_NO, KIND_OK, KIND_PUT};
 use super::hex;
 use super::identity::{Identity, KEY_LEN};
 use super::manifest::hash_bytes;
@@ -193,6 +193,47 @@ fn a_reader_lists_and_fetches_only_what_was_chosen_and_changes_nothing() {
     assert!(service.choose_for_reader(&hex::encode(&[7u8; KEY_LEN]), "Year 2", true).is_err());
 }
 
+fn send_ink(channel: &mut Channel<TcpStream>, path: &str, body: &[u8]) -> u8 {
+    exchange::send_blob(channel, KIND_INK, path.as_bytes(), body).expect("ink");
+    exchange::recv_blob(channel, 1 << 20).expect("answer").kind
+}
+
+#[test]
+fn a_reader_adds_strokes_to_chosen_drawings_and_nothing_else() {
+    let dir = Dir::new("ink");
+    let root = dir.0.join("vault");
+    write(&root, "Year 1/Biology.md", "# Cells\n");
+    write(&root, "Year 1/Biology.canvas.json", r#"{"format":2,"items":[{"tool":"pen","color":"red","width":2,"points":[[0,0,0.5]]}]}"#);
+    write(&root, "Year 1/Chemistry.md", "# Not chosen");
+    write(&root, "Year 1/Maths.md", "# Chosen, no drawing yet");
+    let service = laptop(&dir);
+    let reader_id = Identity::generate().expect("reader");
+    let qr = pair_reader(&service, &reader_id);
+    let id = hex::encode(reader_id.public());
+    service.choose_for_reader(&id, "Year 1/Biology.md", true).expect("choose");
+    service.choose_for_reader(&id, "Year 1/Maths.md", true).expect("choose");
+    let ink = br#"{"format":1,"items":[{"tool":"highlighter","color":"yellow","width":8,"points":[[1,2,0.5],[3,4,0.5]]}]}"#;
+
+    let mut channel = Channel::connect(stream(qr.port), &reader_id).expect("connect");
+    assert_eq!(send_ink(&mut channel, "Year 1/Biology.canvas.json", ink), KIND_OK);
+    let drawing = fs::read_to_string(root.join("Year 1/Biology.canvas.json")).expect("read");
+    assert!(drawing.contains("\"red\"") && drawing.contains("\"yellow\""), "old stroke kept, new one added: {drawing}");
+    // Sending it again adds nothing.
+    assert_eq!(send_ink(&mut channel, "Year 1/Biology.canvas.json", ink), KIND_OK);
+    assert_eq!(fs::read_to_string(root.join("Year 1/Biology.canvas.json")).expect("read"), drawing);
+    // A chosen page with no drawing gets one.
+    assert_eq!(send_ink(&mut channel, "Year 1/Maths.canvas.json", ink), KIND_OK);
+    assert!(root.join("Year 1/Maths.canvas.json").is_file());
+    // Refused: a page that was not chosen, a note, a path out of the notes, a damaged body.
+    for path in ["Year 1/Chemistry.canvas.json", "Year 1/Biology.md", "../Out.canvas.json", "Year 1/Nothing.canvas.json"] {
+        assert_eq!(send_ink(&mut channel, path, ink), KIND_NO, "{path}");
+    }
+    assert_eq!(send_ink(&mut channel, "Year 1/Biology.canvas.json", b"{\"items\":[{\"tool\":\"pen\"}]}"), KIND_NO);
+    assert!(!root.join("Year 1/Chemistry.canvas.json").exists());
+    assert_eq!(fs::read_to_string(root.join("Year 1/Biology.md")).expect("read"), "# Cells\n");
+    exchange::send_blob(&mut channel, KIND_BYE, &[], &[]).expect("bye");
+}
+
 /// The real 3DS sync code (clients/3ds), built for this computer, against a real service: it
 /// pairs with the QR code's text, fetches what was chosen, follows changes, and removes what is
 /// no longer chosen, but never a file it did not get from the computer. Needs a C compiler
@@ -205,14 +246,17 @@ fn the_3ds_sync_code_pairs_and_syncs_with_a_real_service() {
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../clients/3ds");
     let state = dir.0.join("3ds-sync");
     let client = dir.0.join("client_host");
-    let sources = ["tests/client_host.c", "source/sync.c", "source/link.c", "source/platform.c", "source/noise.c", "source/sha256.c", "source/monocypher.c", "source/text.c"];
+    let sources = ["tests/client_host.c", "source/sync.c", "source/link.c", "source/platform.c", "source/noise.c", "source/sha256.c", "source/monocypher.c", "source/text.c", "source/ink.c", "source/canvas.c", "source/json.c", "source/vault.c"];
     let built = Command::new("cc")
         .args(["-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror"])
         .arg(format!("-I{}", here.join("include").display()))
         .arg(format!("-DSYNC_ROOT=\"{}\"", state.display()))
+        .arg(format!("-DINK_ROOT=\"{}\"", dir.0.join("3ds-ink").display()))
         .args(sources.iter().map(|s| here.join(s)))
         .arg("-o")
         .arg(&client)
+        // The ink code uses sqrtf; some linkers (Linux) need the maths library named explicitly.
+        .arg("-lm")
         .status()
         .expect("a C compiler (cc) is needed for this test");
     assert!(built.success(), "the 3DS sync code builds");
@@ -261,6 +305,19 @@ fn the_3ds_sync_code_pairs_and_syncs_with_a_real_service() {
     assert_eq!(fs::read_to_string(three_ds.join("Own.md")).unwrap(), "copied by hand");
     // Nothing on the laptop was changed by any of it.
     assert_eq!(fs::read_to_string(root.join("Year 1/Biology.md")).unwrap(), "# Cells, changed\n\n![](attachments/cell.png)\n");
+
+    // Ink: a stroke drawn on the 3DS reaches the laptop's drawing, and comes back in the 3DS's own
+    // copy. A page that is not chosen keeps its strokes waiting and the laptop's drawing alone.
+    write(&root, "Year 2/Physics.canvas.json", "{\"format\":2,\"items\":[]}");
+    assert_eq!(run(&["draw", "Year 2/Physics.canvas.json"]), vec!["ok"]);
+    assert_eq!(run(&["draw", "Year 1/Biology.canvas.json"]), vec!["ok"]);
+    assert_eq!(run(&["inksync", three_ds.to_str().unwrap()]), vec!["0", "1", "1"]);
+    let laptop_drawing = fs::read_to_string(root.join("Year 2/Physics.canvas.json")).unwrap();
+    assert!(laptop_drawing.contains("\"raspberry\"") || laptop_drawing.contains("\"blue\""), "{laptop_drawing}");
+    assert_eq!(fs::read_to_string(three_ds.join("Year 2/Physics.canvas.json")).unwrap(), laptop_drawing, "it comes back in the 3DS's copy");
+    assert_eq!(fs::read_to_string(root.join("Year 1/Biology.canvas.json")).unwrap(), "{\"format\":1}");
+    // Sent strokes are not sent twice; the one that was turned down waits.
+    assert_eq!(run(&["inksync", three_ds.to_str().unwrap()]), vec!["0", "0", "1"]);
 
     // Unpaired on the laptop: the 3DS is refused, and keeps what it has. (Another device stays
     // paired, so the test service keeps its port; a real one always uses the same port.)

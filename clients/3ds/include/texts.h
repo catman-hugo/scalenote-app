@@ -30,6 +30,14 @@
 #define S_TO_DRAWING "Y  Drawing"
 #define S_TO_TEXT "Y  Text"
 
+// Writing on a page's drawing with the stylus (0.9.1).
+#define S_WRITE_BUTTON "X  Write"
+#define S_TOOL_PEN "Pen"
+#define S_TOOL_HIGHLIGHTER "Highlighter"
+#define S_TOOL_ERASER "Eraser"
+#define S_WRITE_KEYS "A: tool  L/R: colour  Up/Down: width  Y: undo  B: back"
+#define S_WRITE_FAILED "Could not save. Is the SD card full?"
+
 // Looking at a picture or drawing on its own.
 #define S_VIEW_HINT "Circle pad: move   L/R: zoom"
 #define S_NO_DRAWING "This page has no drawing."
@@ -89,6 +97,8 @@
 #define S_SYNC_CONNECTING "Connecting to %s..."
 #define S_SYNC_DONE "Done: %d new or changed, %d removed."
 #define S_SYNC_SAME "Done: everything was already here."
+#define S_SYNC_INK_SENT " Writing sent for %d page(s)."
+#define S_SYNC_INK_KEPT " Writing for %d page(s) stays on this 3DS: the page may not be chosen for it, or the computer's ScaleNote is older than 0.9.1."
 #define S_SYNC_NOT_PAIRED_ERROR "Not paired with a computer yet. Press X to pair."
 #define S_SYNC_BAD_CODE "That is not a ScaleNote pairing code."
 #define S_SYNC_NO_CONNECTION "The computer could not be reached. Check that both are on the same Wi-Fi and ScaleNote is open on the computer."

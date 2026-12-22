@@ -36,6 +36,9 @@ pub const KIND_BASE: u8 = 0x35;
 /// (foldersync.rs). The note is `make\npath` or `remove\npath`. Only sent to a device whose
 /// listing has a folder list, so never to older apps.
 pub const KIND_FOLDER: u8 = 0x36;
+/// Readers only (0.9.1): add strokes to the drawing of a chosen page (readerink.rs). The note is
+/// the drawing's path, the body the strokes. It never replaces or removes anything.
+pub const KIND_INK: u8 = 0x37;
 
 pub const KIND_OK: u8 = 0x40;
 pub const KIND_LISTING: u8 = 0x41;
@@ -56,7 +59,7 @@ const MAX_REQUESTS: usize = 2_000_000;
 
 /// The kinds that start a sync request (what `handle_connection` hands to `serve`).
 pub fn is_sync_kind(kind: u8) -> bool {
-    matches!(kind, KIND_LIST | KIND_GET | KIND_PUT | KIND_DEL | KIND_BYE)
+    matches!(kind, KIND_LIST | KIND_GET | KIND_PUT | KIND_DEL | KIND_BYE | KIND_INK)
 }
 
 pub struct Blob {
@@ -313,7 +316,25 @@ pub fn serve<S: Read + Write>(channel: &mut Channel<S>, head: Vec<u8>, root: &Pa
                 };
                 send_blob(channel, KIND_LISTING, &[], &encode_listing_full(&listing))?;
             }
-            // A reader only reads: every request that would change something here is refused.
+            KIND_INK => {
+                // Only a reader sends ink, and only for the drawing of a page chosen for it.
+                let Scope::Reader(allowed) = &scope else { return Err(SyncError::Refused("unknown request")) };
+                let path = std::str::from_utf8(&request.meta).map_err(|_| SyncError::Refused("path not allowed"))?;
+                if !super::readerink::is_ink_target(allowed, path) {
+                    answer(channel, KIND_NO)?;
+                    continue;
+                }
+                match super::readerink::apply(root, path, &request.body) {
+                    Ok(Done::Applied) => {
+                        changed += 1;
+                        answer(channel, KIND_OK)?;
+                    }
+                    Ok(Done::Changed) => answer(channel, KIND_CHANGED)?,
+                    Err(SyncError::Refused(_)) | Err(SyncError::Io(_)) => answer(channel, KIND_NO)?,
+                    Err(other) => return Err(other),
+                }
+            }
+            // A reader otherwise only reads: every request that would change something here is refused.
             KIND_BASE | KIND_PUT | KIND_DEL | KIND_FOLDER if matches!(scope, Scope::Reader(_)) => answer(channel, KIND_NO)?,
             KIND_BASE => match &scope {
                 Scope::Share(_, keep) => {
