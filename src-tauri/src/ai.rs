@@ -1,0 +1,422 @@
+//! The assistant's commands. The rules are in `scalenote_core::ai`; this file keeps the running
+//! engine and passes progress to the window. Nothing here runs unless the assistant is used.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use scalenote_core::ai::{self as core, chat, download, hardware, notes, runtime};
+use scalenote_core::logger::Level;
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, State};
+
+use super::{blocking, lock, with_vault, AppState};
+
+/// A model that has not been asked anything for this long is taken out of memory.
+const IDLE: Duration = Duration::from_secs(10 * 60);
+
+struct Running {
+    model: String,
+    vision: bool,
+    server: runtime::Server,
+    used: Instant,
+}
+
+#[derive(Default)]
+struct Inner {
+    running: Mutex<Option<Running>>,
+    /// One download, import or answer at a time.
+    busy: AtomicBool,
+    stop: AtomicBool,
+    watching: AtomicBool,
+    graphics: Mutex<Option<(u64, String)>>,
+}
+
+#[derive(Default, Clone)]
+pub struct AiState(Arc<Inner>);
+
+/// Holds "busy" until it is dropped, so an error on the way cannot leave the assistant stuck.
+struct Turn(Arc<Inner>);
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        self.0.busy.store(false, Ordering::SeqCst);
+    }
+}
+
+fn take_turn(ai: &AiState) -> Result<Turn, String> {
+    if ai.0.busy.swap(true, Ordering::SeqCst) {
+        return Err("ai_busy".to_string());
+    }
+    ai.0.stop.store(false, Ordering::SeqCst);
+    Ok(Turn(ai.0.clone()))
+}
+
+/// Takes the model out of memory and ends the engine.
+pub fn shutdown(ai: &AiState) {
+    ai.0.stop.store(true, Ordering::SeqCst);
+    if let Ok(mut running) = ai.0.running.lock() {
+        *running = None;
+    }
+}
+
+fn folder(state: &AppState) -> PathBuf {
+    // In the app's own folder, never in the notes folder.
+    state.data_dir.join("ai")
+}
+
+fn engine_folder(root: &std::path::Path, engine: &core::FileSpec) -> PathBuf {
+    // One folder per engine version, so an update never mixes files.
+    root.join(format!("engine-{}", &engine.sha256[..12]))
+}
+
+fn graphics(ai: &Inner, engine: &std::path::Path) -> (u64, String) {
+    let mut known = match ai.graphics.lock() {
+        Ok(known) => known,
+        Err(_) => return (0, String::new()),
+    };
+    if known.is_none() && runtime::server_path(engine).is_file() {
+        *known = Some(runtime::graphics(engine));
+    }
+    known.clone().unwrap_or_default()
+}
+
+#[derive(Serialize)]
+pub struct ModelReply {
+    id: String,
+    label: String,
+    licence: String,
+    languages: String,
+    think: bool,
+    size: u64,
+    vision_size: u64,
+    downloaded: bool,
+    vision_downloaded: bool,
+    needed: u64,
+    verdict: &'static str,
+    needed_vision: u64,
+    verdict_vision: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct StatusReply {
+    supported: bool,
+    engine_ready: bool,
+    total_ram: u64,
+    available_ram: u64,
+    cores: u32,
+    vram: u64,
+    gpu: String,
+    free_disk: u64,
+    models: Vec<ModelReply>,
+}
+
+#[tauri::command]
+pub async fn ai_status(state: State<'_, AppState>, ai: State<'_, AiState>) -> Result<StatusReply, String> {
+    lock::refuse_if_locked(&state)?;
+    let root = folder(&state);
+    let ai = ai.0.clone();
+    blocking(move || {
+        let list = core::catalog();
+        let models_folder = root.join("models");
+        let engine = list.engine.as_ref().map(|e| engine_folder(&root, e));
+        let _ = std::fs::create_dir_all(&root);
+        let mut computer = hardware::probe(&root);
+        if let Some(engine) = &engine {
+            (computer.vram, computer.gpu) = graphics(&ai, engine);
+        }
+        let models = list
+            .models
+            .iter()
+            .map(|m| {
+                let needed = core::memory_needed(m, false);
+                let needed_vision = core::memory_needed(m, true);
+                ModelReply {
+                    id: m.id.clone(),
+                    label: m.label.clone(),
+                    licence: m.licence.clone(),
+                    languages: m.languages.clone(),
+                    think: m.think,
+                    size: m.file.size,
+                    vision_size: m.vision.as_ref().map(|f| f.size).unwrap_or(0),
+                    downloaded: download::present(&models_folder, &m.file),
+                    vision_downloaded: m.vision.as_ref().map(|f| download::present(&models_folder, f)).unwrap_or(false),
+                    needed,
+                    verdict: core::verdict(needed, &computer).code(),
+                    needed_vision,
+                    verdict_vision: core::verdict(needed_vision, &computer).code(),
+                }
+            })
+            .collect();
+        StatusReply {
+            supported: list.engine.is_some(),
+            engine_ready: engine.map(|e| runtime::server_path(&e).is_file()).unwrap_or(false),
+            total_ram: computer.total_ram,
+            available_ram: computer.available_ram,
+            cores: computer.cores,
+            vram: computer.vram,
+            gpu: computer.gpu,
+            free_disk: computer.free_disk,
+            models,
+        }
+    })
+    .await
+}
+
+#[derive(Serialize, Clone)]
+struct Progress {
+    done: u64,
+    total: u64,
+}
+
+/// Downloads a model (and the engine first, when it is not there yet). The progress counts all
+/// of it together and is sent as the event "ai-progress".
+#[tauri::command]
+pub async fn ai_download(model: String, vision: bool, app: AppHandle, state: State<'_, AppState>, ai: State<'_, AiState>) -> Result<(), String> {
+    lock::refuse_if_locked(&state)?;
+    let turn = take_turn(&ai)?;
+    let root = folder(&state);
+    let result = blocking(move || {
+        let list = core::catalog();
+        let engine = list.engine.clone().ok_or_else(|| "ai_unsupported".to_string())?;
+        let entry = list.model(&model).ok_or_else(|| "ai_bad_request".to_string())?.clone();
+        let models = root.join("models");
+        let target = engine_folder(&root, &engine);
+        let mut files = vec![entry.file.clone()];
+        if vision {
+            files.extend(entry.vision.clone());
+        }
+        let engine_needed = !runtime::server_path(&target).is_file();
+        let total: u64 = files.iter().map(|f| f.size).sum::<u64>() + if engine_needed { engine.size } else { 0 };
+        let missing: u64 = files.iter().filter(|f| !download::present(&models, f)).map(|f| f.size).sum();
+        std::fs::create_dir_all(&root).map_err(|_| "ai_disk".to_string())?;
+        let free = hardware::probe(&root).free_disk;
+        if free > 0 && free < missing.saturating_add(200_000_000) {
+            return Err("ai_no_space".to_string());
+        }
+        let mut shown = 0u64;
+        let mut before = 0u64;
+        let mut report = |before: u64, done: u64| {
+            let now = before + done;
+            // About two hundred messages for a whole download is enough for a smooth bar.
+            if now >= total || now.saturating_sub(shown) >= total / 200 {
+                shown = now;
+                let _ = app.emit("ai-progress", Progress { done: now, total });
+            }
+        };
+        let code = |f: download::Failure| f.code().to_string();
+        let base = format!("{}{}/", core::DOWNLOAD_BASE, list.release);
+        let stop = &turn.0.stop;
+        if engine_needed {
+            let archives = root.join("downloads");
+            // The project's own copy first; llama.cpp's release when that is not there. Both
+            // must have the same fingerprint.
+            let upstream = "https://github.com/ggml-org/llama.cpp/releases/download/b11669/";
+            let mut got = download::fetch(&base, &archives, &engine, list.part_size, true, stop, &mut |n| report(0, n));
+            if matches!(got, Err(download::Failure::Missing | download::Failure::Network)) {
+                got = download::fetch(upstream, &archives, &engine, 0, true, stop, &mut |n| report(0, n));
+            }
+            got.map_err(code)?;
+            runtime::unpack(&archives.join(&engine.name), &target).map_err(|_| "ai_engine".to_string())?;
+            let _ = std::fs::remove_dir_all(&archives);
+            before = engine.size;
+        }
+        for file in &files {
+            download::fetch(&base, &models, file, list.part_size, true, stop, &mut |n| report(before, n)).map_err(code)?;
+            before += file.size;
+        }
+        Ok(())
+    })
+    .await?;
+    if let Err(error) = &result {
+        state.logger.log(Level::Warn, &format!("assistant download failed: {error}"));
+    }
+    result
+}
+
+/// Takes a model file (or the engine archive) the person already has.
+#[tauri::command]
+pub async fn ai_import(path: String, state: State<'_, AppState>, ai: State<'_, AiState>) -> Result<(), String> {
+    lock::refuse_if_locked(&state)?;
+    let turn = take_turn(&ai)?;
+    let root = folder(&state);
+    blocking(move || {
+        let list = core::catalog();
+        let source = PathBuf::from(path);
+        let stop = &turn.0.stop;
+        if let Some(engine) = &list.engine {
+            if let Ok(found) = download::import(&source, &root.join("downloads"), &[engine], stop) {
+                runtime::unpack(&root.join("downloads").join(&found.name), &engine_folder(&root, engine)).map_err(|_| "ai_engine".to_string())?;
+                let _ = std::fs::remove_dir_all(root.join("downloads"));
+                return Ok(());
+            }
+        }
+        let files: Vec<&core::FileSpec> = list.models.iter().flat_map(|m| std::iter::once(&m.file).chain(m.vision.iter())).collect();
+        download::import(&source, &root.join("models"), &files, stop).map(|_| ()).map_err(|f| f.code().to_string())
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn ai_remove(model: String, state: State<'_, AppState>, ai: State<'_, AiState>) -> Result<(), String> {
+    lock::refuse_if_locked(&state)?;
+    let turn = take_turn(&ai)?;
+    let root = folder(&state);
+    blocking(move || {
+        let list = core::catalog();
+        let entry = list.model(&model).ok_or_else(|| "ai_bad_request".to_string())?;
+        if let Ok(mut running) = turn.0.running.lock() {
+            if running.as_ref().is_some_and(|r| r.model == model) {
+                *running = None;
+            }
+        }
+        for file in std::iter::once(&entry.file).chain(entry.vision.iter()) {
+            download::remove(&root.join("models"), file);
+        }
+        Ok(())
+    })
+    .await?
+}
+
+/// Stops the answer or download that is busy.
+#[tauri::command]
+pub fn ai_cancel(ai: State<AiState>) {
+    ai.0.stop.store(true, Ordering::SeqCst);
+}
+
+#[tauri::command]
+pub fn ai_off(ai: State<AiState>) {
+    shutdown(&ai);
+}
+
+#[derive(Serialize)]
+pub struct RelatedReply {
+    path: String,
+    title: String,
+    excerpt: String,
+}
+
+/// Parts of other pages that share words with the question.
+#[tauri::command]
+pub async fn ai_related(question: String, open: String, state: State<'_, AppState>) -> Result<Vec<RelatedReply>, String> {
+    let root = super::vault_root(&state)?;
+    blocking(move || {
+        let vault = scalenote_core::Vault::open(&root).map_err(|e| e.code().to_string())?;
+        Ok(notes::related(&vault, &question, &open, 3).into_iter().map(|r| RelatedReply { path: r.path, title: r.title, excerpt: r.excerpt }).collect())
+    })
+    .await?
+}
+
+#[tauri::command]
+pub fn ai_change_check(path: String, action: String, find: String, text: String, state: State<AppState>) -> Result<notes::Change, String> {
+    // The inner result carries the assistant's own codes.
+    with_vault(&state, "check change", |vault| Ok(notes::check(vault, &path, &action, &find, &text)))?
+}
+
+/// Writes a change after the person pressed Accept.
+#[tauri::command]
+pub fn ai_change_apply(path: String, action: String, find: String, text: String, state: State<AppState>) -> Result<(), String> {
+    with_vault(&state, "apply change", |vault| Ok(notes::apply(vault, &path, &action, &find, &text)))?
+}
+
+#[derive(Serialize, Clone)]
+struct Piece {
+    thinking: bool,
+    text: String,
+}
+
+#[derive(Serialize)]
+pub struct AnswerReply {
+    text: String,
+    speed: f64,
+    cut_off: bool,
+}
+
+/// Unloads an idle model. One thread, started the first time a model is loaded.
+fn watch_idle(inner: &Arc<Inner>) {
+    if inner.watching.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let inner = inner.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(30));
+        if inner.busy.load(Ordering::SeqCst) {
+            continue;
+        }
+        if let Ok(mut running) = inner.running.lock() {
+            if running.as_ref().is_some_and(|r| r.used.elapsed() > IDLE) {
+                *running = None;
+            }
+        }
+    });
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn ai_ask(
+    model: String,
+    vision: bool,
+    think: bool,
+    propose: bool,
+    messages: Vec<chat::Message>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ai: State<'_, AiState>,
+) -> Result<AnswerReply, String> {
+    lock::refuse_if_locked(&state)?;
+    let turn = take_turn(&ai)?;
+    let root = folder(&state);
+    let result = blocking(move || {
+        let list = core::catalog();
+        let engine = list.engine.clone().ok_or_else(|| "ai_unsupported".to_string())?;
+        let entry = list.model(&model).ok_or_else(|| "ai_bad_request".to_string())?;
+        let models = root.join("models");
+        let eyes = if vision { entry.vision.as_ref().filter(|f| download::present(&models, f)) } else { None };
+        let engine_at = engine_folder(&root, &engine);
+        if !download::present(&models, &entry.file) || !runtime::server_path(&engine_at).is_file() {
+            return Err("ai_not_downloaded".to_string());
+        }
+        let request = chat::request(&messages, eyes.is_some(), think && entry.think, propose).map_err(str::to_string)?;
+        let stop = &turn.0.stop;
+        let address = {
+            let mut running = turn.0.running.lock().map_err(|_| "ai_engine".to_string())?;
+            let fits = running.as_mut().is_some_and(|r| r.model == model && r.vision == eyes.is_some() && r.server.alive());
+            if !fits {
+                // The old one is ended first, so two models are never in memory together.
+                *running = None;
+                let context = if hardware::probe(&root).total_ram >= 15_000_000_000 { 8192 } else { 4096 };
+                let model_file = models.join(&entry.file.name);
+                let vision_file = eyes.map(|f| models.join(&f.name));
+                let start = runtime::Start {
+                    engine_folder: &engine_at,
+                    model: &model_file,
+                    vision: vision_file.as_deref(),
+                    context,
+                    private_folder: &root,
+                };
+                let server = runtime::Server::start(&start, stop).map_err(str::to_string)?;
+                *running = Some(Running { model: model.clone(), vision: eyes.is_some(), server, used: Instant::now() });
+            }
+            running.as_ref().map(|r| r.server.address()).ok_or_else(|| "ai_engine".to_string())?
+        };
+        watch_idle(&turn.0);
+        // The lock is not held while the answer comes, so switching off still works.
+        let answer = runtime::ask(&address, &request, stop, &mut |thinking, text| {
+            let _ = app.emit("ai-piece", Piece { thinking, text: text.to_string() });
+        })
+        .map_err(str::to_string)?;
+        if let Ok(mut running) = turn.0.running.lock() {
+            if let Some(running) = running.as_mut() {
+                running.used = Instant::now();
+            }
+        }
+        Ok(AnswerReply { text: answer.text, speed: answer.speed, cut_off: answer.cut_off })
+    })
+    .await?;
+    // The code only: never the question, the answer or a page.
+    if let Err(error) = &result {
+        state.logger.log(Level::Warn, &format!("assistant answer failed: {error}"));
+    }
+    result
+}
