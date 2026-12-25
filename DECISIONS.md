@@ -1343,3 +1343,9 @@ Decision. (1) One new request, `INK`, sent only by a reader: the strokes drawn s
 Alternatives. Sending the whole drawing file back (rejected: two devices editing means one wins or a conflict copy; strokes only add). Letting a reader `PUT` its own copy (rejected: widens what a reader may do far more than needed). Erasing strokes that are already synced (later: needs ids or a tombstone list in the format).
 Cost. Both sides need 0.9.1. An older computer hangs up on `INK`, so the 3DS says its strokes stay. The 3DS screen code could not be built or run here.
 
+
+## 2026-12-21: 1.0.0 is the 0.9.1 feature set plus an accessibility pass, with the known gaps listed
+Context. The owner wants 1.0.0 before 1 January 2027. The 0.9 line already holds the planned features. What is left is hardening and checks, and an honest list of what is not done or not tried on a device.
+Decision. 1.0.0 adds no feature. It fixes what an automatic accessibility scan (axe-core, every screen the test backend can show, light and dark) found: a Search button name that left out its visible shortcut, no top heading, a heading skipping a level in Settings, and a scrollable Settings panel the keyboard could not reach. The scan is a tool run by hand; it is not added to the repository, so no dependency is added. The Android package name `org.scalenote.app` is kept and the owner handles the registration with Google.
+Alternatives. Adding more features first (rejected: the date matters more and each feature would be untried on a device). Keeping the scan in the repository (rejected for now: a dependency and a test that needs a browser tool the owner does not run).
+Cost. "1.0.0" here means complete for the plan, not tried on every device: PROGRESS.md and the README list what no real device has run yet, and the 3DS screens and writing have never been built here. Writing over the text on the 3DS, erasing already-synced strokes there, and flashcards on the 3DS stay open for 1.1.

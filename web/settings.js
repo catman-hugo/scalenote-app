@@ -228,6 +228,8 @@ export function openSettings(dialog, current, onChange, groups = {}) {
     const panel = make("div", "settings-body");
     panel.id = `settingsPanel-${id}`;
     panel.setAttribute("role", "tabpanel");
+    // A panel that can scroll must be reachable by keyboard, or a keyboard user cannot read the rest.
+    panel.tabIndex = 0;
     panel.setAttribute("aria-labelledby", button.id);
     panel.append(...rows);
     panels.set(id, panel);
