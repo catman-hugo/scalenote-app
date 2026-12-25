@@ -1,0 +1,16 @@
+Package: scale-note
+Architecture: amd64
+Version: 1.0.1
+Priority: optional
+Maintainer: ScaleNote
+Installed-Size: 17404
+Depends: libayatana-appindicator3-1, libwebkit2gtk-4.1-0, libgtk-3-0
+Filename: ./ScaleNote_1.0.1_amd64.deb
+Size: 8687942
+MD5sum: 6bf7306b81362eee798b9e2a6c65221a
+SHA1: 617d698a87e4ac8f80760a9673833e69e5a1df5b
+SHA256: b774e959dffd7e41a7271a89b52c058a9661ca36c5c6687ef0f33134f61ad531
+SHA512: d412b6447f16e4248bd030849d040fd877d587eb892b4038d3a62322b3370f4bde4e81bbd68482c2849da331bd29e4258f4335a83a211631c970139a0d3a1ba0
+Description: ScaleNote: a local-first markdown note app.
+ (none)
+
