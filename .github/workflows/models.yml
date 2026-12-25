@@ -1,0 +1,25 @@
+# Copies the assistant's models and engine into this project's own release, so the app depends
+# on no model site. Runs when the list changes on main, or by hand.
+name: Assistant models
+
+on:
+  push:
+    branches: [main]
+    paths: [models/catalog.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: assistant-models
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/mirror-models.py
+        env:
+          GH_TOKEN: ${{ github.token }}
