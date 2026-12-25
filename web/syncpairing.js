@@ -519,5 +519,5 @@ export function pairingRows(logProblem, { onVaultChanged = async () => {}, wifi 
 /** The Privacy tab's statement of everything the app contacts on the network. Text only. */
 export function privacyRows() {
   const s = strings.settings;
-  return [element("h3", s.netHeading, "setting-heading"), ...[s.netUpdates, s.netAnnounce, s.netSync, s.netNothing].map((line) => element("p", line, "setting-hint net-statement"))];
+  return [element("h3", s.netHeading, "setting-heading"), ...[s.netUpdates, s.netAnnounce, s.netSync, s.netAssistant, s.netNothing].map((line) => element("p", line, "setting-hint net-statement"))];
 }

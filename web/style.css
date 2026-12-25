@@ -2885,6 +2885,39 @@ textarea.ev-field { width: 100%; resize: vertical; }
 .tag-rename-form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .tag-rename-form .tags-filter { flex: 1 1 12rem; width: auto; margin: 0; }
 
+/* ---- the assistant (1.0.1); nothing uses these until it is switched on ---- */
+.ai-panel { width: 22rem; flex: 0 0 auto; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--bg); }
+.ai-panel[hidden] { display: none; }
+.ai-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
+.ai-head h2 { flex: 1; margin: 0; font-size: var(--text-l); }
+.ai-warning { margin: 0; padding: var(--space-2) var(--space-3); font-size: var(--text-s); color: var(--text-soft); border-bottom: 1px solid var(--line); }
+.ai-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
+.ai-body p { margin: 0; }
+.ai-check { display: flex; align-items: center; gap: var(--space-2); }
+.ai-models { list-style: none; margin: 0; padding: 0; }
+.ai-model { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+.ai-model-name { display: flex; gap: var(--space-2); align-items: baseline; font-weight: 600; }
+.ai-tag { font-weight: 400; font-size: var(--text-s); color: var(--accent); }
+.ai-verdict { font-size: var(--text-s); }
+.ai-verdict.is-good { color: var(--kind-ok); }
+.ai-verdict.is-cannot, .ai-problem { color: var(--bad); }
+.ai-progress-row { display: flex; align-items: center; gap: var(--space-2); }
+.ai-progress-row:has(.ai-progress[hidden]):not(:has(button)) { display: none; }
+.ai-progress { flex: 1; min-width: 0; }
+.ai-log { flex: 1 0 auto; display: flex; flex-direction: column; gap: var(--space-3); }
+.ai-who { font-size: var(--text-s); color: var(--text-soft); }
+.ai-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.ai-message.is-user .ai-text { border-left: 2px solid var(--line); padding-left: var(--space-2); }
+.ai-ask { display: flex; flex-direction: column; gap: var(--space-2); }
+.ai-ask textarea, .ai-proposal textarea { width: 100%; box-sizing: border-box; resize: vertical; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-2); }
+.ai-options { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-s); }
+.ai-proposal { width: min(36rem, calc(100vw - 2 * var(--space-3))); }
+.ai-proposal .ai-warning { padding-inline: 0; }
+.ai-old { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow-y: auto; margin: 0; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); font: inherit; }
+@media (max-width: 900px) {
+  .ai-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(22rem, 100vw); z-index: 30; }
+}
+
 /* ---- flashcards (0.9.0) ---- */
 .study-dialog { width: min(34rem, calc(100vw - 2 * var(--space-3))); }
 .dialog .study-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
