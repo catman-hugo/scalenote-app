@@ -5,6 +5,7 @@
 //! every rule about not losing a note is checked here by tests that call the real
 //! functions.
 
+pub mod ai;
 pub mod atomic;
 pub mod attachments;
 pub mod canvas;

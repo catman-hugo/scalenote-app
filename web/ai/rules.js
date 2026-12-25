@@ -1,0 +1,104 @@
+// The assistant's choices that need no screen: which models to offer first, what of a page is
+// sent with a question, and how a model's answer is read. No browser objects, so the unit
+// tests call these directly.
+
+// How much page text goes with a question. A small model on a small computer holds about four
+// thousand word-pieces at once, and each picture takes about a thousand of them.
+export const TEXT_BUDGET = { plain: 6000, withPictures: 2500 };
+export const HISTORY_TURNS = 6;
+
+const VERDICT_ORDER = { good: 0, slow: 1, very_slow: 2, cannot: 3 };
+
+// `need` is { language: "en" | "nl" | "both", vision, think }. A Dutch-only model is left out as
+// soon as English is wanted. Models that run well come first, the strongest of them on top;
+// among the others the smallest comes first.
+export function suggestModels(models, need) {
+  return models
+    .filter((m) => need.language === "nl" || m.languages === "both")
+    .filter((m) => !need.vision || m.vision_size > 0)
+    .filter((m) => !need.think || m.think)
+    .map((m) => ({ ...m, shownVerdict: need.vision ? m.verdict_vision : m.verdict, shownNeeded: need.vision ? m.needed_vision : m.needed }))
+    .sort((a, b) => VERDICT_ORDER[a.shownVerdict] - VERDICT_ORDER[b.shownVerdict] || (a.shownVerdict === "good" ? b.size - a.size : a.size - b.size));
+}
+
+export const gigabytes = (bytes) => (bytes / 1e9).toFixed(bytes < 1e10 ? 1 : 0);
+
+// The text is someone's notes, possibly from another person, so it is marked as something to
+// read. Its own closing marks are removed so it cannot pretend to end early.
+const fenced = (tag, title, text) => `<${tag} title="${title.replace(/["<>]/g, "")}">\n${text.replace(/<\/?(page|other-page|drawing-notes|slide-text)\b[^>]*>/gi, "")}\n</${tag}>`;
+
+// Builds the messages for one question. `context` is { title, page, related, drawingNotes,
+// slideText, images }. Returns { messages, cut } where `cut` says the page did not fit whole.
+export function buildMessages({ system, question, history = [], context = {} }) {
+  const images = context.images || [];
+  let room = images.length ? TEXT_BUDGET.withPictures : TEXT_BUDGET.plain;
+  let cut = false;
+  const parts = [];
+  const add = (tag, title, text, atMost = room) => {
+    if (!text || !text.trim()) return false;
+    const limit = Math.min(room, atMost);
+    if (limit <= 0) return true;
+    const piece = text.slice(0, limit);
+    parts.push(fenced(tag, title, piece));
+    room -= piece.length;
+    return piece.length < text.length;
+  };
+  cut = add("page", context.title || "", context.page);
+  add("drawing-notes", context.title || "", context.drawingNotes, 1500);
+  add("slide-text", context.title || "", context.slideText, 2000);
+  for (const other of context.related || []) add("other-page", other.title, other.excerpt, 1200);
+  const before = history.slice(-HISTORY_TURNS).map((m) => ({ role: m.role, text: m.text.slice(0, 1500), images: [] }));
+  return {
+    messages: [{ role: "system", text: system, images: [] }, ...before, { role: "user", text: [...parts, question].join("\n\n"), images }],
+    cut,
+  };
+}
+
+// The answer to "suggest a change". A model that did not keep to the shape is shown as a plain
+// answer with nothing to accept.
+export function readProposal(text) {
+  try {
+    const value = JSON.parse(text);
+    const word = (key) => (typeof value[key] === "string" ? value[key] : "");
+    const action = ["replace", "append"].includes(value.action) ? value.action : "none";
+    const change = action === "none" || !word("text") ? null : { action, find: word("find"), text: word("text") };
+    return { reply: word("reply"), change };
+  } catch {
+    return { reply: text, change: null };
+  }
+}
+
+// The pictures a page shows, as the addresses written in it.
+export function pictureAddresses(markdown) {
+  const found = [];
+  for (const match of markdown.matchAll(/!\[[^\]]*\]\((?:<([^>]+)>|([^)\s]+))[^)]*\)/g)) {
+    const address = match[1] || match[2];
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(address) && !found.includes(address)) found.push(address);
+  }
+  return found;
+}
+
+// The rectangle around a drawing's items, or null when there are none.
+export function drawingBounds(items) {
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  const include = (x, y) => {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  };
+  for (const item of items) {
+    if (item.points) for (const [x, y] of item.points) include(x, y);
+    else if (item.tool === "shape") {
+      include(item.a[0], item.a[1]);
+      include(item.b[0], item.b[1]);
+    } else {
+      include(item.x, item.y);
+      include(item.x + item.w, item.y + item.h);
+    }
+  }
+  return left === Infinity ? null : { x: left - 16, y: top - 16, w: right - left + 32, h: bottom - top + 32 };
+}

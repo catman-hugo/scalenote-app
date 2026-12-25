@@ -112,6 +112,19 @@ export const backend = {
   // never resolves. Progress arrives through onUpdateProgress as { done, total } in bytes.
   installUpdate: (version) => call("install_update", { version }),
   onUpdateProgress: (handler) => listen("update-progress", (event) => handler(event.payload || {})),
+  // The assistant (see ai/panel.js and src/ai.rs). Used only when it is switched on.
+  aiStatus: () => call("ai_status"),
+  aiDownload: (model, vision) => call("ai_download", { model, vision }),
+  aiImport: (path) => call("ai_import", { path }),
+  aiRemove: (model) => call("ai_remove", { model }),
+  aiCancel: () => call("ai_cancel"),
+  aiOff: () => call("ai_off"),
+  aiRelated: (question, open) => call("ai_related", { question, open }),
+  aiChangeCheck: (path, { action, find, text }) => call("ai_change_check", { path, action, find, text }),
+  aiChangeApply: (path, { action, find, text }) => call("ai_change_apply", { path, action, find, text }),
+  aiAsk: (request) => call("ai_ask", request),
+  onAiProgress: (handler) => listen("ai-progress", (event) => handler(event.payload || {})),
+  onAiPiece: (handler) => listen("ai-piece", (event) => handler(event.payload || {})),
   // The app lock (see applock.js and src/lock.rs). lockStatus -> { enabled, locked, kind,
   // biometric, biometricAvailable }; lockUnlock -> { ok, wait }; lockNow -> whether it locked.
   lockStatus: () => call("lock_status"),
@@ -201,6 +214,11 @@ export const backend = {
   // Returns the chosen folder path, or null when the user cancels.
   pickFolder: async () => {
     const chosen = await open({ directory: true, multiple: false });
+    return typeof chosen === "string" ? chosen : null;
+  },
+  // A model or engine file for the assistant; null when the person cancels.
+  pickAssistantFile: async () => {
+    const chosen = await open({ directory: false, multiple: false });
     return typeof chosen === "string" ? chosen : null;
   },
 };

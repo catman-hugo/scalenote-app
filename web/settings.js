@@ -113,7 +113,7 @@ function themePicker(state, change, onPick) {
   return box;
 }
 
-const TAB_ORDER = ["drawing", "updates", "sync", "files", "storage", "device", "shortcuts", "about", "privacy"];
+const TAB_ORDER = ["drawing", "updates", "sync", "files", "assistant", "storage", "device", "shortcuts", "about", "privacy"];
 
 // The tab that was open last, kept while the app runs so the box opens where it was left.
 let lastTab = "look";
@@ -228,6 +228,8 @@ export function openSettings(dialog, current, onChange, groups = {}) {
     const panel = make("div", "settings-body");
     panel.id = `settingsPanel-${id}`;
     panel.setAttribute("role", "tabpanel");
+    // A panel that can scroll must be reachable by keyboard, or a keyboard user cannot read the rest.
+    panel.tabIndex = 0;
     panel.setAttribute("aria-labelledby", button.id);
     panel.append(...rows);
     panels.set(id, panel);

@@ -10020,7 +10020,7 @@ await test("Settings has tabs: Look first, one tab shown at a time, arrow keys m
   await page.click("#openSettings");
   await page.waitForSelector("#settings[open]");
   const names = await page.locator('#settings [role="tab"]').allTextContents();
-  assert.deepEqual(names, ["Look", "Drawing", "Updates", "Sync", "Files", "Storage", "This device", "Shortcuts", "About", "Privacy"]);
+  assert.deepEqual(names, ["Look", "Drawing", "Updates", "Sync", "Files", "Assistant", "Storage", "This device", "Shortcuts", "About", "Privacy"]);
   assert.equal(await page.getAttribute('#settingsTab-look', "aria-selected"), "true");
   assert.equal(await page.locator('#settings .settings-body:visible').count(), 1, "one tab shown at a time");
   assert.equal(await page.locator("#settings h2").textContent(), "Look");
@@ -10828,7 +10828,7 @@ await test("on a phone Settings is a full-screen list of groups, each opening as
     return { left: d.left, right: d.right, top: d.top, bottom: d.bottom, w: d.width, vw: innerWidth, vh: innerHeight, stacked: rows.every((b, i) => i === 0 || b.top >= rows[i - 1].bottom - 1), count: rows.length, fullWidth: rows.every((b) => b.width > innerWidth * 0.8) };
   });
   assert.ok(r.left >= 0 && r.right <= r.vw && r.bottom <= r.vh + 1 && r.w >= r.vw - 1, JSON.stringify(r));
-  assert.equal(r.count, 10);
+  assert.equal(r.count, 11);
   assert.ok(r.stacked && r.fullWidth, JSON.stringify(r));
   assert.equal(await page.isVisible("#settingsPanel-look"), false);
   if (shots) await page.screenshot({ path: `${shots}/v054-phone-settings-list.png` });
@@ -13909,6 +13909,108 @@ if (shots090) {
     await page.waitForSelector("#studyBox .study-choice");
     await page.locator("#studyBox .study-choice").first().click();
     await page.screenshot({ path: `${shots090}/v090-${scheme}-8-quiz.png` });
+    await context.close();
+  }
+}
+
+// ---------- the assistant (1.0.1) ----------
+
+const assistantFiles = { "Cells.md": "The mitocondria make enrgy.\n\nSecond line stays.\n", "Other.md": "Something else.\n" };
+
+await test("assistant: nothing of it exists or is loaded until it is switched on, and switching off takes it away", async (page) => {
+  const loaded = [];
+  page.on("request", (r) => loaded.push(r.url()));
+  await page.reload();
+  await start(page);
+  await page.click('.tree-button[data-path="Cells.md"]');
+  assert.equal(await page.locator("#aiButton, #aiPanel, #aiProposal").count(), 0);
+  assert.ok(!loaded.some((u) => /\/panel-/.test(u)), "the assistant's file was not read");
+  await openSettingsTab(page, "assistant");
+  assert.equal(await page.isChecked("#aiEnabled"), false);
+  await page.check("#aiEnabled");
+  await page.waitForSelector("#aiButton");
+  assert.ok(loaded.some((u) => /\/panel-/.test(u)));
+  await page.uncheck("#aiEnabled");
+  await page.waitForSelector("#aiButton", { state: "detached" });
+  assert.equal(await page.locator("#aiPanel, #aiProposal").count(), 0);
+  assert.equal(await page.evaluate(() => window.__ai.off), 1);
+}, { files: assistantFiles });
+
+await test("assistant: choose a model, ask about the page, and a change waits for Accept", async (page) => {
+  await start(page);
+  await page.click('.tree-button[data-path="Cells.md"]');
+  await openSettingsTab(page, "assistant");
+  await page.check("#aiEnabled");
+  await page.keyboard.press("Escape");
+  await page.click("#aiButton");
+  assert.match(await page.textContent("#aiPanel .ai-warning"), /AI makes mistakes/);
+  // A Dutch-only model is left out when English is wanted too; one that cannot run says why.
+  assert.equal(await page.locator('.ai-model[data-model="dutch"]').count(), 0);
+  assert.match(await page.textContent('.ai-model[data-model="big"]'), /more memory than this computer has/);
+  await page.selectOption("#aiLanguage", "nl");
+  assert.equal(await page.locator('.ai-model[data-model="dutch"]').count(), 1);
+  // A model that cannot run can still be downloaded, with a second press.
+  await page.click('.ai-model[data-model="big"] button');
+  assert.equal(await page.evaluate(() => window.__ai.downloaded.size), 0);
+  assert.equal(await page.textContent('.ai-model[data-model="big"] button'), "Download anyway");
+  await page.click('.ai-model[data-model="small"] button');
+  await page.click('.ai-model[data-model="small"] button.primary');
+  await page.fill("#aiQuestion", "What makes energy?");
+  await page.press("#aiQuestion", "Enter");
+  await page.waitForSelector(".ai-message.is-assistant >> text=An answer.");
+  const first = await page.evaluate(() => window.__ai.asked[0]);
+  assert.equal(first.propose, false);
+  assert.match(first.messages.at(-1).text, /mitocondria/);
+  assert.ok(!first.messages.at(-1).text.includes("Something else"), "other pages only when asked");
+
+  const change = { reply: "Fixed the spelling.", action: "replace", find: "The mitocondria make enrgy.", text: "The mitochondria make energy." };
+  await page.evaluate((c) => { window.__ai.answer = JSON.stringify(c); }, change);
+  await page.check("text=Suggest a change to this page");
+  await page.fill("#aiQuestion", "Fix the spelling");
+  await page.press("#aiQuestion", "Enter");
+  await page.waitForSelector("#aiProposal[open]");
+  assert.equal(await page.textContent("#aiProposal .ai-old"), change.find);
+  await page.click("#aiProposal >> text=Reject");
+  assert.equal((await files(page))["Cells.md"], assistantFiles["Cells.md"], "rejecting changes nothing");
+
+  await page.fill("#aiQuestion", "Fix the spelling");
+  await page.press("#aiQuestion", "Enter");
+  await page.waitForSelector("#aiProposal[open]");
+  assert.equal((await files(page))["Cells.md"], assistantFiles["Cells.md"], "nothing changes before Accept");
+  await page.click("#aiProposal button.primary");
+  await page.waitForSelector("#aiProposal", { state: "hidden" });
+  assert.equal((await files(page))["Cells.md"], "The mitochondria make energy.\n\nSecond line stays.\n");
+  await page.waitForSelector(".ProseMirror >> text=The mitochondria make energy.");
+}, { files: assistantFiles });
+
+if (shots) {
+  for (const scheme of ["light", "dark"]) {
+    const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, colorScheme: scheme });
+    await context.addInitScript((f) => { window.__seedFiles = f; }, assistantFiles);
+    await context.addInitScript({ path: path.join(here, "mock-backend.js") });
+    const page = await context.newPage();
+    await page.goto(url);
+    await start(page);
+    await page.click('.tree-button[data-path="Cells.md"]');
+    await openSettingsTab(page, "assistant");
+    await page.check("#aiEnabled");
+    await page.screenshot({ path: `${shots}/v101-${scheme}-1-settings.png` });
+    await page.keyboard.press("Escape");
+    await page.click("#aiButton");
+    await page.waitForSelector(".ai-model");
+    await page.screenshot({ path: `${shots}/v101-${scheme}-2-models.png` });
+    await page.click('.ai-model[data-model="small"] button');
+    await page.click('.ai-model[data-model="small"] button.primary');
+    await page.fill("#aiQuestion", "What makes energy?");
+    await page.press("#aiQuestion", "Enter");
+    await page.waitForSelector(".ai-message.is-assistant >> text=An answer.");
+    await page.screenshot({ path: `${shots}/v101-${scheme}-3-chat.png` });
+    await page.evaluate(() => { window.__ai.answer = JSON.stringify({ reply: "Fixed the spelling.", action: "replace", find: "The mitocondria make enrgy.", text: "The mitochondria make energy." }); });
+    await page.check("text=Suggest a change to this page");
+    await page.fill("#aiQuestion", "Fix the spelling");
+    await page.press("#aiQuestion", "Enter");
+    await page.waitForSelector("#aiProposal[open]");
+    await page.screenshot({ path: `${shots}/v101-${scheme}-4-change.png` });
     await context.close();
   }
 }

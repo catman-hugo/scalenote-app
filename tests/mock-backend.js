@@ -118,6 +118,26 @@
       if (!got.length) fail("not_available_offline");
       return got;
     },
+    // The assistant: a stand-in for the engine. The real rules are tested in Rust.
+    ai_status: () => {
+      const got = window.__ai.downloaded;
+      const model = (id, label, languages, think, size, eyes, verdict) => ({ id, label, licence: "Apache-2.0", languages, think, size, vision_size: eyes, downloaded: got.has(id), vision_downloaded: got.has(id) && window.__ai.eyes, needed: size + 7e8, verdict, needed_vision: size + eyes + 7e8, verdict_vision: verdict });
+      return { supported: true, engine_ready: got.size > 0, total_ram: 8.3e9, available_ram: 5e9, cores: 8, vram: 0, gpu: "", free_disk: 41e9, models: [model("small", "Small model", "both", true, 1.3e9, 6e8, "good"), model("dutch", "Dutch model", "nl", false, 1.7e9, 0, "good"), model("big", "Big model", "both", true, 7.1e9, 2e8, "cannot")] };
+    },
+    ai_download: ({ model, vision }) => { window.__ai.downloaded.add(model); window.__ai.eyes = vision; },
+    ai_import: () => { fail("ai_wrong_file"); },
+    ai_remove: ({ model }) => { window.__ai.downloaded.delete(model); },
+    ai_cancel: () => {},
+    ai_off: () => { window.__ai.off++; },
+    ai_related: () => [{ path: "Other.md", title: "Other", excerpt: "Something else." }],
+    ai_ask: (request) => { window.__ai.asked.push(request); return { text: window.__ai.answer, speed: 12.4, cut_off: false }; },
+    ai_change_check: ({ path, action, find }) => {
+      if (action === "replace" && !files.get(path).includes(find)) fail("ai_edit_not_found");
+      return { old: action === "replace" ? find : "" };
+    },
+    ai_change_apply: ({ path, action, find, text }) => {
+      files.set(path, action === "replace" ? files.get(path).replace(find, text) : `${files.get(path)}\n${text}\n`);
+    },
     get_settings: () => settings,
     set_settings: ({ json }) => { settings = json; },
     log_line: ({ level, message }) => { logs.push(level + " " + message); },
@@ -716,6 +736,7 @@
   const listeners = [];
   // Tauri's event helper removes a listener through this object.
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+  window.__ai = { downloaded: new Set(), eyes: false, asked: [], off: 0, answer: "An answer." };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
     transformCallback: (fn) => { const id = callbackId++; callbacks.set(id, fn); return id; },

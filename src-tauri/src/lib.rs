@@ -8,6 +8,7 @@
 mod penbridge;
 #[cfg(target_os = "linux")]
 mod titlebuttons;
+mod ai;
 mod appmenu;
 mod lock;
 mod secure;
@@ -1706,6 +1707,7 @@ pub fn run() {
         .plugin(single_instance_plugin())
         .manage(capture::Waiting::default())
         .manage(reminders::Scheduler::default())
+        .manage(ai::AiState::default())
         .plugin(shortcut_plugin())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -1746,6 +1748,16 @@ pub fn run() {
             calendars::calsub_remove,
             calendars::calsub_read,
             calendars::calsub_sync,
+            ai::ai_status,
+            ai::ai_download,
+            ai::ai_import,
+            ai::ai_remove,
+            ai::ai_cancel,
+            ai::ai_off,
+            ai::ai_related,
+            ai::ai_change_check,
+            ai::ai_change_apply,
+            ai::ai_ask,
             capture::capture_pending,
             capture::capture_offer_text,
             capture::capture_android_file,
@@ -1859,6 +1871,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .map(|app| {
             app.run(|handle, event| {
+                // The assistant's engine is a program of its own; it must not outlive the app.
+                if let tauri::RunEvent::Exit = event {
+                    ai::shutdown(&handle.state::<ai::AiState>());
+                }
                 // With the tray on, the window is taken away when it is closed (tray.rs); the
                 // program then stays for sync instead of ending with its last window.
                 if let tauri::RunEvent::ExitRequested { api, code, .. } = event {

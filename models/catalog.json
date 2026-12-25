@@ -1,0 +1,184 @@
+{
+ "release": "ai-models-v1",
+ "partSize": 1900000000,
+ "engine": {
+  "version": "b11669",
+  "licence": "MIT",
+  "upstream": "https://github.com/ggml-org/llama.cpp/releases/download/b11669/",
+  "linux": {
+   "name": "llama-b11669-bin-ubuntu-vulkan-x64.tar.gz",
+   "size": 30497889,
+   "sha256": "e8709e5ba6c1b093dea7f3de57f4aba842f9a188fba6b465782d65d6fcfa4d9f"
+  },
+  "windows": {
+   "name": "llama-b11669-bin-win-vulkan-x64.zip",
+   "size": 32182350,
+   "sha256": "2c07574e7bde71321cb785282b20cc821e951132149eeceeea32ddebdbf0598e"
+  }
+ },
+ "models": [
+  {
+   "id": "qwen-0.8b",
+   "label": "Qwen 3.5 0.8B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": true,
+   "repo": "unsloth/Qwen3.5-0.8B-GGUF",
+   "revision": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+   "file": {
+    "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+    "size": 532517120,
+    "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517"
+   },
+   "vision": {
+    "name": "mmproj-F16.gguf",
+    "size": 204987232,
+    "sha256": "56e4c6cfe73b0c82e3e82bc518d7591997e61d81f723fc41a586f4fa69ea2453"
+   }
+  },
+  {
+   "id": "qwen-2b",
+   "label": "Qwen 3.5 2B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": true,
+   "repo": "unsloth/Qwen3.5-2B-GGUF",
+   "revision": "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+   "file": {
+    "name": "Qwen3.5-2B-Q4_K_M.gguf",
+    "size": 1280835840,
+    "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223"
+   },
+   "vision": {
+    "name": "mmproj-F16.gguf",
+    "size": 668227264,
+    "sha256": "7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7"
+   }
+  },
+  {
+   "id": "fietje-2.7b",
+   "label": "Fietje 2 2.7B",
+   "licence": "MIT",
+   "languages": "nl",
+   "think": false,
+   "repo": "BramVanroy/fietje-2-chat-gguf",
+   "revision": "392df7adcf37122872599311d9ef5a20725ca348",
+   "file": {
+    "name": "fietje-2b-chat-q4_k_m.gguf",
+    "size": 1734416672,
+    "sha256": "3da3754be8ae541d74bcef1685afc7c154e19571fe6e7355e486d5f93f035741"
+   },
+   "vision": null
+  },
+  {
+   "id": "qwen-4b",
+   "label": "Qwen 3.5 4B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": true,
+   "repo": "unsloth/Qwen3.5-4B-GGUF",
+   "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+   "file": {
+    "name": "Qwen3.5-4B-Q4_K_M.gguf",
+    "size": 2740937888,
+    "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+   },
+   "vision": {
+    "name": "mmproj-F16.gguf",
+    "size": 672423616,
+    "sha256": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864"
+   }
+  },
+  {
+   "id": "gemma-e2b",
+   "label": "Gemma 4 E2B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": true,
+   "repo": "unsloth/gemma-4-E2B-it-GGUF",
+   "revision": "0314792d7f1f7e229411f620751375812bb9faf2",
+   "file": {
+    "name": "gemma-4-E2B-it-Q4_K_M.gguf",
+    "size": 3106738272,
+    "sha256": "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8"
+   },
+   "vision": {
+    "name": "mmproj-F16.gguf",
+    "size": 985654080,
+    "sha256": "140be8d7849741f88c50757d529b84373ee8e27052cc2236855b537f4a8215fa"
+   }
+  },
+  {
+   "id": "gemma-e4b",
+   "label": "Gemma 4 E4B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": true,
+   "repo": "unsloth/gemma-4-E4B-it-GGUF",
+   "revision": "bfc15c382204943c3a8fff0c750b94ae2364d7a3",
+   "file": {
+    "name": "gemma-4-E4B-it-Q4_K_M.gguf",
+    "size": 4977171584,
+    "sha256": "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87"
+   },
+   "vision": {
+    "name": "mmproj-F16.gguf",
+    "size": 990372672,
+    "sha256": "ddf46c21d7078e95338cfc22306b19b276a29a5ad089023449dd54d4b6170a51"
+   }
+  },
+  {
+   "id": "eurollm-9b",
+   "label": "EuroLLM 9B",
+   "licence": "Apache-2.0",
+   "languages": "nl",
+   "think": false,
+   "repo": "mradermacher/EuroLLM-9B-Instruct-2512-GGUF",
+   "revision": "5138603fccb9dc1f35c25cfd1a4981a78617e9ff",
+   "file": {
+    "name": "EuroLLM-9B-Instruct-2512.Q4_K_M.gguf",
+    "size": 5582838912,
+    "sha256": "fe9b50d4ba67eb0131f1ceeaab2e56ea8fb6b2bbc37391d3219c791c3b140a28"
+   },
+   "vision": null
+  },
+  {
+   "id": "qwen-9b",
+   "label": "Qwen 3.5 9B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": true,
+   "repo": "unsloth/Qwen3.5-9B-GGUF",
+   "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+   "file": {
+    "name": "Qwen3.5-9B-Q4_K_M.gguf",
+    "size": 5680522464,
+    "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+   },
+   "vision": {
+    "name": "mmproj-F16.gguf",
+    "size": 918166080,
+    "sha256": "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f"
+   }
+  },
+  {
+   "id": "gemma-12b",
+   "label": "Gemma 4 12B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": true,
+   "repo": "unsloth/gemma-4-12b-it-GGUF",
+   "revision": "fc034cfff751157913579611efad8462ac1be606",
+   "file": {
+    "name": "gemma-4-12b-it-Q4_K_M.gguf",
+    "size": 7121861440,
+    "sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42"
+   },
+   "vision": {
+    "name": "mmproj-F16.gguf",
+    "size": 175115840,
+    "sha256": "91f086971e56d7a7d8d39e271873fccdb49541bd259d6e02c401a4f1cb7a219e"
+   }
+  }
+ ]
+}

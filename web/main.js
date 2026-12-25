@@ -117,7 +117,7 @@ const app = {
   calendar: null,
   // The page that was in split view before its Markdown or the pen over its text was opened.
   backToSplit: null,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, study: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, graphView: false, keepDays: KEEP_DEFAULT, keepSince: 0, reminders: normalizeReminders(null) },
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, assistant: cleanAssistant(), ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, study: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, graphView: false, keepDays: KEEP_DEFAULT, keepSince: 0, reminders: normalizeReminders(null) },
   entries: [],
   // Everything in the folder, and what of it belongs to the calendar and is not shown as pages.
   allEntries: [],
@@ -320,12 +320,85 @@ async function loadSettings() {
       // Where shared things go (0.6.6), and the global shortcut (computers only, off by default).
       inboxFolder: cleanInboxFolder(parsed.inboxFolder),
       quickShortcut: parsed.quickShortcut === true && !isAndroid,
-      // The assistant is off. There is no switch for it in this version.
-      aiEnabled: false,
+      // The assistant is off unless it is switched on in Settings (computers only).
+      aiEnabled: parsed.aiEnabled === true && !isAndroid,
+      assistant: cleanAssistant(parsed.assistant),
     };
   } catch (error) {
     logProblem("settings unreadable", error);
   }
+}
+
+// ---------- the assistant (ai/panel.js) ----------
+
+// Which model was chosen and what was asked of it, checked like every other setting.
+function cleanAssistant(value) {
+  const need = value?.need || {};
+  return {
+    model: typeof value?.model === "string" ? value.model.slice(0, 40) : "",
+    need: { language: ["both", "en", "nl"].includes(need.language) ? need.language : "both", vision: need.vision === true, think: need.think === true },
+  };
+}
+
+let assistantLoading = null;
+
+// Loads the assistant when it is switched on and takes it away when it is switched off. Its
+// code is a separate file that is not even read while it is off.
+async function syncAssistant() {
+  if (!app.settings.aiEnabled) {
+    app.assistant?.destroy();
+    app.assistant = null;
+    return;
+  }
+  if (app.assistant || assistantLoading) return;
+  assistantLoading = import("./ai/panel.js");
+  try {
+    const { createAssistant } = await assistantLoading;
+    // It may have been switched off again while the file was read.
+    if (app.settings.aiEnabled && !app.assistant) {
+      app.assistant = createAssistant({
+        settings: () => app.settings,
+        save: saveSettings,
+        page: openPageForAssistant,
+        flush: async () => {
+          if (app.autosave) await app.autosave.flush();
+          if (app.canvasSave) await app.canvasSave.flush();
+        },
+        attachment: (address) => backend.readAttachment(pathForVault(address)),
+        slideText: (address) => backend.readPageText(pathForVault(address)),
+        reload: reloadOpenPage,
+        pickFile: () => backend.pickAssistantFile(),
+      });
+    }
+  } catch (error) {
+    logProblem("assistant not loaded", error);
+  } finally {
+    assistantLoading = null;
+  }
+}
+
+// The open page as it is now, including what was typed a moment ago.
+function openPageForAssistant() {
+  if (!app.current) return null;
+  return { path: app.current.path, title: noteTitle(app.current.path), markdown: app.lastSavedText || "" };
+}
+
+function assistantSettingsRows() {
+  if (isAndroid) return [];
+  const s = strings.assistant;
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.id = "aiEnabled";
+  box.checked = app.settings.aiEnabled;
+  box.addEventListener("change", async () => {
+    app.settings.aiEnabled = box.checked;
+    await saveSettings();
+    await syncAssistant();
+  });
+  const row = document.createElement("label");
+  row.className = "setting-row";
+  row.append(textElement("span", s.setting, "setting-label"), box);
+  return [row, textElement("p", s.settingHint, "setting-hint"), textElement("p", s.disclaimer, "setting-hint")];
 }
 
 // ---------- sync on Wi-Fi only ----------
@@ -823,7 +896,7 @@ function backupRows() {
   const list = document.createElement("ul");
   list.id = "backupList";
   list.className = "backup-list";
-  const heading = textElement("h4", s.backupListHeading, "setting-subheading");
+  const heading = textElement("h3", s.backupListHeading, "setting-subheading");
 
   const paint = (backups) => {
     last.textContent = backups.length ? fill(s.backupLast, { when: backups[0].when }) : s.backupNone;
@@ -997,6 +1070,7 @@ async function unlockAtStart() {
 
 async function showLocked(status) {
   app.locked = true;
+  app.assistant?.reset();
   await showLockScreen(status);
   app.locked = false;
   void refreshReminders();
@@ -1472,7 +1546,7 @@ function securityCards() {
   const box = document.createElement("section");
   box.className = "security-cards";
   box.id = "securityCards";
-  box.append(textElement("h4", s.securityHeading, "setting-subheading"));
+  box.append(textElement("h3", s.securityHeading, "setting-subheading"));
   for (const card of s.securityCards) {
     const item = document.createElement("div");
     item.className = "security-card";
@@ -1848,6 +1922,7 @@ function showWelcome() {
 // ---------- vault and note list ----------
 
 async function openVaultFrom(choice) {
+  app.assistant?.reset();
   const opened = choice === "default" ? await backend.openDefaultVault() : await backend.openVault(choice);
   app.settings.vaultPath = opened.path;
   app.settings.recentVaults = addRecent(app.settings.recentVaults, opened.path);
@@ -4566,6 +4641,11 @@ function fillStaticText() {
     el(id).title = label;
     el(id).setAttribute("aria-label", label);
   }
+  // The page needs one top heading for screen readers; it is not shown.
+  const pageHeading = document.createElement("h1");
+  pageHeading.className = "visually-hidden";
+  pageHeading.textContent = strings.appName;
+  el("sidebar").prepend(pageHeading);
   withIcon("openSettings", "settings", strings.settings.open);
   withIcon("openTags", "tag", strings.sidebar.tags);
   withIcon("openArchive", "archive", strings.sidebar.archive);
@@ -4577,7 +4657,8 @@ function fillStaticText() {
   searchLabel.textContent = strings.sidebar.search;
   search.replaceChildren(icon("search"), searchLabel);
   if (!isAndroid) search.append(Object.assign(document.createElement("kbd"), { className: "shortcut", textContent: strings.search.shortcut }));
-  search.setAttribute("aria-label", strings.sidebar.search);
+  // No aria-label here: the name comes from the visible text (label and shortcut), so a voice
+  // control user can say what they see.
   el("penTest").textContent = strings.sidebar.penTest;
   // The folder name opens the folder menu. On Android the folder is fixed, so it is plain text.
   if (!isAndroid) el("vaultButton").append(icon("chevronDown"));
@@ -4613,6 +4694,7 @@ function fillStaticText() {
         sync: syncSettingsRows(),
         privacy: privacySettingsRows(),
         files: [...offlineSettingsRows(), ...captureSettingsRows(), ...keepRow(), ...historySettingsRows(), ...importRows(), ...obsidianRows(), ...backupRows()],
+        assistant: assistantSettingsRows(),
         storage: storageRows({
           backend,
           logProblem,
@@ -4902,6 +4984,7 @@ async function start() {
   }
   // With the app lock on, nothing of the pages is opened before it is unlocked (Rust refuses it).
   await unlockAtStart();
+  void syncAssistant();
   const freshInstall = !app.settings.disclosureAccepted;
   scheduleCleanUp();
   if (freshInstall) {
