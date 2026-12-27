@@ -52,7 +52,7 @@ def main():
                 print(part, size)
         return
     if subprocess.run(["gh", "release", "view", release], capture_output=True).returncode != 0:
-        run("gh", "release", "create", release, "--latest=false", "--title", "Assistant models and engine",
+        run("gh", "release", "create", release, "--latest=false", "--title", "ScaleNote AI models v1",
             "--notes", "Files the optional assistant downloads. Unchanged copies of what their publishers released; see models/catalog.json for sources, licences and SHA-256.")
     view = run("gh", "release", "view", release, "--json", "assets", capture_output=True, text=True)
     there = {a["name"]: a["size"] for a in json.loads(view.stdout)["assets"]}
