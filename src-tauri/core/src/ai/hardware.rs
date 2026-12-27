@@ -64,6 +64,59 @@ pub fn parse_devices(text: &str) -> (u64, String) {
     best
 }
 
+/// Reads `nvidia-smi` lines such as `NVIDIA GeForce RTX 3060, 12288` (the number is in MiB).
+pub fn parse_nvidia(text: &str) -> (u64, String) {
+    text.lines()
+        .filter_map(|line| {
+            let (name, mib) = line.rsplit_once(',')?;
+            Some((mib.trim().parse::<u64>().ok()?.saturating_mul(1024 * 1024), name.trim().to_string()))
+        })
+        .max_by_key(|card| card.0)
+        .unwrap_or_default()
+}
+
+/// The graphics card as the system knows it, for before the engine is there to ask: NVIDIA
+/// cards through `nvidia-smi`, and AMD cards on Linux through the driver's own file.
+pub fn system_graphics() -> (u64, String) {
+    let mut command = std::process::Command::new("nvidia-smi");
+    command.args(["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]).env_remove("LD_LIBRARY_PATH");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        // No black console window.
+        command.creation_flags(0x0800_0000);
+    }
+    if let Ok(output) = command.output() {
+        let found = parse_nvidia(&String::from_utf8_lossy(&output.stdout));
+        if output.status.success() && found.0 > 0 {
+            return found;
+        }
+    }
+    amd_graphics()
+}
+
+#[cfg(target_os = "linux")]
+fn amd_graphics() -> (u64, String) {
+    let Ok(cards) = std::fs::read_dir("/sys/class/drm") else { return (0, String::new()) };
+    let bytes = cards
+        .flatten()
+        .filter_map(|card| std::fs::read_to_string(card.path().join("device/mem_info_vram_total")).ok())
+        .filter_map(|text| text.trim().parse::<u64>().ok())
+        .max()
+        .unwrap_or(0);
+    // Graphics built into the processor sets a small part of the normal memory aside.
+    if bytes >= 3 * 1024 * 1024 * 1024 {
+        (bytes, "AMD graphics card".to_string())
+    } else {
+        (0, String::new())
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn amd_graphics() -> (u64, String) {
+    (0, String::new())
+}
+
 #[cfg(target_os = "linux")]
 fn memory() -> (u64, u64) {
     std::fs::read_to_string("/proc/meminfo").map(|text| parse_meminfo(&text)).unwrap_or((0, 0))
@@ -158,6 +211,13 @@ mod tests {
         assert_eq!(vram, 12288 * 1024 * 1024);
         assert_eq!(name, "NVIDIA GeForce RTX 3060");
         assert_eq!(parse_devices("Available devices:\n  (none)\n"), (0, String::new()));
+    }
+
+    #[test]
+    fn the_largest_nvidia_card_is_read() {
+        let text = "NVIDIA GeForce GTX 1650, 4096\nNVIDIA GeForce RTX 3060, 12288\n";
+        assert_eq!(parse_nvidia(text), (12288 * 1024 * 1024, "NVIDIA GeForce RTX 3060".to_string()));
+        assert_eq!(parse_nvidia("NVIDIA-SMI has failed"), (0, String::new()));
     }
 
     #[test]

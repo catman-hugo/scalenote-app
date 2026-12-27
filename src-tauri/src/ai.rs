@@ -123,9 +123,11 @@ pub async fn ai_status(state: State<'_, AppState>, ai: State<'_, AiState>) -> Re
         let engine = list.engine.as_ref().map(|e| engine_folder(&root, e));
         let _ = std::fs::create_dir_all(&root);
         let mut computer = hardware::probe(&root);
-        if let Some(engine) = &engine {
-            (computer.vram, computer.gpu) = graphics(&ai, engine);
-        }
+        // The engine's own list is the truth once it is there.
+        (computer.vram, computer.gpu) = match &engine {
+            Some(engine) if runtime::server_path(engine).is_file() => graphics(&ai, engine),
+            _ => hardware::system_graphics(),
+        };
         let models = list
             .models
             .iter()
