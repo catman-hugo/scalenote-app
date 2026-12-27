@@ -18,6 +18,7 @@ Branch `feature/v1.0.3`; 1.0.2 is merged.
 - EuroLLM is offered for English too (it was listed as Dutch only).
 - The build fails when the release list the updater reads passes half its size limit.
 
+- After the merge the model upload stalled for over an hour on one piece. The script now copies four files at a time, phone models first, retries a stalled transfer and no longer counts a half-uploaded piece. Tried with stand-ins for `gh` and `curl`, not yet on GitHub.
 - **Tested here:** unit and Rust tests; browser tests with stand-ins; the Android release APK builds with the assistant in it (before the Hugging Face and speed work, which change no Android code).
 - **Not tried:** anything on a real Android device (no model has ever run there); a real Hugging Face sign-in or gated download; loading Ministral or Ornith; Windows.
 - **After merging:** the phone and new computer models can be downloaded only when the model workflow has finished.

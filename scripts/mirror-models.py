@@ -6,6 +6,10 @@ too large for a release file, checked against the SHA-256 in the list, and uploa
 that is already there is skipped, so running it again only adds what is missing. Run by
 .github/workflows/models.yml; the names must match `pieces` in core/src/ai/download.rs.
 
+Phone models go first: they are small, so they can be tried while the computer models are
+still on their way. Several files are copied at the same time, and a transfer that stalls is
+started again instead of holding up the run.
+
 `--plan` only prints what would be uploaded.
 """
 import hashlib
@@ -13,9 +17,15 @@ import json
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 CATALOG = Path(__file__).resolve().parent.parent / "models" / "catalog.json"
+# Files copied at once. Each holds one piece on disk, so this also bounds the space used.
+AT_ONCE = 4
+# A piece is under 2 GB and normally takes a minute or two.
+UPLOAD_LIMIT = 15 * 60
+UPLOAD_TRIES = 3
 
 
 def files(catalog):
@@ -24,7 +34,7 @@ def files(catalog):
     for system in ("linux", "windows"):
         item = engine[system]
         yield item["name"], engine["upstream"] + item["name"], item["size"], item["sha256"]
-    for model in catalog["models"] + catalog.get("phoneModels", []):
+    for model in catalog.get("phoneModels", []) + catalog["models"]:
         for item in (model["file"], model["vision"]):
             if item:
                 url = f"https://huggingface.co/{model['repo']}/resolve/{model['revision']}/{item['name']}"
@@ -55,13 +65,40 @@ def main():
         run("gh", "release", "create", release, "--latest=false", "--title", "ScaleNote AI models v1",
             "--notes", "Files the optional assistant downloads. Unchanged copies of what their publishers released; see models/catalog.json for sources, licences and SHA-256.")
     view = run("gh", "release", "view", release, "--json", "assets", capture_output=True, text=True)
-    there = {a["name"]: a["size"] for a in json.loads(view.stdout)["assets"]}
-    for name, url, size, sha, parts in wanted:
-        if all(there.get(part) == length for part, length in parts):
-            print("already there:", name)
-            continue
-        if not transfer(release, name, url, sha, parts):
-            sys.exit(f"{name}: the download does not match the list")
+    # An upload that broke off stays listed with its full size, in the state "starter".
+    there = {a["name"]: a["size"] for a in json.loads(view.stdout)["assets"] if a["state"] == "uploaded"}
+    failed = []
+    with ThreadPoolExecutor(max_workers=AT_ONCE) as pool:
+        # The pool starts them in this order.
+        running = {}
+        for name, url, size, sha, parts in wanted:
+            if all(there.get(part) == length for part, length in parts):
+                print("already there:", name, flush=True)
+            else:
+                running[pool.submit(transfer, release, name, url, sha, parts)] = name
+        for done in as_completed(running):
+            name = running[done]
+            try:
+                problem = None if done.result() else "the download does not match the list"
+            except (subprocess.SubprocessError, OSError) as error:
+                problem = str(error)
+            if problem:
+                failed.append(f"{name}: {problem}")
+            print("failed:" if problem else "copied:", name, flush=True)
+    if failed:
+        sys.exit("\n".join(failed))
+
+
+def upload(release, piece):
+    """`gh` has no time limit of its own. --clobber also removes what a broken try left behind."""
+    for attempt in range(1, UPLOAD_TRIES + 1):
+        try:
+            run("gh", "release", "upload", release, str(piece), "--clobber", timeout=UPLOAD_LIMIT)
+            return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            if attempt == UPLOAD_TRIES:
+                raise
+            print(f"upload of {piece.name} failed, trying again: {error}", flush=True)
 
 
 def transfer(release, name, url, sha, parts):
@@ -76,14 +113,15 @@ def transfer(release, name, url, sha, parts):
         with tempfile.TemporaryDirectory() as folder:
             piece = Path(folder) / part
             wanted = [] if len(parts) == 1 else ["--range", f"{start}-{start + length - 1}"]
-            run("curl", "-sSfL", "--retry", "3", *wanted, "-o", str(piece), url)
+            # Give up on a connection that moves less than 100 kB a second for a minute.
+            run("curl", "-sSfL", "--retry", "3", "--retry-all-errors", "--speed-limit", "100000", "--speed-time", "60", *wanted, "-o", str(piece), url)
             with piece.open("rb") as source:
                 for block in iter(lambda: source.read(1 << 20), b""):
                     digest.update(block)
             # A single-piece file is checked before it goes up.
             if len(parts) == 1 and digest.hexdigest() != sha:
                 return False
-            run("gh", "release", "upload", release, str(piece), "--clobber")
+            upload(release, piece)
         start += length
     if digest.hexdigest() == sha:
         return True
