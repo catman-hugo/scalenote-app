@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildMessages, drawingBounds, pictureAddresses, readProposal, suggestModels, TEXT_BUDGET } from "../web/ai/rules.js";
+import { buildMessages, downloadMeter, drawingBounds, pictureAddresses, readProposal, suggestModels, TEXT_BUDGET } from "../web/ai/rules.js";
 
 const model = (id, languages, size, vision_size, verdict, think = true) => ({ id, languages, size, vision_size, verdict, verdict_vision: verdict, needed: size, needed_vision: size + vision_size, think });
 const models = [model("small", "both", 1, 1, "good"), model("large", "both", 5, 1, "good"), model("nl", "nl", 2, 0, "good", false), model("huge", "both", 9, 1, "cannot"), model("slow", "both", 6, 0, "slow")];
@@ -44,4 +44,21 @@ test("pictures of the page are found, web addresses are not", () => {
 test("the drawing's rectangle holds every kind of item", () => {
   assert.equal(drawingBounds([]), null);
   assert.deepEqual(drawingBounds([{ tool: "pen", points: [[0, 0, 0.5]] }, { tool: "shape", a: [10, 10], b: [20, 30] }, { tool: "note", x: -5, y: 2, w: 10, h: 10 }]), { x: -21, y: -16, w: 57, h: 62 });
+});
+
+test("a model made for one job is never suggested over a general one", () => {
+  const code = { ...model("coder", "both", 8, 1, "good"), good_for: "code" };
+  assert.deepEqual(suggestModels([code, ...models], { language: "both" }).map((m) => m.id).slice(0, 3), ["large", "small", "coder"]);
+});
+
+test("a download's speed and time left come from the last seconds", () => {
+  const meter = downloadMeter();
+  assert.deepEqual(meter(0, 100e6, 0), { speed: 0, left: null });
+  assert.deepEqual(meter(5e6, 100e6, 1000), { speed: 0, left: null });
+  assert.deepEqual(meter(20e6, 100e6, 4000), { speed: 5e6, left: 16 });
+  // The connection slows down: after a while only the slow part counts.
+  for (let second = 5; second <= 40; second++) meter(20e6 + (second - 4) * 1e6, 100e6, second * 1000);
+  assert.equal(Math.round(meter(57e6, 100e6, 41_000).speed), 1e6);
+  // A new download starts the sums again.
+  assert.deepEqual(meter(1e6, 100e6, 42_000), { speed: 0, left: null });
 });

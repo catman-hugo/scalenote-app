@@ -2926,11 +2926,35 @@ textarea.ev-field { width: 100%; resize: vertical; }
 .ai-progress-row { display: flex; align-items: center; gap: var(--space-2); }
 .ai-progress-row:has(.ai-progress[hidden]):not(:has(button)) { display: none; }
 .ai-progress { flex: 1; min-width: 0; }
-.ai-log { flex: 1 0 auto; display: flex; flex-direction: column; gap: var(--space-3); }
+/* Only the conversation scrolls, so the box to type in stays on the screen. */
+.ai-log { flex: 1 1 0; min-height: 6rem; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-3); }
+.ai-log > * { flex: none; }
 .ai-who { font-size: var(--text-s); color: var(--text-soft); }
 .ai-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.ai-message.is-user .ai-text { border-left: 2px solid var(--line); padding-left: var(--space-2); }
+/* The person's own words sit to the right on a filled ground; the model's use the full width
+   with a line along the side. Side and shape tell them apart, not colour alone. */
+.ai-message.is-user { align-self: flex-end; max-width: 85%; }
+.ai-message.is-user .ai-who { text-align: right; }
+.ai-message.is-user .ai-text { background: var(--accent-soft); border: 1px solid var(--line); border-radius: 4px; padding: var(--space-2) var(--space-3); }
+.ai-message.is-assistant { border-left: 3px solid var(--accent); padding-left: var(--space-3); }
+.ai-text.is-formatted { white-space: normal; }
+.ai-text.is-formatted > * { margin: 0 0 var(--space-2); }
+.ai-text.is-formatted > :last-child { margin-bottom: 0; }
+.ai-text.is-formatted p, .ai-text.is-formatted blockquote { white-space: pre-wrap; }
+.ai-text.is-formatted .ai-heading { font-weight: 700; }
+.ai-text.is-formatted ul, .ai-text.is-formatted ol { padding-left: var(--space-5, 1.5rem); }
+.ai-text.is-formatted li.is-depth-1 { margin-left: 1rem; }
+.ai-text.is-formatted li.is-depth-2 { margin-left: 2rem; }
+.ai-text.is-formatted li.is-depth-3 { margin-left: 3rem; }
+.ai-text.is-formatted blockquote { border-left: 2px solid var(--line); padding-left: var(--space-2); }
+.ai-text.is-formatted pre { overflow-x: auto; white-space: pre; border: 1px solid var(--line); padding: var(--space-2); font-family: ui-monospace, monospace; }
+.ai-text.is-formatted code { font-family: ui-monospace, monospace; }
+.ai-text.is-formatted table { display: block; overflow-x: auto; border-collapse: collapse; }
+.ai-text.is-formatted th, .ai-text.is-formatted td { border: 1px solid var(--line); padding: 0 var(--space-2); text-align: left; }
 .ai-ask { display: flex; flex-direction: column; gap: var(--space-2); }
+/* Side by side, to leave the height to the conversation. */
+.ai-ask .setting-actions { flex-direction: row; flex-wrap: wrap; }
+.ai-ask .setting-actions > * { flex: 1; }
 .ai-ask textarea, .ai-proposal textarea { width: 100%; box-sizing: border-box; resize: vertical; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-2); }
 .ai-options { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-s); }
 .ai-proposal { width: min(36rem, calc(100vw - 2 * var(--space-3))); }

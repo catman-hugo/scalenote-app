@@ -5289,7 +5289,7 @@ await test("colour and line width are chosen from the toolbar and kept with the 
   const stroke = (await savedDrawing(page)).strokes[0];
   assert.equal(stroke.color, "red");
   assert.equal(stroke.width, 6);
-  assert.equal(await page.getAttribute('.canvas-colour[data-colour="red"]', "aria-pressed"), "true");
+  assert.equal(await page.getAttribute('.canvas-menu[data-menu="colour"] .canvas-colour[data-colour="red"]', "aria-pressed"), "true");
 }, ctxOpts);
 
 await test("the eraser removes whole strokes it touches, and Undo and Redo bring them back", async (page) => {
@@ -14073,6 +14073,35 @@ await test("assistant: choose a model, ask about the page, and a change waits fo
   await page.waitForSelector("#aiProposal", { state: "hidden" });
   assert.equal((await files(page))["Cells.md"], "The mitochondria make energy.\n\nSecond line stays.\n");
   await page.waitForSelector(".ProseMirror >> text=The mitochondria make energy.");
+  // A long conversation scrolls by itself; the box to type in stays on the screen.
+  const [bottom, height] = await page.evaluate(() => {
+    document.querySelector(".ai-log").insertAdjacentHTML("beforeend", "<p>long</p>".repeat(200));
+    return [document.querySelector("#aiQuestion").getBoundingClientRect().bottom, innerHeight];
+  });
+  assert.ok(bottom <= height, "the question box is on the screen");
+  assert.equal(await page.inputValue("#aiQuestion"), "");
+  // Scrolling up while an answer is written stays where the reader put it.
+  await page.evaluate(() => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (cmd, args, options) => (cmd === "ai_ask" ? new Promise((done) => (window.__finish = done)) : invoke(cmd, args, options));
+  });
+  await page.uncheck("text=Suggest a change to this page");
+  await page.fill("#aiQuestion", "Say much");
+  await page.press("#aiQuestion", "Enter");
+  await page.waitForFunction(() => window.__finish);
+  const piece = (text) => page.evaluate((words) => window.__mock.emit("ai-piece", { thinking: false, text: words }), text);
+  const top = () => page.evaluate(() => document.querySelector(".ai-log").scrollTop);
+  const atEnd = () => page.evaluate(() => { const log = document.querySelector(".ai-log"); return log.scrollHeight - log.scrollTop - log.clientHeight < 2; });
+  await piece("first\n\n".repeat(40));
+  await page.waitForSelector(".ai-message.is-assistant >> text=first");
+  assert.ok(await atEnd(), "new words are followed");
+  await page.evaluate(() => (document.querySelector(".ai-log").scrollTop = 0));
+  await piece("second\n\n");
+  await page.waitForSelector(".ai-message.is-assistant >> text=second");
+  assert.equal(await top(), 0, "the reader is not pulled back down");
+  await page.evaluate(() => window.__finish({ text: "All said.", speed: 3, cut_off: false }));
+  await page.waitForSelector(".ai-message.is-assistant >> text=3 tokens per second");
+  assert.equal(await top(), 0);
 }, { files: assistantFiles });
 
 await test("assistant: a model found on Hugging Face can be downloaded and asked", async (page) => {
@@ -14082,6 +14111,15 @@ await test("assistant: a model found on Hugging Face can be downloaded and asked
   await page.check("#aiEnabled");
   await page.click('#aiModels [data-source="hub"]');
   assert.match(await page.textContent("#aiModels .ai-warning"), /has not tried or checked/);
+  // Signing in: a wrong token says so, a good one shows the account and can be taken away.
+  await page.fill("#aiToken", "nonsense");
+  await page.press("#aiToken", "Enter");
+  await page.waitForSelector("#aiModels >> text=did not accept that token");
+  await page.fill("#aiToken", "hf_abcdefghijklmnop");
+  await page.press("#aiToken", "Enter");
+  await page.waitForSelector("#aiModels >> text=Signed in to Hugging Face as alice.");
+  await page.click("#aiModels >> text=Sign out");
+  await page.waitForSelector("#aiToken");
   await page.fill("#aiSearch", "nothing");
   await page.press("#aiSearch", "Enter");
   await page.waitForSelector("#aiModels >> text=Nothing found.");
