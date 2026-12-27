@@ -18,7 +18,7 @@ test("a pen-only drawing is written and read back exactly, apart from rounding, 
   assert.deepEqual(back.canvas.items[0].points, [[1, 2.1, 0.5], [10, 20, 0.12]]);
   assert.equal(back.canvas.items[1].color, "red");
   assert.equal(serializeCanvas(back.canvas), text, "writing what was read changes nothing");
-  assert.deepEqual(parseCanvas(serializeCanvas(emptyCanvas())), { canvas: { items: [], paper: "none", page: "none", lineAcross: "none", lineDown: "none", ink: [], frames: [], animations: [] } });
+  assert.deepEqual(parseCanvas(serializeCanvas(emptyCanvas())), { canvas: { items: [], paper: "none", page: "none", lineAcross: "none", lineDown: "none", pens: [], ink: [], frames: [], animations: [] } });
 });
 
 test("a drawing with highlighter, shapes and notes round-trips in the new format", () => {
@@ -673,5 +673,17 @@ test("a chosen line colour is written as format 8 and read back, and an unknown 
   assert.ok(serializeCanvas({ ...back, lineAcross: "none", lineDown: "none" }).startsWith('{"format":3,'));
   for (const bad of ['"lineAcross":"teal"', '"lineDown":5', '"lineDown":null']) {
     assert.equal(parseCanvas(`{"format":8,"items":[],${bad}}`).problem, "broken", bad);
+  }
+});
+
+test("a drawing keeps up to five ready-made pens, and a bad one is refused", () => {
+  const pen = { tool: "highlighter", color: "yellow", width: 4 };
+  const text = serializeCanvas({ ...emptyCanvas(), pens: [pen] });
+  assert.ok(text.startsWith('{"format":8,'), text);
+  assert.deepEqual(parseCanvas(text).canvas.pens, [pen]);
+  assert.ok(serializeCanvas({ ...emptyCanvas(), pens: [] }).startsWith('{"format":1,'), "no pens: written as before");
+  const file = (pens) => JSON.stringify({ format: 8, items: [], pens });
+  for (const bad of ["x", Array(6).fill(pen), [{ ...pen, tool: "eraser" }], [{ ...pen, color: "teal" }], [{ ...pen, width: 0 }], [{ ...pen, width: "4" }], [null]]) {
+    assert.equal(parseCanvas(file(bad)).problem, "broken", JSON.stringify(bad));
   }
 });

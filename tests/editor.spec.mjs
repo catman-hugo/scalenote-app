@@ -6154,6 +6154,52 @@ const themeBackground = (page) => page.evaluate(() => getComputedStyle(document.
 const closeTo = (a, b, tolerance = 3) => a.every((v, i) => Math.abs(v - b[i]) <= tolerance);
 const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
+await test("canvas: ready-made pens belong to their drawing and are one press away", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  assert.equal(await page.locator(".canvas-pen:visible").count(), 0, "a new drawing has none");
+  const add = async (tool) => {
+    await page.click(".canvas-add-pen");
+    await page.click(`[data-menu="addPen"] [data-add="${tool}"]`);
+  };
+  await chooseColour(page, "red");
+  await add("pen");
+  await add("highlighter");
+  await waitSaved(page);
+  let saved = await savedDrawing(page);
+  assert.equal(saved.format, 8);
+  assert.deepEqual(saved.pens, [{ tool: "pen", color: "red", width: 4 }, { tool: "highlighter", color: "yellow", width: 4 }]);
+  // Press a pen: it draws with its own tool and colour.
+  await page.click('.canvas-pen[data-pen="0"]');
+  await drawLine(page, [60, 80], [200, 80]);
+  // Pressing it again opens its box; a colour there changes this pen only.
+  await page.click('.canvas-pen[data-pen="0"]');
+  await page.click('.canvas-pen-panel [data-colour="green"]');
+  if (shots) await page.screenshot({ path: `${shots}/v103-pens.png` });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForTimeout(200);
+  if (shots) await page.screenshot({ path: `${shots}/v103-pens-dark.png` });
+  await page.emulateMedia({ colorScheme: "light" });
+  await waitSaved(page);
+  saved = await savedDrawing(page);
+  assert.equal(saved.items[0].color, "red", "a line drawn earlier keeps its colour");
+  assert.deepEqual(saved.pens.map((p) => p.color), ["green", "yellow"]);
+  // Another page has its own, empty set; this one still has its pens afterwards.
+  await view(page, "Text");
+  await openTagged(page, "Other.md");
+  await openCanvas(page);
+  assert.equal(await page.locator(".canvas-pen:visible").count(), 0);
+  await view(page, "Text");
+  await openTagged(page, "Sketch.md");
+  await openCanvas(page);
+  assert.equal(await page.locator(".canvas-pen:visible").count(), 2);
+  for (let i = 0; i < 3; i++) await add("pen");
+  assert.equal(await page.locator(".canvas-add-pen").isVisible(), false, "five is the most");
+  await page.click('.canvas-pen[data-pen="4"]');
+  await page.click('.canvas-pen-panel [data-action="remove-pen"]');
+  assert.equal(await page.locator(".canvas-pen:visible").count(), 4);
+}, ctxOpts);
+
 await test("canvas: the paper lines take their own colours, and the sheet shows no focus frame", async (page) => {
   await canvasVault(page);
   await openCanvas(page);
@@ -6204,7 +6250,7 @@ await test("the paper menu has none, four rule lines and four grids; a choice is
     "No lines", "Rule lines, closest together", "Rule lines, close", "Rule lines, wide", "Rule lines, widest",
     "Grid, smallest squares", "Grid, small squares", "Grid, large squares", "Grid, largest squares",
   ]);
-  assert.equal(await page.locator('.canvas-menu[data-menu="paper"] button[aria-pressed="true"]').getAttribute("aria-label"), "No lines");
+  assert.equal(await page.locator('.canvas-menu[data-menu="paper"] .canvas-paper[aria-pressed="true"]').getAttribute("aria-label"), "No lines");
   assert.equal((await sheetProfile(page, "column", 300)).lines.length, 0, "a new drawing has plain paper");
 
   await menuPick(page, "paper", "Rule lines, wide");
@@ -6231,7 +6277,7 @@ await test("the paper menu has none, four rule lines and four grids; a choice is
 
   await view(page, "Text");
   await openCanvas(page);
-  assert.equal(await page.locator('.canvas-menu[data-menu="paper"] button[aria-pressed="true"]').getAttribute("aria-label"), "Grid, large squares", "kept on reopening");
+  assert.equal(await page.locator('.canvas-menu[data-menu="paper"] .canvas-paper[aria-pressed="true"]').getAttribute("aria-label"), "Grid, large squares", "kept on reopening");
   await page.waitForTimeout(200); // the sheet is drawn on the next frame after reopening
   assert.ok((await sheetProfile(page, "column", 300)).lines.length > 4);
 

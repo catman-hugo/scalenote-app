@@ -925,6 +925,10 @@ export const strings = {
     lineColours: "Colours",
     lineNames: { lineAcross: "Horizontal lines", lineDown: "Vertical lines" },
     defaultColour: "Default colour",
+    addPen: "Add pen",
+    editPen: "Pen settings",
+    removePen: "Remove pen",
+    penName: (number, tool, colour, width) => `${tool} ${number}: ${colour}, ${width} px`,
     papers: {
       none: "No lines",
       "rule-1": "Rule lines, closest together", "rule-2": "Rule lines, close", "rule-3": "Rule lines, wide", "rule-4": "Rule lines, widest",
