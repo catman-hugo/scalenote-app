@@ -179,6 +179,97 @@
     "size": 175115840,
     "sha256": "91f086971e56d7a7d8d39e271873fccdb49541bd259d6e02c401a4f1cb7a219e"
    }
+  },
+  {
+   "id": "eurollm-22b",
+   "label": "EuroLLM 22B",
+   "licence": "Apache-2.0",
+   "languages": "nl",
+   "think": false,
+   "repo": "mradermacher/EuroLLM-22B-Instruct-2512-GGUF",
+   "revision": "4976cb0694d9e13592fffd61c2db500b0d0fced3",
+   "file": {
+    "name": "EuroLLM-22B-Instruct-2512.Q4_K_M.gguf",
+    "size": 13658576320,
+    "sha256": "d2680ecbf23655a13d0de39d4eeaaedc94da9390fd482ecc95e36b155428d655"
+   },
+   "vision": null
+  },
+  {
+   "id": "qwen-27b",
+   "label": "Qwen 3.6 27B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": true,
+   "repo": "unsloth/Qwen3.6-27B-GGUF",
+   "revision": "82d411acf4a06cfb8d9b073a5211bf410bfc29bf",
+   "file": {
+    "name": "Qwen3.6-27B-Q4_K_M.gguf",
+    "size": 16817244384,
+    "sha256": "5ed60d0af4650a854b1755bd392f9aef4872643dc25a254bc68043fa638392a0"
+   },
+   "vision": {
+    "name": "mmproj-F16.gguf",
+    "size": 927607360,
+    "sha256": "eacf610d1ee4bd5ed0197a0777dd8f4fceb8eefa27009067c7d496cb68fbde45"
+   }
+  },
+  {
+   "id": "gemma-26b",
+   "label": "Gemma 4 26B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": true,
+   "repo": "unsloth/gemma-4-26B-A4B-it-GGUF",
+   "revision": "c099eb48e663fd284577b04978a94ffccb261841",
+   "file": {
+    "name": "gemma-4-26B-A4B-it-UD-Q4_K_M.gguf",
+    "size": 16947541728,
+    "sha256": "f2c28b3dc4776931ac6f879e11f203dec637ea0f14267a86ec8f6165f63f293f"
+   },
+   "vision": {
+    "name": "mmproj-F16.gguf",
+    "size": 1193058784,
+    "sha256": "418a6d8723067cd712235facbbc5cba6c8fbbd413fc1292d2aace5a027d5a42f"
+   }
+  },
+  {
+   "id": "gemma-31b",
+   "label": "Gemma 4 31B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": true,
+   "repo": "unsloth/gemma-4-31B-it-GGUF",
+   "revision": "c1ac76e99d5513b141e8adde7288b85c3f9c32ec",
+   "file": {
+    "name": "gemma-4-31B-it-Q4_K_M.gguf",
+    "size": 18323733440,
+    "sha256": "38bd64c852c4b460434cc7162fa9bdcf242faf86502581a754cb72956bb17f84"
+   },
+   "vision": {
+    "name": "mmproj-F16.gguf",
+    "size": 1198957024,
+    "sha256": "6edcca228213c28d3567a35d22f849eea52d8360875093851959adf5d2f270eb"
+   }
+  },
+  {
+   "id": "qwen-35b",
+   "label": "Qwen 3.6 35B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": true,
+   "repo": "unsloth/Qwen3.6-35B-A3B-GGUF",
+   "revision": "a483e9e6cbd595906af30beda3187c2663a1118c",
+   "file": {
+    "name": "Qwen3.6-35B-A3B-UD-Q4_K_M.gguf",
+    "size": 22134528992,
+    "sha256": "ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61"
+   },
+   "vision": {
+    "name": "mmproj-F16.gguf",
+    "size": 899283680,
+    "sha256": "8971ee4f331ff0a4c609374f32984b3d4e6dc086c0aa35f1d637fad1829e887f"
+   }
   }
  ]
 }

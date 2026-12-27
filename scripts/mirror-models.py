@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Puts the files listed in models/catalog.json into the project's own release.
 
-Each file is fetched from its publisher at the pinned revision, checked against the SHA-256 in
-the list, cut into plain pieces when it is too large for a release file, and uploaded. A file
+Each file is fetched from its publisher at the pinned revision, fetched in plain pieces when it is
+too large for a release file, checked against the SHA-256 in the list, and uploaded. A file
 that is already there is skipped, so running it again only adds what is missing. Run by
 .github/workflows/models.yml; the names must match `pieces` in core/src/ai/download.rs.
 
@@ -60,30 +60,36 @@ def main():
         if all(there.get(part) == length for part, length in parts):
             print("already there:", name)
             continue
-        # One file at a time, so the machine's disk never holds more than one.
+        if not transfer(release, name, url, sha, parts):
+            sys.exit(f"{name}: the download does not match the list")
+
+
+def transfer(release, name, url, sha, parts):
+    """One piece at a time: the largest models do not fit on the machine's disk whole.
+
+    The checksum covers the whole file, so it is only known after the last piece. When it is
+    wrong, the pieces just uploaded are taken out again.
+    """
+    digest = hashlib.sha256()
+    start = 0
+    for part, length in parts:
         with tempfile.TemporaryDirectory() as folder:
-            whole = Path(folder) / name
-            run("curl", "-sSfL", "--retry", "3", "-o", str(whole), url)
-            digest = hashlib.sha256()
-            with whole.open("rb") as source:
+            piece = Path(folder) / part
+            wanted = [] if len(parts) == 1 else ["--range", f"{start}-{start + length - 1}"]
+            run("curl", "-sSfL", "--retry", "3", *wanted, "-o", str(piece), url)
+            with piece.open("rb") as source:
                 for block in iter(lambda: source.read(1 << 20), b""):
                     digest.update(block)
-            if digest.hexdigest() != sha:
-                sys.exit(f"{name}: the download does not match the list")
-            if len(parts) == 1:
-                run("gh", "release", "upload", release, str(whole), "--clobber")
-                continue
-            with whole.open("rb") as source:
-                for part, length in parts:
-                    piece = Path(folder) / part
-                    with piece.open("wb") as target:
-                        left = length
-                        while left:
-                            block = source.read(min(left, 1 << 20))
-                            target.write(block)
-                            left -= len(block)
-                    run("gh", "release", "upload", release, str(piece), "--clobber")
-                    piece.unlink()
+            # A single-piece file is checked before it goes up.
+            if len(parts) == 1 and digest.hexdigest() != sha:
+                return False
+            run("gh", "release", "upload", release, str(piece), "--clobber")
+        start += length
+    if digest.hexdigest() == sha:
+        return True
+    for part, _ in parts:
+        run("gh", "release", "delete-asset", release, part, "--yes")
+    return False
 
 
 if __name__ == "__main__":

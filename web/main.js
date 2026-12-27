@@ -368,6 +368,10 @@ async function syncAssistant() {
         slideText: (address) => backend.readPageText(pathForVault(address)),
         reload: reloadOpenPage,
         pickFile: () => backend.pickAssistantFile(),
+        chooseModel: () => {
+          openSettingsAt("assistant");
+          el("openSettings").click();
+        },
       });
     }
   } catch (error) {
@@ -390,15 +394,28 @@ function assistantSettingsRows() {
   box.type = "checkbox";
   box.id = "aiEnabled";
   box.checked = app.settings.aiEnabled;
+  // The list of models is there only while the assistant is on.
+  const holder = document.createElement("div");
+  const showModels = () => {
+    holder.replaceChildren();
+    if (!app.settings.aiEnabled || !app.assistant) return;
+    const models = document.createElement("div");
+    models.className = "ai-choose";
+    models.id = "aiModels";
+    holder.append(models);
+    void app.assistant.mountModels(models);
+  };
   box.addEventListener("change", async () => {
     app.settings.aiEnabled = box.checked;
     await saveSettings();
     await syncAssistant();
+    showModels();
   });
+  showModels();
   const row = document.createElement("label");
   row.className = "setting-row";
   row.append(textElement("span", s.setting, "setting-label"), box);
-  return [row, textElement("p", s.settingHint, "setting-hint"), textElement("p", s.disclaimer, "setting-hint")];
+  return [row, textElement("p", s.settingHint, "setting-hint"), textElement("p", s.disclaimer, "setting-hint"), holder];
 }
 
 // ---------- sync on Wi-Fi only ----------

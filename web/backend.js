@@ -115,6 +115,9 @@ export const backend = {
   // The assistant (see ai/panel.js and src/ai.rs). Used only when it is switched on.
   aiStatus: () => call("ai_status"),
   aiDownload: (model, vision) => call("ai_download", { model, vision }),
+  aiSearch: (words) => call("ai_search", { words }),
+  aiRepo: (repo) => call("ai_repo", { repo }),
+  aiDownloadHf: (repo, path, vision) => call("ai_download_hf", { repo, path, vision }),
   aiImport: (path) => call("ai_import", { path }),
   aiRemove: (model) => call("ai_remove", { model }),
   aiCancel: () => call("ai_cancel"),

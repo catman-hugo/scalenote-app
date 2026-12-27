@@ -2,9 +2,11 @@
 //!
 //! Nothing in here runs until the person switches the assistant on. The model list is
 //! `models/catalog.json`, built into the program, so a model file can only ever be accepted when
-//! its size and SHA-256 are exactly the publisher's. Nothing a server says can change the list.
+//! its size and SHA-256 are exactly the publisher's. Nothing a server says can change that list.
+//! Models the person picks from Hugging Face themselves are a second list (hub.rs).
 
 pub mod chat;
+pub mod hub;
 pub mod download;
 pub mod hardware;
 pub mod notes;
@@ -15,7 +17,8 @@ use serde_json::Value;
 const CATALOG: &str = include_str!("../../../../models/catalog.json");
 
 /// Where the project keeps its own copies of the models and the engine (see
-/// .github/workflows/models.yml). Nothing is fetched from anywhere else.
+/// .github/workflows/models.yml). The built-in list is
+/// fetched from nowhere else.
 pub const DOWNLOAD_BASE: &str = "https://github.com/catman-hugo/scalenote-app/releases/download/";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,8 +163,15 @@ pub fn verdict(needed: u64, computer: &hardware::Hardware) -> Verdict {
     if needed > free.saturating_add(vram) {
         return Verdict::VerySlow;
     }
-    // Without a graphics card the speed is set by the processor and how fast memory is read.
-    if needed > 5 * GB || (computer.cores < 4 && needed > 2 * GB) {
+    // Without a graphics card the speed is set mostly by the processor: the more cores, the
+    // larger the model that still answers at a comfortable pace.
+    let comfortable = match computer.cores {
+        0..=3 => 2 * GB,
+        4..=7 => 5 * GB,
+        8..=11 => 6 * GB,
+        _ => 15 * GB / 2,
+    };
+    if needed > comfortable {
         Verdict::Slow
     } else {
         Verdict::Good
@@ -204,7 +214,11 @@ mod tests {
     #[test]
     fn verdicts_follow_the_memory() {
         assert_eq!(verdict(3 * GB, &computer(8, 5, 0)), Verdict::Good);
-        assert_eq!(verdict(6 * GB, &computer(16, 12, 0)), Verdict::Slow);
+        // An 8B or 9B model with its vision part runs well on many cores, not on few.
+        let many = Hardware { cores: 16, ..computer(17, 10, 0) };
+        assert_eq!(verdict(7_300_000_000, &many), Verdict::Good);
+        assert_eq!(verdict(8 * GB, &many), Verdict::Slow);
+        assert_eq!(verdict(7 * GB, &computer(16, 12, 0)), Verdict::Slow);
         assert_eq!(verdict(6 * GB, &computer(16, 12, 8)), Verdict::Good);
         assert_eq!(verdict(5 * GB, &computer(8, 3, 0)), Verdict::VerySlow);
         assert_eq!(verdict(7 * GB, &computer(4, 2, 0)), Verdict::CannotRun);
