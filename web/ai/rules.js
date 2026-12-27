@@ -3,11 +3,11 @@
 // tests call these directly.
 
 // How much page text goes with a question. A small model on a small computer holds about four
-// thousand word-pieces at once, and each picture takes about a thousand of them.
+// thousand tokens at once, and each picture takes about a thousand of them.
 export const TEXT_BUDGET = { plain: 6000, withPictures: 2500 };
 export const HISTORY_TURNS = 6;
 
-const VERDICT_ORDER = { good: 0, slow: 1, very_slow: 2, cannot: 3 };
+const VERDICT_ORDER = { good: 0, slow: 1, very_slow: 2, tight: 2, cannot: 3 };
 
 // `need` is { language: "en" | "nl" | "both", vision, think }. A Dutch-only model is left out as
 // soon as English is wanted. Models that run well come first, the strongest of them on top;
@@ -18,7 +18,30 @@ export function suggestModels(models, need) {
     .filter((m) => !need.vision || m.vision_size > 0)
     .filter((m) => !need.think || m.think)
     .map((m) => ({ ...m, shownVerdict: need.vision ? m.verdict_vision : m.verdict, shownNeeded: need.vision ? m.needed_vision : m.needed }))
-    .sort((a, b) => VERDICT_ORDER[a.shownVerdict] - VERDICT_ORDER[b.shownVerdict] || (a.shownVerdict === "good" ? b.size - a.size : a.size - b.size));
+    .sort((a, b) => VERDICT_ORDER[a.shownVerdict] - VERDICT_ORDER[b.shownVerdict]
+      // A model made for one job is never the one suggested for everything.
+      || Boolean(a.good_for) - Boolean(b.good_for)
+      || (a.shownVerdict === "good" ? b.size - a.size : a.size - b.size));
+}
+
+// How fast a download goes and how long it still takes, from what arrived in the last seconds.
+// An average over the whole download would answer too slowly when the connection changes.
+const SPEED_WINDOW = 15_000;
+
+export function downloadMeter() {
+  let samples = [];
+  return (done, total, now) => {
+    // A new download (or one that starts again) has nothing to do with the last one.
+    if (samples.length && done < samples.at(-1).done) samples = [];
+    samples.push({ done, now });
+    while (samples.length > 2 && now - samples[1].now >= SPEED_WINDOW) samples.shift();
+    const first = samples[0];
+    const seconds = (now - first.now) / 1000;
+    // The first moments are too jumpy to say anything.
+    if (seconds < 2 || done <= first.done) return { speed: 0, left: null };
+    const speed = (done - first.done) / seconds;
+    return { speed, left: (total - done) / speed };
+  };
 }
 
 export const gigabytes = (bytes) => (bytes / 1e9).toFixed(bytes < 1e10 ? 1 : 0);

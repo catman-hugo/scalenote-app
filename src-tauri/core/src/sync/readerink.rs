@@ -253,7 +253,7 @@ mod tests {
     fn drawings_that_cannot_be_joined_safely_are_refused() {
         for old in [
             br#"{"format":1,"strokes":[]}"#.as_slice(),
-            br#"{"format":8,"items":[]}"#,
+            br#"{"format":9,"items":[]}"#,
             br#"{"format":"2","items":[]}"#,
             br#"{"format":2}"#,
             br#"[]"#,

@@ -24,6 +24,8 @@ pub enum Failure {
     Wrong,
     Disk,
     Stopped,
+    /// Hugging Face wants the model's terms accepted by the signed-in account first.
+    Refused,
 }
 
 impl Failure {
@@ -34,6 +36,7 @@ impl Failure {
             Failure::Wrong => "ai_wrong_file",
             Failure::Disk => "ai_disk",
             Failure::Stopped => "ai_stopped",
+            Failure::Refused => "ai_hf_terms",
         }
     }
 }
@@ -86,6 +89,8 @@ fn agent(https_only: bool) -> ureq::Agent {
     ureq::Agent::config_builder()
         .https_only(https_only)
         .max_redirects(5)
+        // A download is often sent on to another server; the sign-in stays behind.
+        .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
         .timeout_connect(Some(Duration::from_secs(20)))
         .timeout_recv_response(Some(Duration::from_secs(60)))
         .http_status_as_error(false)
@@ -96,6 +101,7 @@ fn agent(https_only: bool) -> ureq::Agent {
 
 /// Downloads `file` from `base` (which ends in "/") into `folder`. `progress` hears how many
 /// bytes of the whole file are there. `https_only` is off only in tests, against a local server.
+/// `token` is the Hugging Face sign-in, sent to nobody else (hub::auth_header).
 #[allow(clippy::too_many_arguments)]
 pub fn fetch(
     base: &str,
@@ -105,6 +111,7 @@ pub fn fetch(
     https_only: bool,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64),
+    token: Option<&str>,
 ) -> Result<(), Failure> {
     std::fs::create_dir_all(folder).map_err(|_| Failure::Disk)?;
     if present(folder, file) {
@@ -121,7 +128,7 @@ pub fn fetch(
     for (name, length) in pieces(file, part_size) {
         let end = start + length;
         if have < end {
-            fetch_piece(&agent, &format!("{base}{name}"), &part, start, length, stop, progress)?;
+            fetch_piece(&agent, &format!("{base}{name}"), &part, start, length, stop, progress, token)?;
             have = end;
         }
         start = end;
@@ -129,6 +136,12 @@ pub fn fetch(
     finish(&part, folder, file, stop)
 }
 
+/// Gets one piece, asking again from where it was for as long as each try brings something new.
+///
+/// A try ends early when the connection drops, and also every 60 seconds: the library counts the
+/// time allowed for the answer to start against the whole body too. Up to 1.0.2 that ended the
+/// download of any large model on an ordinary connection.
+#[allow(clippy::too_many_arguments)]
 fn fetch_piece(
     agent: &ureq::Agent,
     url: &str,
@@ -137,6 +150,28 @@ fn fetch_piece(
     length: u64,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(u64),
+    token: Option<&str>,
+) -> Result<(), Failure> {
+    let have = || std::fs::metadata(part).map(|m| m.len().saturating_sub(start)).unwrap_or(0);
+    // The furthest any try has come. A server that keeps starting over never gets further.
+    let mut best = have();
+    loop {
+        match fetch_once(agent, url, part, start, length, stop, progress, token) {
+            Err(Failure::Network) if have() > best => best = have(),
+            other => return other,
+        }
+    }
+}
+
+fn fetch_once(
+    agent: &ureq::Agent,
+    url: &str,
+    part: &Path,
+    start: u64,
+    length: u64,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(u64),
+    token: Option<&str>,
 ) -> Result<(), Failure> {
     let out = OpenOptions::new().create(true).append(true).open(part).map_err(|_| Failure::Disk)?;
     let mut done = out.metadata().map_err(|_| Failure::Disk)?.len().saturating_sub(start);
@@ -144,10 +179,17 @@ fn fetch_piece(
     if done > 0 {
         request = request.header("Range", format!("bytes={done}-"));
     }
+    let signed_in = super::hub::auth_header(url, token);
+    if let Some(value) = &signed_in {
+        request = request.header("Authorization", value);
+    }
     let response = request.call().map_err(|_| Failure::Network)?;
     let status = response.status().as_u16();
     if status == 404 {
         return Err(Failure::Missing);
+    }
+    if matches!(status, 401 | 403) && signed_in.is_some() {
+        return Err(Failure::Refused);
     }
     if status == 200 && done > 0 {
         // The server sends the whole piece again, so what was there of it is dropped.
@@ -255,9 +297,46 @@ mod tests {
         // Half a download from last time, ending in the middle of the second piece.
         std::fs::write(folder.join("m.partial"), &data[..1300]).expect("partial");
         let mut last = 0;
-        fetch(&base, &folder, &file, 1000, false, &AtomicBool::new(false), &mut |n| last = n).expect("downloaded");
+        fetch(&base, &folder, &file, 1000, false, &AtomicBool::new(false), &mut |n| last = n, None).expect("downloaded");
         assert_eq!(std::fs::read(folder.join("m")).expect("file"), data);
         assert_eq!(last, 2500);
+    }
+
+    /// Like `serve`, but hangs up after `at_most` bytes of each answer.
+    fn serve_in_bits(data: Vec<u8>, at_most: usize) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listen");
+        let base = format!("http://{}/", listener.local_addr().expect("address"));
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+                let (mut from, mut line) = (0usize, String::new());
+                while reader.read_line(&mut line).unwrap_or(0) > 2 {
+                    if let Some(rest) = line.to_ascii_lowercase().strip_prefix("range: bytes=") {
+                        from = rest.trim().trim_end_matches('-').parse().unwrap_or(0);
+                    }
+                    line.clear();
+                }
+                let body = &data[from..];
+                let status = if from > 0 { "206 Partial Content" } else { "200 OK" };
+                let mut out = stream;
+                let _ = write!(out, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = out.write_all(&body[..body.len().min(at_most)]);
+            }
+        });
+        base
+    }
+
+    #[test]
+    fn a_download_that_keeps_being_cut_off_carries_on() {
+        let data: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
+        let folder = temp("bits");
+        let base = serve_in_bits(data.clone(), 700);
+        fetch(&base, &folder, &spec(&data), 0, false, &AtomicBool::new(false), &mut |_| {}, None).expect("downloaded");
+        assert_eq!(std::fs::read(folder.join("m")).expect("file"), data);
+        // A server that gives nothing more is given up on.
+        let base = serve_in_bits(data.clone(), 0);
+        let result = fetch(&base, &temp("nothing"), &spec(&data), 0, false, &AtomicBool::new(false), &mut |_| {}, None);
+        assert_eq!(result, Err(Failure::Network));
     }
 
     #[test]
@@ -265,14 +344,14 @@ mod tests {
         let data = vec![7u8; 500];
         let folder = temp("wrong");
         let base = serve(vec![8u8; 500], 1000);
-        let result = fetch(&base, &folder, &spec(&data), 1000, false, &AtomicBool::new(false), &mut |_| {});
+        let result = fetch(&base, &folder, &spec(&data), 1000, false, &AtomicBool::new(false), &mut |_| {}, None);
         assert_eq!(result, Err(Failure::Wrong));
         assert!(!folder.join("m").exists() && !folder.join("m.partial").exists());
     }
 
     #[test]
     fn plain_http_is_refused_outside_tests() {
-        let result = fetch("http://127.0.0.1:1/", &temp("http"), &spec(b"x"), 10, true, &AtomicBool::new(false), &mut |_| {});
+        let result = fetch("http://127.0.0.1:1/", &temp("http"), &spec(b"x"), 10, true, &AtomicBool::new(false), &mut |_| {}, None);
         assert_eq!(result, Err(Failure::Network));
     }
 

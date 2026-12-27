@@ -7,7 +7,7 @@
 
 import { backend } from "../backend.js";
 import { strings } from "../strings.js";
-import { gigabytes, suggestModels } from "./rules.js";
+import { downloadMeter, gigabytes, suggestModels } from "./rules.js";
 import { button, check, fill, make, sentence } from "./parts.js";
 
 const t = strings.assistant;
@@ -22,6 +22,8 @@ export function createModels(deps, changed) {
   let busy = false;
   let problem = "";
   let progress = null;
+  let meter = downloadMeter();
+  let pace = null;
   let words = "";
   let found = null; // search results
   let opened = null; // the repository whose files are shown
@@ -30,6 +32,7 @@ export function createModels(deps, changed) {
 
   const listening = backend.onAiProgress(({ done, total }) => {
     progress = { done, total };
+    pace = meter(done, total, Date.now());
     showProgress();
   });
 
@@ -47,7 +50,15 @@ export function createModels(deps, changed) {
     bar.hidden = false;
     bar.max = progress.total;
     bar.value = progress.done;
-    host.querySelector(".ai-progress-text").textContent = fill(t.progress, { done: gigabytes(progress.done), total: gigabytes(progress.total) });
+    const parts = [fill(t.progress, { done: gigabytes(progress.done), total: gigabytes(progress.total) })];
+    if (pace?.speed) parts.push(fill(t.downloadSpeed, { speed: (pace.speed / 1e6).toFixed(pace.speed < 1e7 ? 1 : 0) }), timeLeft(pace.left));
+    host.querySelector(".ai-progress-text").textContent = parts.join(" · ");
+  }
+
+  function timeLeft(seconds) {
+    if (seconds < 60) return t.underAMinute;
+    const minutes = Math.round(seconds / 60);
+    return minutes < 60 ? fill(t.minutesLeft, { minutes }) : fill(t.hoursLeft, { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
   }
 
   function draw() {
@@ -56,16 +67,20 @@ export function createModels(deps, changed) {
     if (problem) host.append(make("p", "ai-problem", problem));
     if (!status) return;
     if (!status.supported) return void host.append(make("p", "setting-hint", t.errors.ai_unsupported));
-    const facts = [
+    // A phone's memory and space are what decide; it has no card to report and no search yet.
+    const facts = status.phone ? [
+      fill(t.memory, { size: status.total_ram ? gigabytes(status.total_ram) : "?" }),
+      fill(t.disk, { size: status.free_disk ? gigabytes(status.free_disk) : "?" }),
+    ] : [
       fill(t.memory, { size: status.total_ram ? gigabytes(status.total_ram) : "?" }),
       fill(t.cores, { count: status.cores }),
       status.vram ? fill(t.graphics, { name: status.gpu, size: gigabytes(status.vram) }) : status.engine_ready ? t.noGraphics : t.graphicsUnknown,
       fill(t.disk, { size: status.free_disk ? gigabytes(status.free_disk) : "?" }),
     ];
-    host.append(make("p", "setting-hint", `${t.computer} ${facts.join(", ")}.`));
+    host.append(make("p", "setting-hint", `${status.phone ? t.phone : t.computer} ${facts.join(", ")}.`));
 
     const sources = make("div", "setting-actions ai-sources");
-    for (const id of ["own", "hub"]) {
+    for (const id of status.phone ? [] : ["own", "hub"]) {
       const pick = button(t.sources[id], () => {
         source = id;
         problem = "";
@@ -75,7 +90,7 @@ export function createModels(deps, changed) {
       pick.setAttribute("aria-pressed", String(source === id));
       sources.append(pick);
     }
-    host.append(sources);
+    if (!status.phone) host.append(sources);
 
     const bar = make("progress", "ai-progress");
     bar.hidden = true;
@@ -85,8 +100,19 @@ export function createModels(deps, changed) {
     host.append(row);
     showProgress();
 
-    if (source === "own") drawOwn();
+    if (status.phone) drawPhone();
+    else if (source === "own") drawOwn();
     else drawHub();
+  }
+
+  // ---------- a phone's list: its own models, text only so far ----------
+
+  function drawPhone() {
+    const list = make("ul", "ai-models");
+    suggestModels(status.models, { language: "both" }).forEach((model, index) =>
+      list.append(modelRow(model, false, index === 0 && model.shownVerdict === "good")),
+    );
+    host.append(list, make("p", "setting-hint", t.phoneHint));
   }
 
   // ---------- ScaleNote's own list ----------
@@ -124,13 +150,14 @@ export function createModels(deps, changed) {
     row.dataset.model = model.id;
     const name = make("div", "ai-model-name", model.label);
     if (suggested) name.append(make("span", "ai-tag", t.suggested));
+    if (model.good_for === "code") name.append(make("span", "ai-tag", t.goodForCode));
     const download = model.size + (vision ? model.vision_size : 0);
     const verdict = model.shownVerdict || (vision ? model.verdict_vision : model.verdict);
     const needed = model.shownNeeded || (vision ? model.needed_vision : model.needed);
     row.append(name);
     if (model.repo) row.append(make("p", "setting-hint", model.repo));
     row.append(make("p", "setting-hint", fill(t.sizes, { download: gigabytes(download), memory: gigabytes(needed), licence: model.licence || t.noLicence })));
-    row.append(make("p", `ai-verdict is-${verdict}`, t.verdicts[verdict]));
+    row.append(make("p", `ai-verdict is-${verdict}`, (status.phone ? t.phoneVerdicts : t.verdicts)[verdict]));
     const actions = make("div", "setting-actions");
     const ready = model.downloaded && (!vision || model.vision_downloaded) && status.engine_ready;
     if (ready) {
@@ -161,7 +188,7 @@ export function createModels(deps, changed) {
 
   // A model this computer struggles with takes a second press.
   function downloadButton(verdict, start) {
-    const hard = verdict === "cannot" || verdict === "very_slow";
+    const hard = verdict === "cannot" || verdict === "very_slow" || verdict === "tight";
     let sure = false;
     const get = button(t.download, () => {
       if (hard && !sure) {
@@ -184,6 +211,7 @@ export function createModels(deps, changed) {
 
   function drawHub() {
     host.append(make("p", "ai-warning", t.hubWarning));
+    drawAccount();
     const mine = status.models.filter((m) => m.repo);
     if (mine.length) {
       const list = make("ul", "ai-models");
@@ -234,6 +262,34 @@ export function createModels(deps, changed) {
     host.append(list);
   }
 
+  // The Hugging Face sign-in. The token is handed to the app once and never comes back.
+  function drawAccount() {
+    if (status.account) {
+      const row = make("div", "setting-actions");
+      row.append(make("span", "setting-hint", fill(t.signedIn, { name: status.account })), button(t.signOut, () => run(() => backend.aiSignOut())));
+      return void host.append(row);
+    }
+    const form = make("form", "ai-search");
+    const input = make("input");
+    input.type = "password";
+    input.id = "aiToken";
+    input.maxLength = 210;
+    input.autocomplete = "off";
+    input.placeholder = t.tokenField;
+    input.setAttribute("aria-label", t.tokenField);
+    const go = make("button", "", t.signIn);
+    go.type = "submit";
+    go.disabled = busy;
+    form.append(input, go);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const token = input.value.trim();
+      input.value = "";
+      if (token && !busy) run(() => backend.aiSignIn(token));
+    });
+    host.append(form, make("p", "setting-hint", t.tokenHint));
+  }
+
   function drawRepo() {
     const back = button(t.back, () => {
       opened = null;
@@ -241,7 +297,10 @@ export function createModels(deps, changed) {
     });
     host.append(back, make("h3", "", opened.repo));
     host.append(make("p", "setting-hint", fill(t.licenceLine, { licence: opened.licence || t.noLicence })));
-    if (opened.gated) return void host.append(make("p", "ai-problem", t.errors.ai_gated));
+    if (opened.gated) {
+      if (!status.account) return void host.append(make("p", "ai-problem", t.errors.ai_gated));
+      host.append(make("p", "setting-hint", t.gatedHint));
+    }
     if (opened.vision_size) {
       host.append(check(fill(t.withEyes, { size: gigabytes(opened.vision_size) }), withEyes, (v) => {
         withEyes = v;
@@ -290,6 +349,8 @@ export function createModels(deps, changed) {
     busy = true;
     problem = "";
     progress = null;
+    pace = null;
+    meter = downloadMeter();
     draw();
     try {
       await work();

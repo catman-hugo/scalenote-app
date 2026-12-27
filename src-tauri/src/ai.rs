@@ -10,6 +10,7 @@ use scalenote_core::ai::{self as core, chat, download, hardware, hub, notes, run
 use scalenote_core::logger::Level;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
+use zeroize::Zeroize;
 
 use super::{blocking, lock, with_vault, AppState};
 
@@ -89,6 +90,7 @@ pub struct ModelReply {
     licence: String,
     languages: String,
     think: bool,
+    good_for: String,
     size: u64,
     vision_size: u64,
     downloaded: bool,
@@ -99,10 +101,15 @@ pub struct ModelReply {
     verdict_vision: &'static str,
     /// The Hugging Face repository of a model the person picked; empty for the built-in list.
     repo: String,
+    /// Phones only: where the downloaded file is, for the engine, and whether to try the
+    /// graphics chip.
+    path: String,
+    gpu_file: bool,
 }
 
 #[derive(Serialize)]
 pub struct StatusReply {
+    phone: bool,
     supported: bool,
     engine_ready: bool,
     total_ram: u64,
@@ -111,6 +118,8 @@ pub struct StatusReply {
     vram: u64,
     gpu: String,
     free_disk: u64,
+    /// The Hugging Face account that is signed in, or empty.
+    account: String,
     models: Vec<ModelReply>,
 }
 
@@ -119,6 +128,7 @@ pub async fn ai_status(state: State<'_, AppState>, ai: State<'_, AiState>) -> Re
     lock::refuse_if_locked(&state)?;
     let root = folder(&state);
     let ai = ai.0.clone();
+    let data_dir = state.data_dir.clone();
     blocking(move || {
         let models_folder = root.join("models");
         let list = hub::with_installed(core::catalog(), &models_folder);
@@ -127,43 +137,54 @@ pub async fn ai_status(state: State<'_, AppState>, ai: State<'_, AiState>) -> Re
         let _ = std::fs::create_dir_all(&root);
         let mut computer = hardware::probe(&root);
         // The engine's own list is the truth once it is there.
-        (computer.vram, computer.gpu) = match &engine {
-            Some(engine) if runtime::server_path(engine).is_file() => graphics(&ai, engine),
-            _ => hardware::system_graphics(),
-        };
+        let phone = cfg!(target_os = "android");
+        if !phone {
+            (computer.vram, computer.gpu) = match &engine {
+                Some(engine) if runtime::server_path(engine).is_file() => graphics(&ai, engine),
+                _ => hardware::system_graphics(),
+            };
+        }
         let models = list
             .models
             .iter()
             .map(|m| {
                 let needed = core::memory_needed(m, false);
                 let needed_vision = core::memory_needed(m, true);
+                let judge = |needed| if phone { core::phone_verdict(m, computer.total_ram) } else { core::verdict(needed, &computer) };
+                let downloaded = download::present(&models_folder, &m.file);
                 ModelReply {
+                    path: if phone && downloaded { models_folder.join(&m.file.name).to_string_lossy().into_owned() } else { String::new() },
+                    gpu_file: m.phone_gpu,
                     id: m.id.clone(),
                     label: m.label.clone(),
                     licence: m.licence.clone(),
                     languages: m.languages.clone(),
                     think: m.think,
+                    good_for: m.good_for.clone(),
                     size: m.file.size,
                     vision_size: m.vision.as_ref().map(|f| f.size).unwrap_or(0),
-                    downloaded: download::present(&models_folder, &m.file),
+                    downloaded,
                     vision_downloaded: m.vision.as_ref().map(|f| download::present(&models_folder, f)).unwrap_or(false),
                     needed,
-                    verdict: core::verdict(needed, &computer).code(),
+                    verdict: judge(needed).code(),
                     needed_vision,
-                    verdict_vision: core::verdict(needed_vision, &computer).code(),
+                    verdict_vision: judge(needed_vision).code(),
                     repo: chosen.iter().find(|c| c.model.id == m.id).map(|c| c.repo.clone()).unwrap_or_default(),
                 }
             })
             .collect();
         StatusReply {
-            supported: list.engine.is_some(),
-            engine_ready: engine.map(|e| runtime::server_path(&e).is_file()).unwrap_or(false),
+            phone,
+            supported: core::supported(),
+            // A phone's engine is part of the app.
+            engine_ready: phone || engine.map(|e| runtime::server_path(&e).is_file()).unwrap_or(false),
             total_ram: computer.total_ram,
             available_ram: computer.available_ram,
             cores: computer.cores,
             vram: computer.vram,
             gpu: computer.gpu,
             free_disk: computer.free_disk,
+            account: sign_in(&data_dir).map(|s| s.0).unwrap_or_default(),
             models,
         }
     })
@@ -183,17 +204,19 @@ pub async fn ai_download(model: String, vision: bool, app: AppHandle, state: Sta
     lock::refuse_if_locked(&state)?;
     let turn = take_turn(&ai)?;
     let root = folder(&state);
+    let data_dir = state.data_dir.clone();
     let result = blocking(move || {
         let models = root.join("models");
         let list = core::catalog();
         // A model from Hugging Face is continued from the same place it started.
         if let Some(chosen) = hub::installed(&models).into_iter().find(|c| c.model.id == model) {
             let base = hub::download_base(&chosen.repo, &chosen.revision);
-            return install(&app, &turn, &root, &chosen.model, vision, &base, 0);
+            let saved = sign_in(&data_dir);
+            return install(&app, &turn, &root, &chosen.model, vision, &base, 0, saved.as_ref().map(|s| s.1.as_str()));
         }
         let entry = list.model(&model).ok_or_else(|| "ai_bad_request".to_string())?;
         let base = format!("{}{}/", core::DOWNLOAD_BASE, list.release);
-        install(&app, &turn, &root, entry, vision, &base, list.part_size)
+        install(&app, &turn, &root, entry, vision, &base, list.part_size, None)
     })
     .await?;
     if let Err(error) = &result {
@@ -203,17 +226,20 @@ pub async fn ai_download(model: String, vision: bool, app: AppHandle, state: Sta
 }
 
 /// Fetches the engine when it is missing, then the model's files from `base`.
-fn install(app: &AppHandle, turn: &Turn, root: &std::path::Path, entry: &core::Model, vision: bool, base: &str, part_size: u64) -> Result<(), String> {
+fn install(app: &AppHandle, turn: &Turn, root: &std::path::Path, entry: &core::Model, vision: bool, base: &str, part_size: u64, token: Option<&str>) -> Result<(), String> {
     let list = core::catalog();
-    let engine = list.engine.clone().ok_or_else(|| "ai_unsupported".to_string())?;
+    if !core::supported() {
+        return Err("ai_unsupported".to_string());
+    }
     let models = root.join("models");
-    let target = engine_folder(root, &engine);
+    // Only computers download an engine.
+    let engine = list.engine.clone().map(|e| (engine_folder(root, &e), e));
+    let engine = engine.filter(|(target, _)| !runtime::server_path(target).is_file());
     let mut files = vec![entry.file.clone()];
     if vision {
         files.extend(entry.vision.clone());
     }
-    let engine_needed = !runtime::server_path(&target).is_file();
-    let total: u64 = files.iter().map(|f| f.size).sum::<u64>() + if engine_needed { engine.size } else { 0 };
+    let total: u64 = files.iter().map(|f| f.size).sum::<u64>() + engine.as_ref().map(|(_, e)| e.size).unwrap_or(0);
     let missing: u64 = files.iter().filter(|f| !download::present(&models, f)).map(|f| f.size).sum();
     std::fs::create_dir_all(root).map_err(|_| "ai_disk".to_string())?;
     let free = hardware::probe(root).free_disk;
@@ -232,23 +258,23 @@ fn install(app: &AppHandle, turn: &Turn, root: &std::path::Path, entry: &core::M
     };
     let code = |f: download::Failure| f.code().to_string();
     let stop = &turn.0.stop;
-    if engine_needed {
+    if let Some((target, engine)) = &engine {
         let archives = root.join("downloads");
         // The project's own copy first; llama.cpp's release when that is not there. Both
         // must have the same fingerprint.
         let own = format!("{}{}/", core::DOWNLOAD_BASE, list.release);
         let upstream = "https://github.com/ggml-org/llama.cpp/releases/download/b11669/";
-        let mut got = download::fetch(&own, &archives, &engine, list.part_size, true, stop, &mut |n| report(0, n));
+        let mut got = download::fetch(&own, &archives, engine, list.part_size, true, stop, &mut |n| report(0, n), None);
         if matches!(got, Err(download::Failure::Missing | download::Failure::Network)) {
-            got = download::fetch(upstream, &archives, &engine, 0, true, stop, &mut |n| report(0, n));
+            got = download::fetch(upstream, &archives, engine, 0, true, stop, &mut |n| report(0, n), None);
         }
         got.map_err(code)?;
-        runtime::unpack(&archives.join(&engine.name), &target).map_err(|_| "ai_engine".to_string())?;
+        runtime::unpack(&archives.join(&engine.name), target).map_err(|_| "ai_engine".to_string())?;
         let _ = std::fs::remove_dir_all(&archives);
         before = engine.size;
     }
     for file in &files {
-        download::fetch(base, &models, file, part_size, true, stop, &mut |n| report(before, n)).map_err(code)?;
+        download::fetch(base, &models, file, part_size, true, stop, &mut |n| report(before, n), token).map_err(code)?;
         before += file.size;
     }
     Ok(())
@@ -256,11 +282,49 @@ fn install(app: &AppHandle, turn: &Turn, root: &std::path::Path, entry: &core::M
 
 // ---------- Hugging Face ----------
 
+/// The saved sign-in as (account name, token). The token stays on this side: the window only
+/// ever hears the name.
+fn sign_in(data_dir: &std::path::Path) -> Option<(String, String)> {
+    let saved = crate::secure::make_hub_store(data_dir).load().ok()??;
+    let text = String::from_utf8(saved).ok()?;
+    let (name, token) = text.split_once('\n')?;
+    hub::valid_token(token).then(|| (name.to_string(), token.to_string()))
+}
+
+/// Checks a token with Hugging Face and keeps it. Returns the account's name.
+#[tauri::command]
+pub async fn ai_sign_in(mut token: String, state: State<'_, AppState>) -> Result<String, String> {
+    lock::refuse_if_locked(&state)?;
+    let data_dir = state.data_dir.clone();
+    blocking(move || {
+        let result = hub::account(token.trim()).map_err(str::to_string).and_then(|name| {
+            let mut saved = format!("{name}\n{}", token.trim());
+            let kept = crate::secure::make_hub_store(&data_dir).save(saved.as_bytes());
+            saved.zeroize();
+            kept.map(|()| name).map_err(|_| "ai_disk".to_string())
+        });
+        token.zeroize();
+        result
+    })
+    .await?
+}
+
+#[tauri::command]
+pub fn ai_sign_out(state: State<AppState>) -> Result<(), String> {
+    lock::refuse_if_locked(&state)?;
+    crate::secure::delete_hub_secret(&state.data_dir).map_err(|_| "ai_disk".to_string())
+}
+
 /// Searches Hugging Face. Only the words typed in the search box are sent.
 #[tauri::command]
 pub async fn ai_search(words: String, state: State<'_, AppState>) -> Result<Vec<hub::Found>, String> {
     lock::refuse_if_locked(&state)?;
-    blocking(move || hub::search(&words).ok_or_else(|| "ai_hub".to_string())).await?
+    let data_dir = state.data_dir.clone();
+    blocking(move || {
+        let saved = sign_in(&data_dir);
+        hub::search(&words, saved.as_ref().map(|s| s.1.as_str())).ok_or_else(|| "ai_hub".to_string())
+    })
+    .await?
 }
 
 #[derive(Serialize)]
@@ -289,8 +353,10 @@ pub async fn ai_repo(repo: String, state: State<'_, AppState>, ai: State<'_, AiS
     lock::refuse_if_locked(&state)?;
     let root = folder(&state);
     let ai = ai.0.clone();
+    let data_dir = state.data_dir.clone();
     blocking(move || {
-        let found = hub::open(&repo).ok_or_else(|| "ai_hub".to_string())?;
+        let saved = sign_in(&data_dir);
+        let found = hub::open(&repo, saved.as_ref().map(|s| s.1.as_str())).ok_or_else(|| "ai_hub".to_string())?;
         let mut computer = hardware::probe(&root);
         let engine = core::catalog().engine.map(|e| engine_folder(&root, &e));
         (computer.vram, computer.gpu) = match &engine {
@@ -327,15 +393,18 @@ pub async fn ai_download_hf(repo: String, path: String, vision: bool, app: AppHa
     lock::refuse_if_locked(&state)?;
     let turn = take_turn(&ai)?;
     let root = folder(&state);
+    let data_dir = state.data_dir.clone();
     let result = blocking(move || {
-        let found = hub::open(&repo).ok_or_else(|| "ai_hub".to_string())?;
-        if found.gated {
+        let saved = sign_in(&data_dir);
+        let token = saved.as_ref().map(|s| s.1.as_str());
+        let found = hub::open(&repo, token).ok_or_else(|| "ai_hub".to_string())?;
+        if found.gated && token.is_none() {
             return Err("ai_gated".to_string());
         }
         let chosen = hub::choose(&found, &path, vision).ok_or_else(|| "ai_bad_request".to_string())?;
         hub::remember(&root.join("models"), &chosen).map_err(|_| "ai_disk".to_string())?;
         let base = hub::download_base(&chosen.repo, &chosen.revision);
-        install(&app, &turn, &root, &chosen.model, vision, &base, 0)?;
+        install(&app, &turn, &root, &chosen.model, vision, &base, 0, token)?;
         Ok(chosen.model.id)
     })
     .await?;

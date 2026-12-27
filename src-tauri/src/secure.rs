@@ -54,6 +54,37 @@ mod windows_store {
         }
     }
 
+    const HUB_ACCOUNT: &str = "huggingface-token";
+
+    pub struct CredentialHubStore;
+
+    impl CredentialHubStore {
+        fn entry() -> io::Result<keyring::Entry> {
+            keyring::Entry::new(SERVICE, HUB_ACCOUNT).map_err(failed)
+        }
+    }
+
+    impl SecretStore for CredentialHubStore {
+        fn load(&self) -> io::Result<Option<Vec<u8>>> {
+            match Self::entry()?.get_secret() {
+                Ok(secret) => Ok(Some(secret)),
+                Err(keyring::Error::NoEntry) => Ok(None),
+                Err(other) => Err(failed(other)),
+            }
+        }
+
+        fn save(&self, secret: &[u8]) -> io::Result<()> {
+            Self::entry()?.set_secret(secret).map_err(failed)
+        }
+    }
+
+    pub fn delete_hub() -> io::Result<()> {
+        match CredentialHubStore::entry()?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(other) => Err(failed(other)),
+        }
+    }
+
     impl SecretStore for CredentialStore {
         fn load(&self) -> io::Result<Option<Vec<u8>>> {
             let entry = keyring::Entry::new(SERVICE, ACCOUNT).map_err(failed)?;
@@ -84,6 +115,40 @@ pub fn make_url_store(data_dir: &Path) -> Box<dyn scalenote_core::calsub::UrlSto
     {
         Box::new(scalenote_core::calsub::FileUrlStore::new(data_dir.join("keys").join("calendars")))
     }
+}
+
+/// The Hugging Face sign-in, kept like the sync key: Credential Manager on Windows, a private
+/// file elsewhere. Never in the notes folder, which is all the assistant reads.
+pub fn make_hub_store(data_dir: &Path) -> Box<dyn SecretStore> {
+    #[cfg(windows)]
+    {
+        let _ = data_dir;
+        Box::new(windows_store::CredentialHubStore)
+    }
+    #[cfg(not(windows))]
+    {
+        Box::new(FileSecretStore::new(hub_file(data_dir)))
+    }
+}
+
+pub fn delete_hub_secret(data_dir: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        let _ = data_dir;
+        windows_store::delete_hub()
+    }
+    #[cfg(not(windows))]
+    {
+        match std::fs::remove_file(hub_file(data_dir)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn hub_file(data_dir: &Path) -> std::path::PathBuf {
+    data_dir.join("keys").join("huggingface.token")
 }
 
 pub fn make_store(data_dir: &Path) -> Box<dyn SecretStore> {

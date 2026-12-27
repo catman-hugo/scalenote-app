@@ -1752,6 +1752,8 @@ pub fn run() {
             ai::ai_download,
             ai::ai_download_hf,
             ai::ai_search,
+            ai::ai_sign_in,
+            ai::ai_sign_out,
             ai::ai_repo,
             ai::ai_import,
             ai::ai_remove,
