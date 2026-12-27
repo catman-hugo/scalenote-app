@@ -18,7 +18,7 @@ test("a pen-only drawing is written and read back exactly, apart from rounding, 
   assert.deepEqual(back.canvas.items[0].points, [[1, 2.1, 0.5], [10, 20, 0.12]]);
   assert.equal(back.canvas.items[1].color, "red");
   assert.equal(serializeCanvas(back.canvas), text, "writing what was read changes nothing");
-  assert.deepEqual(parseCanvas(serializeCanvas(emptyCanvas())), { canvas: { items: [], paper: "none", page: "none", ink: [], frames: [], animations: [] } });
+  assert.deepEqual(parseCanvas(serializeCanvas(emptyCanvas())), { canvas: { items: [], paper: "none", page: "none", lineAcross: "none", lineDown: "none", pens: [], ink: [], frames: [], animations: [] } });
 });
 
 test("a drawing with highlighter, shapes and notes round-trips in the new format", () => {
@@ -73,7 +73,7 @@ test("anything not understood is refused as a whole, never partly kept", () => {
     '{"format":2,"items":[{"tool":"eraser"}]}',
   ];
   for (const text of bad) assert.ok(parseCanvas(text).problem, `refused: ${text}`);
-  assert.equal(parseCanvas('{"format":8,"items":[]}').problem, "newer", "a newer file is told apart, so it is not called broken");
+  assert.equal(parseCanvas('{"format":9,"items":[]}').problem, "newer", "a newer file is told apart, so it is not called broken");
   const mixed = '{"format":2,"items":[{"tool":"note","color":"ink","x":0,"y":0,"w":180,"h":60,"text":"ok"},{"tool":"pen","color":"x","width":4,"points":[[0,0,0.5]]}]}';
   assert.ok(parseCanvas(mixed).problem, "one bad item among good ones refuses the whole drawing");
 });
@@ -480,7 +480,7 @@ test("a bad cut, or a cut in a file that is too old for it, makes the drawing re
     assert.equal(parseCanvas(line(bad, 4)).problem, "broken", JSON.stringify(bad));
   }
   assert.equal(parseCanvas(line({ kind: "rect", x: 0, y: 0, w: 10, h: 10 }, 3)).problem, "broken");
-  assert.equal(parseCanvas('{"format":8,"items":[]}').problem, "newer");
+  assert.equal(parseCanvas('{"format":9,"items":[]}').problem, "newer");
 });
 
 test("moving a cut stroke moves its cut with it", () => {
@@ -554,7 +554,7 @@ test("a bad, repeated or too many frames make the drawing unreadable, never half
   // Frames in a file that says it is older are not something that version wrote: they are ignored.
   assert.deepEqual(parseCanvas(file([FRAME], 5)).canvas.frames, []);
   // A newer format than this version knows stays read-only.
-  assert.deepEqual(parseCanvas(JSON.stringify({ format: 8, items: [] })), { problem: "newer" });
+  assert.deepEqual(parseCanvas(JSON.stringify({ format: 9, items: [] })), { problem: "newer" });
 });
 
 test("a frame id is random, never one already taken, and the next frame starts below the drawing", () => {
@@ -661,4 +661,29 @@ test("a typed line width: between the stops, a comma or px is fine, nonsense cha
   assert.equal(parseWidth("10", 4), 2.5, "a highlighter box takes what is really drawn");
   assert.equal(widthText(2.5, 4), "10");
   assert.equal(widthText(4), "4");
+});
+
+test("a chosen line colour is written as format 8 and read back, and an unknown one is refused", () => {
+  const coloured = { ...emptyCanvas(), paper: "grid-2", lineAcross: "green", lineDown: "red" };
+  const text = serializeCanvas(coloured);
+  assert.ok(text.startsWith('{"format":8,'), text);
+  const back = parseCanvas(text).canvas;
+  assert.deepEqual([back.lineAcross, back.lineDown], ["green", "red"]);
+  // Back to the paper's own colours, the drawing is written as before.
+  assert.ok(serializeCanvas({ ...back, lineAcross: "none", lineDown: "none" }).startsWith('{"format":3,'));
+  for (const bad of ['"lineAcross":"teal"', '"lineDown":5', '"lineDown":null']) {
+    assert.equal(parseCanvas(`{"format":8,"items":[],${bad}}`).problem, "broken", bad);
+  }
+});
+
+test("a drawing keeps up to five ready-made pens, and a bad one is refused", () => {
+  const pen = { tool: "highlighter", color: "yellow", width: 4 };
+  const text = serializeCanvas({ ...emptyCanvas(), pens: [pen] });
+  assert.ok(text.startsWith('{"format":8,'), text);
+  assert.deepEqual(parseCanvas(text).canvas.pens, [pen]);
+  assert.ok(serializeCanvas({ ...emptyCanvas(), pens: [] }).startsWith('{"format":1,'), "no pens: written as before");
+  const file = (pens) => JSON.stringify({ format: 8, items: [], pens });
+  for (const bad of ["x", Array(6).fill(pen), [{ ...pen, tool: "eraser" }], [{ ...pen, color: "teal" }], [{ ...pen, width: 0 }], [{ ...pen, width: "4" }], [null]]) {
+    assert.equal(parseCanvas(file(bad)).problem, "broken", JSON.stringify(bad));
+  }
 });

@@ -62,7 +62,7 @@ export function paintRegion(surface, canvas, frame, width, { paper = forPaper, r
   ctx.beginPath();
   ctx.rect(frame.x, frame.y, frame.w, frame.h);
   ctx.clip();
-  painter.paper(canvas.paper, { x: -frame.x * scale, y: -frame.y * scale, scale }, { width: cssWidth, height: cssHeight });
+  painter.paper(canvas.paper, { x: -frame.x * scale, y: -frame.y * scale, scale }, { width: cssWidth, height: cssHeight }, canvas);
   if (inBox) {
     // Items stored relative to the box (an animation's steps): the corner is moved under them.
     ctx.save();

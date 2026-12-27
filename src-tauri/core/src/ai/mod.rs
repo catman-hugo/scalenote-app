@@ -39,8 +39,15 @@ pub struct Model {
     /// "both" (Dutch and English) or "nl".
     pub languages: String,
     pub think: bool,
+    /// What a model is made for when that is narrower than general use ("code"), else empty.
+    pub good_for: String,
     pub file: FileSpec,
     pub vision: Option<FileSpec>,
+    /// Phone models only: the memory, in GB as phones are sold, the model asks for. 0 for
+    /// computer models.
+    pub phone_ram: u64,
+    /// Phone models only: whether the file also runs on the phone's graphics chip.
+    pub phone_gpu: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -80,10 +87,16 @@ fn file_spec(value: &Value, prefix: &str) -> Option<FileSpec> {
 /// The built-in model list. An entry that does not read correctly is left out; a test makes
 /// sure none does.
 pub fn catalog() -> Catalog {
+    catalog_for(cfg!(target_os = "android"))
+}
+
+/// Phones and computers have their own lists (their engines read different files), and neither
+/// ever sees the other's.
+fn catalog_for(phone: bool) -> Catalog {
     let data: Value = serde_json::from_str(CATALOG).unwrap_or(Value::Null);
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
     let models = data
-        .get("models")
+        .get(if phone { "phoneModels" } else { "models" })
         .and_then(Value::as_array)
         .map(|list| {
             list.iter()
@@ -97,7 +110,10 @@ pub fn catalog() -> Catalog {
                         label: text(m, "label"),
                         licence: text(m, "licence"),
                         languages: text(m, "languages"),
+                        good_for: text(m, "goodFor"),
                         think: m.get("think").and_then(Value::as_bool).unwrap_or(false),
+                        phone_ram: m.get("ram").and_then(Value::as_u64).unwrap_or(0),
+                        phone_gpu: m.get("gpu").and_then(Value::as_bool).unwrap_or(false),
                         id,
                     })
                 })
@@ -105,12 +121,36 @@ pub fn catalog() -> Catalog {
         })
         .unwrap_or_default();
     let system = if cfg!(target_os = "windows") { "windows" } else { "linux" };
-    let supported = cfg!(all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux")));
+    let computer = cfg!(all(target_arch = "x86_64", any(target_os = "windows", target_os = "linux")));
     Catalog {
         release: text(&data, "release"),
         part_size: data.get("partSize").and_then(Value::as_u64).unwrap_or(0),
         models,
-        engine: data.get("engine").filter(|_| supported).and_then(|e| e.get(system)).and_then(|e| file_spec(e, "")),
+        // A phone's engine is part of the app; only computers download one.
+        engine: data.get("engine").filter(|_| computer && !phone).and_then(|e| e.get(system)).and_then(|e| file_spec(e, "")),
+    }
+}
+
+/// Whether the assistant is offered on this kind of device. The phone engine is only built
+/// into the 64-bit ARM app.
+pub fn supported() -> bool {
+    if cfg!(target_os = "android") {
+        cfg!(target_arch = "aarch64")
+    } else {
+        catalog().engine.is_some()
+    }
+}
+
+/// How a phone model will do, judged by the phone's memory alone. Android reports a few hundred
+/// MB less than a phone is sold as (the system keeps some), so there is room for that.
+pub fn phone_verdict(model: &Model, total_ram: u64) -> Verdict {
+    let asked = model.phone_ram * GB;
+    if total_ram >= asked.saturating_sub(GB * 3 / 4) {
+        Verdict::Good
+    } else if total_ram >= asked.saturating_sub(GB * 11 / 4) {
+        Verdict::Tight
+    } else {
+        Verdict::CannotRun
     }
 }
 
@@ -121,6 +161,8 @@ pub enum Verdict {
     Good,
     Slow,
     VerySlow,
+    /// Phones: it may load, but Android can close it for using too much memory.
+    Tight,
     CannotRun,
 }
 
@@ -130,6 +172,7 @@ impl Verdict {
             Verdict::Good => "good",
             Verdict::Slow => "slow",
             Verdict::VerySlow => "very_slow",
+            Verdict::Tight => "tight",
             Verdict::CannotRun => "cannot",
         }
     }
@@ -202,6 +245,27 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), count, "two files share a name in the release");
+    }
+
+    #[test]
+    fn phones_and_computers_have_separate_lists() {
+        let (phone, computer) = (catalog_for(true), catalog_for(false));
+        let raw: Value = serde_json::from_str(CATALOG).expect("the catalogue is JSON");
+        assert_eq!(phone.models.len(), raw["phoneModels"].as_array().expect("phoneModels").len());
+        assert!(phone.engine.is_none());
+        assert!(phone.models.iter().all(|m| m.file.name.ends_with(".litertlm") && m.phone_ram > 0 && m.vision.is_none()));
+        assert!(computer.models.iter().all(|m| m.file.name.ends_with(".gguf") && m.phone_ram == 0));
+    }
+
+    #[test]
+    fn phone_verdicts_follow_what_the_phone_reports() {
+        let needs = |ram| Model { phone_ram: ram, ..catalog_for(true).models[0].clone() };
+        // A phone sold with 8 GB reports about 7.5 GB; one with 6 GB about 5.6 GB.
+        assert_eq!(phone_verdict(&needs(8), 7_500_000_000), Verdict::Good);
+        assert_eq!(phone_verdict(&needs(8), 5_600_000_000), Verdict::Tight);
+        assert_eq!(phone_verdict(&needs(6), 5_600_000_000), Verdict::Good);
+        assert_eq!(phone_verdict(&needs(8), 3_700_000_000), Verdict::CannotRun);
+        assert_eq!(phone_verdict(&needs(4), 0), Verdict::CannotRun);
     }
 
     #[test]

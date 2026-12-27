@@ -9,6 +9,8 @@ import { backend, BackendError } from "../backend.js";
 import { strings } from "../strings.js";
 import { icon } from "../icons.js";
 import { createModels } from "./models.js";
+import { showMarkdown } from "./markdown.js";
+import { askPhone, cancelPhone, phoneOff } from "./phone.js";
 import { button, check, fill, make, sentence } from "./parts.js";
 import { buildMessages, pictureAddresses, readProposal } from "./rules.js";
 import { seeDrawing, shrinkPicture } from "./see.js";
@@ -53,18 +55,38 @@ export function createAssistant(deps) {
   document.getElementById("app").append(panel);
   document.body.append(proposal);
 
-  const listening = [
-    backend.onAiPiece(({ thinking, text }) => {
-      if (!answering) return;
-      if (thinking) answering.note.textContent = t.thinking;
-      // A change arrives as data, so it is only shown once it is complete.
-      else if (!answering.change) {
-        answering.note.textContent = "";
-        answering.text.textContent += text;
-      }
-      answering.node.scrollIntoView({ block: "end" });
-    }),
-  ];
+  // New words move the conversation along only while its end is in view. Someone who has
+  // scrolled up to read is left where they are.
+  function follow(change) {
+    const log = body.querySelector(".ai-log");
+    const atEnd = log && log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+    change();
+    if (atEnd) log.scrollTop = log.scrollHeight;
+  }
+
+  function onPiece({ thinking, text }) {
+    if (!answering) return;
+    if (thinking) follow(() => (answering.note.textContent = t.thinking));
+    // A change arrives as data, so it is only shown once it is complete.
+    else if (!answering.change) {
+      answering.note.textContent = "";
+      answering.raw += text;
+      draw(answering);
+    }
+  }
+
+  // At most once for each picture on the screen, however fast the words arrive.
+  function draw(message) {
+    if (message.waiting) return;
+    message.waiting = requestAnimationFrame(() => {
+      message.waiting = 0;
+      follow(() => showMarkdown(message.text, message.raw));
+    });
+  }
+  const listening = [backend.onAiPiece(onPiece)];
+
+  // A computer's engine is reached through the app's own code, a phone's through Android.
+  const cancel = () => (status?.phone ? cancelPhone() : backend.aiCancel());
 
   async function toggle(show_) {
     panel.hidden = !show_;
@@ -113,10 +135,12 @@ export function createAssistant(deps) {
     choices.append(check(t.withPage, options.page, (v) => (options.page = v)), check(t.withOthers, options.others, (v) => (options.others = v)));
     if (model.vision_downloaded) choices.append(check(t.withPictures, options.pictures, (v) => (options.pictures = v)));
     if (model.think) choices.append(check(t.think, options.think, (v) => (options.think = v)));
-    choices.append(check(t.suggestChange, options.change, (v) => (options.change = v)));
+    // The phone's first version only answers; it does not suggest changes yet.
+    if (status.phone) options.change = false;
+    else choices.append(check(t.suggestChange, options.change, (v) => (options.change = v)));
     const send = make("button", "primary", t.send);
     send.type = "submit";
-    const stop = button(t.stop, () => backend.aiCancel());
+    const stop = button(t.stop, cancel);
     stop.hidden = !busy;
     send.disabled = busy;
     const actions = make("div", "setting-actions");
@@ -137,15 +161,19 @@ export function createAssistant(deps) {
       }
     });
     body.append(make("p", "setting-hint", fill(t.using, { name: model.label })), log, form);
+    log.scrollTop = log.scrollHeight;
   }
 
   function messageNode(role, text) {
     const node = make("div", `ai-message is-${role}`);
     const who = make("div", "ai-who", role === "user" ? t.you : t.title);
     const note = make("div", "setting-hint");
-    const words = make("div", "ai-text", text);
-    node.append(who, note, words);
-    return { node, note, text: words };
+    const words = make("div", `ai-text${role === "user" ? "" : " is-formatted"}`);
+    // What the person typed is shown as typed.
+    if (role === "user") words.textContent = text;
+    else showMarkdown(words, text);
+    node.append(who, words, note);
+    return { node, note, text: words, raw: "", waiting: 0 };
   }
 
   // What goes with the question. Everything read here stays on this computer.
@@ -195,33 +223,44 @@ export function createAssistant(deps) {
     busy = true;
     controls.send.disabled = true;
     controls.stop.hidden = false;
+    // The box is free at once; the question comes back if it could not be asked.
+    controls.input.value = "";
     log.append(messageNode("user", question).node);
     const reply = messageNode("assistant", "");
     log.append(reply.node);
     reply.note.textContent = t.reading;
+    log.scrollTop = log.scrollHeight;
     const change = options.change;
     try {
       const { page, context } = await gather(question, model);
       if (change && !page) throw new BackendError("ai_no_page");
       const { messages, cut } = buildMessages({ system: change ? `${t.system} ${t.systemChange}` : t.system, question, history, context });
       reply.note.textContent = t.waiting;
-      answering = { ...reply, change };
-      const answer = await backend.aiAsk({ model: model.id, vision: context.images.length > 0, think: options.think, propose: change, messages });
+      reply.change = change;
+      answering = reply;
+      const answer = status.phone
+        ? await askPhone({ path: model.path, gpu: model.gpu_file, messages }, (words) => onPiece({ text: words }))
+        : await backend.aiAsk({ model: model.id, vision: context.images.length > 0, think: options.think, propose: change, messages });
       const read = change ? readProposal(answer.text) : { reply: answer.text, change: null };
-      reply.text.textContent = read.reply;
+      // A picture still to be drawn from the pieces would undo the finished answer.
+      cancelAnimationFrame(reply.waiting);
       const notes = [];
-      if (answer.cut_off) notes.push(t.cutOff);
+      // A small model can spend all its room on thinking and never reach an answer.
+      if (answer.cut_off) notes.push(!read.reply.trim() && options.think ? t.onlyThought : t.cutOff);
       if (cut) notes.push(t.pageCut);
       if (context.related?.length) notes.push(fill(t.alsoRead, { pages: context.related.map((r) => r.title).join(", ") }));
       if (answer.speed) notes.push(fill(t.speed, { speed: Math.round(answer.speed) }));
-      reply.note.textContent = notes.join(" ");
+      follow(() => {
+        showMarkdown(reply.text, read.reply);
+        reply.note.textContent = notes.join(" ");
+      });
       history.push({ role: "user", text: question }, { role: "assistant", text: read.reply });
-      controls.input.value = "";
       if (read.change) await propose(page, read.change, reply);
       else if (change) reply.note.textContent = `${t.noChange} ${reply.note.textContent}`;
     } catch (error) {
       reply.note.textContent = sentence(error);
       reply.note.classList.add("ai-problem");
+      if (!controls.input.value) controls.input.value = question;
     }
     answering = null;
     busy = false;
@@ -237,7 +276,8 @@ export function createAssistant(deps) {
       found = await backend.aiChangeCheck(page.path, change);
     } catch (error) {
       reply.note.textContent = sentence(error);
-      reply.text.textContent += `\n\n${change.text}`;
+      // Small models often give the same words as their answer and as the change.
+      if (!reply.text.textContent.includes(change.text.trim())) reply.text.append(make("pre", "", change.text));
       return;
     }
     if (closed) return;
@@ -279,7 +319,7 @@ export function createAssistant(deps) {
     mountModels: (element) => models.mount(element),
     // Another folder, or the app lock: nothing of the old pages stays on the screen.
     reset() {
-      backend.aiCancel();
+      cancel();
       history = [];
       if (proposal.open) proposal.close();
       proposal.replaceChildren();
@@ -296,6 +336,7 @@ export function createAssistant(deps) {
       panel.remove();
       proposal.remove();
       backend.aiOff();
+      phoneOff();
     },
   };
 }

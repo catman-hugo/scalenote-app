@@ -19,7 +19,7 @@ import { openContextMenu } from "./contextmenu.js";
 import {
   DEFAULT_PEN_WIDTH, DrawingHistory, HIGHLIGHT_FACTOR, parseWidth, widthText, LIMITS, MARGIN_X, NOTE, PAGE_COLOURS, PAPERS, PEN_COLOURS, PEN_WIDTHS, SHAPES, nearestWidthStop, snapToGrid,
   arrowHead, boundsOf, boxOf, canAddItem, canMove, drawnWidth, ellipseOutline, emptyCanvas, tidyStroke,
-  itemsInLoop, itemsTouched, moveAnchor, moveItem, noteTextHeight, pageFill, paperInks, paperLayout, snappedShift, widthAt, wrapText,
+  itemsInLoop, itemsTouched, moveAnchor, moveItem, noteTextHeight, pageFill, paperInks, readableInk, LINE_KEYS, MAX_PENS, paperLayout, snappedShift, widthAt, wrapText,
   frameHit,
   draggedFrame,
   FRAME_LIMITS,
@@ -121,6 +121,27 @@ function paperThumb(paper) {
   return svg;
 }
 
+// A ready-made pen's button: a small pen or highlighter standing on its tip, filled with its colour.
+function penShape(tool, colour) {
+  const wide = tool === "highlighter";
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 16 24");
+  svg.setAttribute("width", "16");
+  svg.setAttribute("height", "24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", "canvas-pen-shape");
+  const part = (points, filled) => {
+    const node = document.createElementNS(SVG, "polygon");
+    node.setAttribute("points", points);
+    if (filled) node.style.fill = colour === "ink" ? "var(--text)" : `var(--pen-${colour})`;
+    svg.append(node);
+  };
+  part(wide ? "2,1 14,1 14,13 2,13" : "4,1 12,1 12,13 4,13", true); // the barrel
+  part(wide ? "2,13 14,13 11,19 5,19" : "4,13 12,13 8,23", false); // the collar or cone
+  part(wide ? "5,19 11,19 11,23 5,21" : "6.4,19 9.6,19 8,23", true); // the nib
+  return svg;
+}
+
 /**
  * Builds the canvas inside `host`. `onChange()` is called after every finished gesture,
  * `onNotice(text)` for a short message (for example, the drawing is full), and `penButton()`
@@ -141,6 +162,8 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     toolBefore: null,
     shape: "rect",
     colour: "ink",
+    // Which of the drawing's ready-made pens is in hand, if any.
+    favourite: null,
     width: DEFAULT_PEN_WIDTH,
     fingerDraws: false,
     view: { x: 0, y: 0, scale: 1 },
@@ -263,6 +286,128 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
   toolbar.append(...["select", "pen", "highlighter", "eraser", "hand"].map(toolButton));
   toolbar.append(make("span", "canvas-gap"));
 
+  // ---- ready-made pens ----
+  // Up to five pens and highlighters kept with this drawing, each one press away. Pressing the pen
+  // in hand again opens its thickness, colour and Remove. While one is in hand, the colour and
+  // width menus change that pen too.
+  const pensOf = () => (state.page || state.canvas).pens || [];
+  function savePens(list) {
+    (state.page || state.canvas).pens = list;
+    drawToolbar();
+    onChange();
+  }
+  const activePen = () => {
+    const pen = state.favourite === null ? null : pensOf()[state.favourite];
+    return pen && pen.tool === state.tool ? pen : null;
+  };
+  const changeActivePen = (patch) => {
+    if (activePen()) savePens(pensOf().map((pen, i) => (i === state.favourite ? { ...pen, ...patch } : pen)));
+  };
+  function takePen(index) {
+    const pen = pensOf()[index];
+    setTool(pen.tool);
+    state.favourite = index;
+    state.colour = pen.color;
+    state.width = pen.width;
+    drawToolbar();
+  }
+  const penSlots = Array.from({ length: MAX_PENS }, (_, index) => {
+    const button = make("button", "canvas-tool canvas-pen");
+    button.type = "button";
+    button.dataset.pen = String(index);
+    button.addEventListener("click", () => {
+      if (state.favourite !== index || !activePen()) return takePen(index);
+      menus.favourite.button = button;
+      toggleMenu("favourite");
+    });
+    return button;
+  });
+  const addPenButton = plainButton(t.addPen, "plus", () => toggleMenu("addPen"));
+  addPenButton.classList.add("canvas-add-pen");
+  const addPenChoice = (tool) => {
+    const button = make("button", "canvas-menu-row", t.tools[tool]);
+    button.type = "button";
+    button.dataset.add = tool;
+    button.addEventListener("click", () => {
+      closeMenu();
+      if (pensOf().length >= MAX_PENS || state.readOnly) return;
+      // It starts as what is in hand now; a highlighter starts yellow.
+      const color = tool === "highlighter" && state.tool !== "highlighter" ? "yellow" : state.colour;
+      savePens([...pensOf(), { tool, color, width: state.width }]);
+      takePen(pensOf().length - 1);
+    });
+    return button;
+  };
+  makeMenu("addPen", t.addPen, addPenButton, [addPenChoice("pen"), addPenChoice("highlighter")]);
+  toolbar.append(...penSlots, addPenButton, make("span", "canvas-gap"));
+
+  // The box of the pen in hand: one panel that opens under whichever pen it is.
+  const penSlider = make("input", "canvas-slider");
+  penSlider.type = "range";
+  penSlider.min = "0";
+  penSlider.max = String(PEN_WIDTHS.length - 1);
+  penSlider.step = "1";
+  penSlider.setAttribute("aria-label", t.width);
+  penSlider.addEventListener("input", () => setWidth(PEN_WIDTHS[Number(penSlider.value)], true));
+  const penColours = make("div", "canvas-pen-colours");
+  const penColourButtons = PEN_COLOURS.map((name) => {
+    const button = toggleButton(t.colours[name], () => {
+      state.colour = name;
+      changeActivePen({ color: name });
+    });
+    button.classList.add("canvas-colour");
+    button.dataset.colour = name;
+    button.append(make("span", `canvas-swatch pen-${name}`));
+    return button;
+  });
+  penColours.append(...penColourButtons);
+  const removePen = make("button", "canvas-menu-row", t.removePen);
+  removePen.type = "button";
+  removePen.dataset.action = "remove-pen";
+  removePen.addEventListener("click", () => {
+    const index = state.favourite;
+    closeMenu();
+    state.favourite = null;
+    savePens(pensOf().filter((_, i) => i !== index));
+  });
+  const penPanel = make("div", "canvas-menu canvas-pen-panel");
+  penPanel.setAttribute("role", "group");
+  penPanel.setAttribute("aria-label", t.editPen);
+  penPanel.dataset.menu = "favourite";
+  penPanel.hidden = true;
+  const penPreview = make("span", "canvas-line");
+  const penPreviewBox = make("div", "canvas-pen-preview");
+  penPreviewBox.append(penPreview);
+  penPanel.append(penPreviewBox, penSlider, penColours, removePen);
+  menus.favourite = { name: "favourite", button: penSlots[0], panel: penPanel };
+  host.append(penPanel);
+
+  function drawPens() {
+    const pens = pensOf();
+    penSlots.forEach((button, index) => {
+      const pen = pens[index];
+      button.hidden = !pen;
+      if (!pen) return;
+      const label = t.penName(index + 1, t.tools[pen.tool], t.colours[pen.color], pen.width);
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.setAttribute("aria-pressed", String(state.favourite === index && Boolean(activePen())));
+      button.disabled = state.readOnly;
+      button.replaceChildren(penShape(pen.tool, pen.color));
+    });
+    addPenButton.hidden = pens.length >= MAX_PENS;
+    addPenButton.disabled = state.readOnly;
+    const active = activePen();
+    if (!active) return;
+    penSlider.value = String(nearestWidthStop(active.width));
+    // The line as this pen would draw it at 100% zoom (a highlighter is wider and see-through).
+    const highlight = active.tool === "highlighter";
+    penPreview.style.height = `${Math.min(24, Math.max(1, active.width * (highlight ? HIGHLIGHT_FACTOR : 1)))}px`;
+    penPreview.style.background = active.color === "ink" ? "var(--text)" : `var(--pen-${active.color})`;
+    penPreview.style.opacity = highlight ? "0.35" : "1";
+    for (const button of penColourButtons) button.setAttribute("aria-pressed", String(button.dataset.colour === active.color));
+  }
+
   // Shapes: the button picks the shape used last and opens the others.
   const shapeButton = menuButton(t.shapes, () => icon(TOOL_ICONS[state.shape]));
   shapeButton.addEventListener("click", () => {
@@ -341,7 +486,11 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
   // The paper (lines behind the drawing) and the page colour belong to the drawing, not to the app,
   // so they are saved with it and can be undone.
   const paperButton = menuButton(t.paper, () => icon("paper"));
-  paperButton.addEventListener("click", () => toggleMenu("paper"));
+  paperButton.addEventListener("click", () => {
+    closeLinePopups();
+    refreshLineSwatches();
+    toggleMenu("paper");
+  });
   const paperButtons = {};
   const paperChoice = (name) => {
     const button = toggleButton(t.papers[name], () => setSetting("paper", name));
@@ -351,11 +500,73 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     paperButtons[name] = button;
     return button;
   };
+  // The colour of the horizontal and of the vertical lines. Each shows only the colour in use; a
+  // press opens the pen colours in a small box of its own, so the paper menu stays short.
+  const lineRows = {};
+  function closeLinePopups() {
+    for (const row of Object.values(lineRows)) {
+      row.popup.hidden = true;
+      row.button.setAttribute("aria-expanded", "false");
+    }
+  }
+  const lineChoice = (key) => {
+    const label = t.lineNames[key];
+    const holder = make("div", "canvas-line-colour");
+    const popup = make("div", "canvas-menu canvas-line-popup");
+    popup.setAttribute("role", "group");
+    popup.setAttribute("aria-label", label);
+    popup.hidden = true;
+    const button = make("button", "canvas-menu-row canvas-line-button");
+    button.type = "button";
+    button.dataset.line = key;
+    button.setAttribute("aria-haspopup", "true");
+    button.setAttribute("aria-expanded", "false");
+    const swatch = make("span", "canvas-swatch");
+    button.append(swatch, make("span", "", label));
+    button.addEventListener("click", () => {
+      const open = popup.hidden;
+      closeLinePopups();
+      popup.hidden = !open;
+      button.setAttribute("aria-expanded", String(open));
+    });
+    const choices = {};
+    for (const name of ["none", ...PEN_COLOURS]) {
+      const choice = toggleButton(name === "none" ? t.defaultColour : t.colours[name], () => setSetting(key, name));
+      choice.dataset.colour = name;
+      if (name === "none") {
+        choice.classList.add("canvas-menu-row");
+        choice.textContent = t.defaultColour;
+      } else {
+        choice.classList.add("canvas-colour");
+        choice.append(make("span", `canvas-swatch pen-${name}`));
+      }
+      choices[name] = choice;
+      popup.append(choice);
+    }
+    holder.append(button, popup);
+    lineRows[key] = { button, popup, swatch, choices };
+    return holder;
+  };
+  // The small dots show what is really painted on this page: the paper's own colour when nothing
+  // was chosen, and a dark colour made lighter on a dark page.
+  function refreshLineSwatches() {
+    readColours();
+    const fill = pageFill(state.canvas.page, state.background);
+    const own = paperInks(fill);
+    for (const [key, row] of Object.entries(lineRows)) {
+      const name = state.canvas[key] || "none";
+      const fallback = key === "lineDown" && paperLayout(state.canvas.paper)?.kind === "rule" ? own.margin : own.line;
+      row.swatch.style.background = name === "none" ? fallback : readableInk(state.colours[name], fill);
+      for (const [choice, button] of Object.entries(row.choices)) button.setAttribute("aria-pressed", String(name === choice));
+    }
+  }
   makeMenu("paper", t.paper, paperButton, [
     make("p", "canvas-menu-heading", t.ruleLines),
     ...PAPERS.slice(0, 5).map(paperChoice),
     make("p", "canvas-menu-heading", t.gridLines),
     ...PAPERS.slice(5).map(paperChoice),
+    make("p", "canvas-menu-heading", t.lineColours),
+    ...LINE_KEYS.map(lineChoice),
   ]);
 
   const pageButton = menuButton(t.pageColour, () => make("span", "canvas-page-swatch"));
@@ -450,6 +661,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
   host.append(regionName);
 
   function drawToolbar() {
+    drawPens();
     for (const [name, button] of Object.entries(toolButtons)) {
       button.setAttribute("aria-pressed", String(state.tool === name));
       button.disabled = state.readOnly && name !== "hand";
@@ -479,9 +691,10 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
       button.disabled = state.readOnly;
     }
     refreshPageSwatches();
+    refreshLineSwatches();
     widthSlider.disabled = state.readOnly;
     widthBox.disabled = state.readOnly;
-    for (const button of [...Object.values(paperButtons), ...Object.values(pageButtons)]) button.disabled = state.readOnly;
+    for (const button of [...Object.values(paperButtons), ...Object.values(pageButtons), ...Object.values(lineRows).map((row) => row.button)]) button.disabled = state.readOnly;
     fingerButton.setAttribute("aria-pressed", String(state.fingerDraws));
     fingerButton.disabled = state.readOnly;
     undoButton.disabled = state.readOnly || !state.history.canUndo;
@@ -505,6 +718,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     commitNote();
     state.tool = name;
     state.returnTo = null;
+    state.favourite = null;
     if (SHAPES.includes(name)) state.shape = name;
     if (name !== "select") {
       state.selection = [];
@@ -521,7 +735,11 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     state.tool = "select";
   }
   function giveToolBack() {
-    if (state.returnTo) setTool(state.returnTo);
+    if (!state.returnTo) return;
+    const pen = state.favourite;
+    setTool(state.returnTo);
+    state.favourite = pen;
+    drawToolbar();
   }
   // Whether this press still belongs to the borrowed loop: on the selection, or the button again.
   function keepsBorrowedLoop(event) {
@@ -547,6 +765,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
   function setColour(name) {
     if (state.tool === "select" && state.selection.length && !state.readOnly) return recolourSelection(name);
     state.colour = name;
+    changeActivePen({ color: name });
     if (COLOURLESS_TOOLS.includes(state.tool)) setTool("pen");
     else {
       closeMenu();
@@ -555,6 +774,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
   }
   function setWidth(value, keepMenu = false) {
     state.width = value;
+    changeActivePen({ width: value });
     if (COLOURLESS_TOOLS.includes(state.tool)) setTool("pen", keepMenu);
     else {
       if (!keepMenu) closeMenu();
@@ -789,7 +1009,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     const live = g && g.kind === "pen" && g.stroke.tool === "highlighter" ? g.stroke : null;
     painter.items(list, { live, noteBox, hideText: (note) => Boolean(state.editing && state.editing.item === note) });
   }
-  const paintPaper = (screen) => painter.paper(state.canvas.paper, state.view, screen);
+  const paintPaper = (screen) => painter.paper(state.canvas.paper, state.view, screen, state.canvas);
 
   function paintSelection() {
     const around = boundsOf(state.selection);
@@ -935,11 +1155,12 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     else animation.steps = animation.steps.map((one, i) => (i === step ? { ...one, items } : one));
     state.page.paper = state.canvas.paper;
     state.page.page = state.canvas.page;
+    for (const key of LINE_KEYS) state.page[key] = state.canvas[key];
   }
 
   // Shows the current step (or the background) for drawing, after moving or an undo.
   function showLayer() {
-    state.canvas = { items: layerOnSheet(), paper: state.page.paper, page: state.page.page, ink: [], frames: [], animations: [] };
+    state.canvas = { items: layerOnSheet(), paper: state.page.paper, page: state.page.page, lineAcross: state.page.lineAcross, lineDown: state.page.lineDown, ink: [], frames: [], animations: [] };
     state.selection = [];
     state.frameSel = null;
     drawToolbar();
@@ -1893,6 +2114,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
       commitNote();
       if (state.anim) leaveAnimation(true);
       state.canvas = canvas || emptyCanvas();
+      state.favourite = null;
       state.history = new DrawingHistory();
       state.readOnly = Boolean(problem);
       state.gesture = null;

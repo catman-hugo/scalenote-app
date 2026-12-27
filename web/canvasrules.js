@@ -36,7 +36,15 @@
 // animation; an older ScaleNote sees a newer format and shows the drawing read-only, so it never
 // saves over the steps.
 
-export const FORMAT = 7;
+// Format 8 (1.0.3) is a drawing that keeps its own ready-made pens (`pens`, up to five), or whose
+// paper lines have their own colour: `lineAcross` for the
+// horizontal lines, `lineDown` for the vertical ones (the margin line of rule lines too), each the
+// name of a pen colour. It is only written when one of these is there; an older ScaleNote shows the
+// drawing read-only, because opening and saving it there would drop them.
+
+export const FORMAT = 8;
+export const LINE_KEYS = ["lineAcross", "lineDown"];
+export const MAX_PENS = 5;
 // The pen colours, in the order of the picker, along the colour wheel then the greys: rows of six, the last row with white (0.8.5, true
 // white #ffffff; "silver" is a light grey). A drawing that uses white opens read-only in a version
 // before 0.8.5, like any colour that version does not know, so it is never saved over. The first
@@ -194,7 +202,7 @@ export function paperInks(fill) {
   return isLightBackground(fill) ? { line: "#caebfd", margin: "#ff5050" } : { line: "#1f4a75", margin: "#8a2a2a" };
 }
 
-export const emptyCanvas = () => ({ items: [], paper: "none", page: "none", ink: [], frames: [], animations: [] });
+export const emptyCanvas = () => ({ items: [], paper: "none", page: "none", lineAcross: "none", lineDown: "none", pens: [], ink: [], frames: [], animations: [] });
 
 // ---- frames (format 6) ----
 // A frame is a rectangle of the sheet that a canvas block in the text shows, named by an id the
@@ -392,6 +400,12 @@ function cleanItem(item) {
   return stroke;
 }
 
+// A ready-made pen: which tool it is, its colour and its line width.
+const validPen = (pen) =>
+  isObject(pen) && (pen.tool === "pen" || pen.tool === "highlighter") && PEN_COLOURS.includes(pen.color) &&
+  Number.isFinite(pen.width) && pen.width >= WIDTH_LIMITS.min && pen.width <= WIDTH_LIMITS.max;
+const cleanPen = ({ tool, color, width }) => ({ tool, color, width });
+
 /**
  * Reads the text of a `.canvas.json` file. Returns `{ canvas }` when all of it is understood, or
  * `{ problem }` (a short code) when it is not, in which case nothing may be saved over it.
@@ -430,6 +444,11 @@ export function parseCanvas(text) {
   const paper = data.format >= 3 && data.paper !== undefined ? data.paper : "none";
   const page = data.format >= 3 && data.page !== undefined ? data.page : "none";
   if (!PAPERS.includes(paper) || !PAGE_COLOURS.includes(page)) return { problem: "broken" };
+  // "none" is the paper's own colour.
+  const [lineAcross, lineDown] = LINE_KEYS.map((key) => (data.format >= 8 && data[key] !== undefined ? data[key] : "none"));
+  if (![lineAcross, lineDown].every((name) => name === "none" || PEN_COLOURS.includes(name))) return { problem: "broken" };
+  const pens = data.format >= 8 && data.pens !== undefined ? data.pens : [];
+  if (!Array.isArray(pens) || pens.length > MAX_PENS || !pens.every(validPen)) return { problem: "broken" };
   let total = 0;
   for (const item of list) {
     if (!validItem(item, tools, data.format)) return { problem: "broken" };
@@ -438,7 +457,7 @@ export function parseCanvas(text) {
   for (const item of inkList) total += item.points.length;
   for (const a of animationList) for (const item of animationItems(a)) if (item.points) total += item.points.length;
   if (total > LIMITS.totalPoints) return { problem: "too-big" };
-  return { canvas: { items: list.map(cleanItem), paper, page, ink: inkList.map(cleanInk), frames: frameList.map(cleanFrame), animations: animationList.map(cleanAnimation) } };
+  return { canvas: { items: list.map(cleanItem), paper, page, lineAcross, lineDown, pens: pens.map(cleanPen), ink: inkList.map(cleanInk), frames: frameList.map(cleanFrame), animations: animationList.map(cleanAnimation) } };
 }
 
 const round = (value, places) => Number(value.toFixed(places));
@@ -469,26 +488,32 @@ export function serializeCanvas(canvas) {
   const ink = canvas.ink || [];
   const frames = canvas.frames || [];
   const animations = canvas.animations || [];
+  const pens = canvas.pens || [];
+  const colours = LINE_KEYS.filter((key) => canvas[key] && canvas[key] !== "none");
+  const extra =
+    (paper ? `,"paper":${JSON.stringify(paper)}` : "") +
+    (page ? `,"page":${JSON.stringify(page)}` : "") +
+    colours.map((key) => `,"${key}":${JSON.stringify(canvas[key])}`).join("") +
+    (pens.length ? `,"pens":${JSON.stringify(pens.map(cleanPen))}` : "");
+  // Line colours and pens need format 8, whatever else the drawing holds.
+  const newest = colours.length > 0 || pens.length > 0;
+  const format = (needed) => (newest ? 8 : needed);
   if (animations.length) {
     const inkPart = ink.length ? `,"ink":[${"\n" + ink.map(inkLine).join(",\n") + "\n"}]` : "";
     const framePart = frames.length ? `,"frames":[${"\n" + frames.map(frameLine).join(",\n") + "\n"}]` : "";
-    const extra = (paper ? `,"paper":${JSON.stringify(paper)}` : "") + (page ? `,"page":${JSON.stringify(page)}` : "");
-    return `{"format":7,"items":[${body}]${inkPart}${framePart},"animations":[\n${animations.map(animationText).join(",\n")}\n]${extra}}\n`;
+    return `{"format":${format(7)},"items":[${body}]${inkPart}${framePart},"animations":[\n${animations.map(animationText).join(",\n")}\n]${extra}}\n`;
   }
   if (frames.length) {
     const inkPart = ink.length ? `,"ink":[${"\n" + ink.map(inkLine).join(",\n") + "\n"}]` : "";
-    const extra = (paper ? `,"paper":${JSON.stringify(paper)}` : "") + (page ? `,"page":${JSON.stringify(page)}` : "");
-    return `{"format":6,"items":[${body}]${inkPart},"frames":[${"\n" + frames.map(frameLine).join(",\n") + "\n"}]${extra}}\n`;
+    return `{"format":${format(6)},"items":[${body}]${inkPart},"frames":[${"\n" + frames.map(frameLine).join(",\n") + "\n"}]${extra}}\n`;
   }
   if (ink.length) {
     const inkBody = "\n" + ink.map(inkLine).join(",\n") + "\n";
-    const extra = (paper ? `,"paper":${JSON.stringify(paper)}` : "") + (page ? `,"page":${JSON.stringify(page)}` : "");
-    return `{"format":5,"items":[${body}],"ink":[${inkBody}]${extra}}\n`;
+    return `{"format":${format(5)},"items":[${body}],"ink":[${inkBody}]${extra}}\n`;
   }
-  if (paper || page || clipped) {
-    const extra = (paper ? `,"paper":${JSON.stringify(paper)}` : "") + (page ? `,"page":${JSON.stringify(page)}` : "");
+  if (paper || page || clipped || newest) {
     // Format 3 unless a clip needs 4, so a drawing without clips stays readable by 0.4.5 and 0.4.6.
-    return `{"format":${clipped ? 4 : 3},"items":[${body}]${extra}}\n`;
+    return `{"format":${format(clipped ? 4 : 3)},"items":[${body}]${extra}}\n`;
   }
   const penOnly = canvas.items.every((item) => item.tool === "pen");
   return penOnly ? `{"format":1,"strokes":[${body}]}\n` : `{"format":2,"items":[${body}]}\n`;

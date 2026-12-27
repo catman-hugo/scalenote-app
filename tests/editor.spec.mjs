@@ -5289,7 +5289,7 @@ await test("colour and line width are chosen from the toolbar and kept with the 
   const stroke = (await savedDrawing(page)).strokes[0];
   assert.equal(stroke.color, "red");
   assert.equal(stroke.width, 6);
-  assert.equal(await page.getAttribute('.canvas-colour[data-colour="red"]', "aria-pressed"), "true");
+  assert.equal(await page.getAttribute('.canvas-menu[data-menu="colour"] .canvas-colour[data-colour="red"]', "aria-pressed"), "true");
 }, ctxOpts);
 
 await test("the eraser removes whole strokes it touches, and Undo and Redo bring them back", async (page) => {
@@ -5412,7 +5412,7 @@ await test("a drawing that cannot be read is shown but never changed or saved ov
 }, ctxOpts);
 
 await test("a drawing from a newer version is read-only with its own message", async (page) => {
-  await canvasVault(page, '{"format":8,"items":[]}');
+  await canvasVault(page, '{"format":9,"items":[]}');
   await openCanvas(page);
   assert.match(await page.locator(".canvas-problem").innerText(), /newer version/);
 }, ctxOpts);
@@ -6154,16 +6154,103 @@ const themeBackground = (page) => page.evaluate(() => getComputedStyle(document.
 const closeTo = (a, b, tolerance = 3) => a.every((v, i) => Math.abs(v - b[i]) <= tolerance);
 const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
+await test("canvas: ready-made pens belong to their drawing and are one press away", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  assert.equal(await page.locator(".canvas-pen:visible").count(), 0, "a new drawing has none");
+  const add = async (tool) => {
+    await page.click(".canvas-add-pen");
+    await page.click(`[data-menu="addPen"] [data-add="${tool}"]`);
+  };
+  await chooseColour(page, "red");
+  await add("pen");
+  await add("highlighter");
+  await waitSaved(page);
+  let saved = await savedDrawing(page);
+  assert.equal(saved.format, 8);
+  assert.deepEqual(saved.pens, [{ tool: "pen", color: "red", width: 4 }, { tool: "highlighter", color: "yellow", width: 4 }]);
+  // Press a pen: it draws with its own tool and colour.
+  await page.click('.canvas-pen[data-pen="0"]');
+  await drawLine(page, [60, 80], [200, 80]);
+  // Pressing it again opens its box; a colour there changes this pen only.
+  await page.click('.canvas-pen[data-pen="0"]');
+  await page.click('.canvas-pen-panel [data-colour="green"]');
+  if (shots) await page.screenshot({ path: `${shots}/v103-pens.png` });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForTimeout(200);
+  if (shots) await page.screenshot({ path: `${shots}/v103-pens-dark.png` });
+  await page.emulateMedia({ colorScheme: "light" });
+  await waitSaved(page);
+  saved = await savedDrawing(page);
+  assert.equal(saved.items[0].color, "red", "a line drawn earlier keeps its colour");
+  assert.deepEqual(saved.pens.map((p) => p.color), ["green", "yellow"]);
+  // Another page has its own, empty set; this one still has its pens afterwards.
+  await view(page, "Text");
+  await openTagged(page, "Other.md");
+  await openCanvas(page);
+  assert.equal(await page.locator(".canvas-pen:visible").count(), 0);
+  await view(page, "Text");
+  await openTagged(page, "Sketch.md");
+  await openCanvas(page);
+  assert.equal(await page.locator(".canvas-pen:visible").count(), 2);
+  for (let i = 0; i < 3; i++) await add("pen");
+  assert.equal(await page.locator(".canvas-add-pen").isVisible(), false, "five is the most");
+  await page.click('.canvas-pen[data-pen="4"]');
+  await page.click('.canvas-pen-panel [data-action="remove-pen"]');
+  assert.equal(await page.locator(".canvas-pen:visible").count(), 4);
+}, ctxOpts);
+
+await test("canvas: the paper lines take their own colours, and the sheet shows no focus frame", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await menuPick(page, "paper", "Grid, large squares");
+  await page.click('.canvas-toolbar [data-menu="paper"]');
+  assert.equal(await page.locator(".canvas-line-popup:visible").count(), 0, "the colours are folded away");
+  const pick = async (line, colour) => {
+    const panel = page.locator('.canvas-menu[data-menu="paper"]');
+    if (!(await panel.isVisible())) await page.click('.canvas-toolbar [data-menu="paper"]');
+    await page.click(`.canvas-line-button[data-line="${line}"]`);
+    assert.equal(await page.locator(".canvas-line-popup:visible").count(), 1, "one box at a time");
+    await page.click(`.canvas-line-popup:visible [data-colour="${colour}"]`);
+  };
+  if (shots) await page.screenshot({ path: `${shots}/v103-paper-menu.png` });
+  await pick("lineAcross", "green");
+  await pick("lineDown", "red");
+  await waitSaved(page);
+  const saved = await savedDrawing(page);
+  assert.deepEqual([saved.format, saved.lineAcross, saved.lineDown], [8, "green", "red"]);
+  await page.waitForTimeout(100);
+  const down = await sheetProfile(page, "row", 54);
+  const [r, g] = down.pixels[Math.round(down.lines[0] * down.ratio)];
+  assert.ok(r > g + 40, "the vertical lines are red");
+  const across = await sheetProfile(page, "column", 54);
+  const [r2, g2] = across.pixels[Math.round(across.lines[0] * across.ratio)];
+  assert.ok(g2 > r2 + 40, "the horizontal lines are green");
+  await page.click('.canvas-toolbar [data-menu="paper"]');
+  await page.click('.canvas-line-button[data-line="lineAcross"]');
+  if (shots) await page.screenshot({ path: `${shots}/v103-line-colours.png` });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForTimeout(200);
+  if (shots) await page.screenshot({ path: `${shots}/v103-line-colours-dark.png` });
+  await page.click('.canvas-line-popup:visible [data-colour="none"]');
+  await waitSaved(page);
+  assert.equal((await savedDrawing(page)).lineAcross, undefined, "back to the paper's own colour");
+  await page.keyboard.press("Tab");
+  await page.focus(".canvas-surface");
+  await page.keyboard.press("p");
+  assert.equal(await page.locator(".canvas-surface").evaluate((node) => getComputedStyle(node).outlineStyle), "none");
+}, ctxOpts);
+
 await test("the paper menu has none, four rule lines and four grids; a choice is drawn, saved with the drawing, kept on reopening and undone", async (page) => {
   await canvasVault(page);
   await openCanvas(page);
   await page.click('.canvas-toolbar [data-menu="paper"]');
-  const labels = await page.locator('.canvas-menu[data-menu="paper"] button').evaluateAll((nodes) => nodes.map((n) => n.getAttribute("aria-label")));
+  const labels = await page.locator('.canvas-menu[data-menu="paper"] .canvas-paper').evaluateAll((nodes) => nodes.map((n) => n.getAttribute("aria-label")));
   assert.deepEqual(labels, [
     "No lines", "Rule lines, closest together", "Rule lines, close", "Rule lines, wide", "Rule lines, widest",
     "Grid, smallest squares", "Grid, small squares", "Grid, large squares", "Grid, largest squares",
   ]);
-  assert.equal(await page.locator('.canvas-menu[data-menu="paper"] button[aria-pressed="true"]').getAttribute("aria-label"), "No lines");
+  assert.equal(await page.locator('.canvas-menu[data-menu="paper"] .canvas-paper[aria-pressed="true"]').getAttribute("aria-label"), "No lines");
   assert.equal((await sheetProfile(page, "column", 300)).lines.length, 0, "a new drawing has plain paper");
 
   await menuPick(page, "paper", "Rule lines, wide");
@@ -6190,7 +6277,7 @@ await test("the paper menu has none, four rule lines and four grids; a choice is
 
   await view(page, "Text");
   await openCanvas(page);
-  assert.equal(await page.locator('.canvas-menu[data-menu="paper"] button[aria-pressed="true"]').getAttribute("aria-label"), "Grid, large squares", "kept on reopening");
+  assert.equal(await page.locator('.canvas-menu[data-menu="paper"] .canvas-paper[aria-pressed="true"]').getAttribute("aria-label"), "Grid, large squares", "kept on reopening");
   await page.waitForTimeout(200); // the sheet is drawn on the next frame after reopening
   assert.ok((await sheetProfile(page, "column", 300)).lines.length > 4);
 
@@ -8348,7 +8435,7 @@ await test("the sheet keeps the ink when something is drawn on the canvas, and t
 }, ctxOpts);
 
 await test("a drawing from a newer version is read-only for ink, and the file is left alone", async (page) => {
-  const saved = '{"format":8,"items":[],"ink":[]}\n';
+  const saved = '{"format":9,"items":[],"ink":[]}\n';
   await inkVault(page, saved);
   await startInk(page);
   assert.equal(await page.locator('.ink-bar button[aria-label="Pen"]').isDisabled(), true);
@@ -9357,7 +9444,7 @@ await test("two /canvas blocks on a page are two different regions", async (page
 
 await test("a drawing that cannot be changed gets no new region, and says so", async (page) => {
   await start(page);
-  await blockVault(page, '{"format":8,"items":[]}', "text\n");
+  await blockVault(page, '{"format":9,"items":[]}', "text\n");
   await page.click(".note-body p");
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
@@ -9366,7 +9453,7 @@ await test("a drawing that cannot be changed gets no new region, and says so", a
   await page.keyboard.press("Enter");
   await page.waitForSelector(".toast");
   assert.equal(await page.locator(".canvas-block").count(), 0);
-  assert.equal(await page.evaluate(() => window.__mock.canvases.get("Sketch.md")), '{"format":8,"items":[]}');
+  assert.equal(await page.evaluate(() => window.__mock.canvases.get("Sketch.md")), '{"format":9,"items":[]}');
 });
 
 await test("drawing on the full canvas keeps the regions, and shows the block's new lines", async (page) => {
@@ -13986,6 +14073,35 @@ await test("assistant: choose a model, ask about the page, and a change waits fo
   await page.waitForSelector("#aiProposal", { state: "hidden" });
   assert.equal((await files(page))["Cells.md"], "The mitochondria make energy.\n\nSecond line stays.\n");
   await page.waitForSelector(".ProseMirror >> text=The mitochondria make energy.");
+  // A long conversation scrolls by itself; the box to type in stays on the screen.
+  const [bottom, height] = await page.evaluate(() => {
+    document.querySelector(".ai-log").insertAdjacentHTML("beforeend", "<p>long</p>".repeat(200));
+    return [document.querySelector("#aiQuestion").getBoundingClientRect().bottom, innerHeight];
+  });
+  assert.ok(bottom <= height, "the question box is on the screen");
+  assert.equal(await page.inputValue("#aiQuestion"), "");
+  // Scrolling up while an answer is written stays where the reader put it.
+  await page.evaluate(() => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = (cmd, args, options) => (cmd === "ai_ask" ? new Promise((done) => (window.__finish = done)) : invoke(cmd, args, options));
+  });
+  await page.uncheck("text=Suggest a change to this page");
+  await page.fill("#aiQuestion", "Say much");
+  await page.press("#aiQuestion", "Enter");
+  await page.waitForFunction(() => window.__finish);
+  const piece = (text) => page.evaluate((words) => window.__mock.emit("ai-piece", { thinking: false, text: words }), text);
+  const top = () => page.evaluate(() => document.querySelector(".ai-log").scrollTop);
+  const atEnd = () => page.evaluate(() => { const log = document.querySelector(".ai-log"); return log.scrollHeight - log.scrollTop - log.clientHeight < 2; });
+  await piece("first\n\n".repeat(40));
+  await page.waitForSelector(".ai-message.is-assistant >> text=first");
+  assert.ok(await atEnd(), "new words are followed");
+  await page.evaluate(() => (document.querySelector(".ai-log").scrollTop = 0));
+  await piece("second\n\n");
+  await page.waitForSelector(".ai-message.is-assistant >> text=second");
+  assert.equal(await top(), 0, "the reader is not pulled back down");
+  await page.evaluate(() => window.__finish({ text: "All said.", speed: 3, cut_off: false }));
+  await page.waitForSelector(".ai-message.is-assistant >> text=3 tokens per second");
+  assert.equal(await top(), 0);
 }, { files: assistantFiles });
 
 await test("assistant: a model found on Hugging Face can be downloaded and asked", async (page) => {
@@ -13995,6 +14111,15 @@ await test("assistant: a model found on Hugging Face can be downloaded and asked
   await page.check("#aiEnabled");
   await page.click('#aiModels [data-source="hub"]');
   assert.match(await page.textContent("#aiModels .ai-warning"), /has not tried or checked/);
+  // Signing in: a wrong token says so, a good one shows the account and can be taken away.
+  await page.fill("#aiToken", "nonsense");
+  await page.press("#aiToken", "Enter");
+  await page.waitForSelector("#aiModels >> text=did not accept that token");
+  await page.fill("#aiToken", "hf_abcdefghijklmnop");
+  await page.press("#aiToken", "Enter");
+  await page.waitForSelector("#aiModels >> text=Signed in to Hugging Face as alice.");
+  await page.click("#aiModels >> text=Sign out");
+  await page.waitForSelector("#aiToken");
   await page.fill("#aiSearch", "nothing");
   await page.press("#aiSearch", "Enter");
   await page.waitForSelector("#aiModels >> text=Nothing found.");

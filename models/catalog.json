@@ -71,6 +71,25 @@
    "vision": null
   },
   {
+   "id": "ministral-3b",
+   "label": "Ministral 3 3B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": false,
+   "repo": "mistralai/Ministral-3-3B-Instruct-2512-GGUF",
+   "revision": "eb599d408350ea2bb60452cb86be7c7b2fc28227",
+   "file": {
+    "name": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+    "size": 2147023008,
+    "sha256": "9ed150d4367e68df0ac8e1540f6ddc65b42d0ee26378329d1ecbca60f93fc5f8"
+   },
+   "vision": {
+    "name": "Ministral-3-3B-Instruct-2512-BF16-mmproj.gguf",
+    "size": 841501856,
+    "sha256": "70ca26e41ecea9da997e2887462ad68b848fbf64da011ff4107bbe7353519ee0"
+   }
+  },
+  {
    "id": "qwen-4b",
    "label": "Qwen 3.5 4B",
    "licence": "Apache-2.0",
@@ -128,10 +147,29 @@
    }
   },
   {
+   "id": "ministral-8b",
+   "label": "Ministral 3 8B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": false,
+   "repo": "mistralai/Ministral-3-8B-Instruct-2512-GGUF",
+   "revision": "0102285ad796bd99af90f58de616092e5630e970",
+   "file": {
+    "name": "Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
+    "size": 5198911904,
+    "sha256": "33e7a72cf5e6e2cfc2f2847075acc013d68bba023e35310cef86b5cf8fdca761"
+   },
+   "vision": {
+    "name": "Ministral-3-8B-Instruct-2512-BF16-mmproj.gguf",
+    "size": 858283168,
+    "sha256": "e799380f596d152ff4026a72d409ecc89c96cd437676804bc3f2ab3bd6b486ec"
+   }
+  },
+  {
    "id": "eurollm-9b",
    "label": "EuroLLM 9B",
    "licence": "Apache-2.0",
-   "languages": "nl",
+   "languages": "both",
    "think": false,
    "repo": "mradermacher/EuroLLM-9B-Instruct-2512-GGUF",
    "revision": "5138603fccb9dc1f35c25cfd1a4981a78617e9ff",
@@ -162,6 +200,26 @@
    }
   },
   {
+   "id": "ornith-9b",
+   "label": "Ornith 1.5 9B",
+   "licence": "MIT",
+   "languages": "both",
+   "think": true,
+   "goodFor": "code",
+   "repo": "ornith-ai/Ornith-1.5-9B-GGUF",
+   "revision": "abdd624b12ebf020b767fff532ff44fe552b28c3",
+   "file": {
+    "name": "Ornith-1.5-9B-Q4_K_M.gguf",
+    "size": 5780090816,
+    "sha256": "70c112196e0b7023803c9762752e46d29e612a92c83f995bc3ba1ceb07e8fab6"
+   },
+   "vision": {
+    "name": "mmproj-Ornith-1.5-9B-BF16.gguf",
+    "size": 921704672,
+    "sha256": "626f9f90627402a6bf4a999111d0fbd69b5fcca7aa8ba089d69e5f10e8858e1d"
+   }
+  },
+  {
    "id": "gemma-12b",
    "label": "Gemma 4 12B",
    "licence": "Apache-2.0",
@@ -184,7 +242,7 @@
    "id": "eurollm-22b",
    "label": "EuroLLM 22B",
    "licence": "Apache-2.0",
-   "languages": "nl",
+   "languages": "both",
    "think": false,
    "repo": "mradermacher/EuroLLM-22B-Instruct-2512-GGUF",
    "revision": "4976cb0694d9e13592fffd61c2db500b0d0fced3",
@@ -270,6 +328,59 @@
     "size": 899283680,
     "sha256": "8971ee4f331ff0a4c609374f32984b3d4e6dc086c0aa35f1d637fad1829e887f"
    }
+  }
+ ],
+ "phoneModels": [
+  {
+   "id": "phone-qwen-0.8b",
+   "label": "Qwen 3.5 0.8B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": false,
+   "ram": 4,
+   "gpu": true,
+   "repo": "litert-community/Qwen3.5-0.8B",
+   "revision": "c35e1d1b0a855f085b3ddd970061b0a409293c47",
+   "file": {
+    "name": "Qwen3.5-0.8B_mixed48_h1024.litertlm",
+    "size": 486539264,
+    "sha256": "61c65dbcaa86461184df1b60a82941c5d3e65fb535411d1b2192ccf222e98b35"
+   },
+   "vision": null
+  },
+  {
+   "id": "phone-qwen-2b",
+   "label": "Qwen 3.5 2B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": false,
+   "ram": 6,
+   "gpu": false,
+   "repo": "litert-community/Qwen3.5-2B",
+   "revision": "fd68c5270d9757025b047568ccd08acfbb9b9b29",
+   "file": {
+    "name": "Qwen3.5-2B_int8.litertlm",
+    "size": 2119843840,
+    "sha256": "c2438cb9c050220e667366b4beeca4daac56e693b226420674f53fc40f007c49"
+   },
+   "vision": null
+  },
+  {
+   "id": "phone-gemma-4-e2b",
+   "label": "Gemma 4 E2B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": false,
+   "ram": 8,
+   "gpu": true,
+   "repo": "litert-community/gemma-4-E2B-it-litert-lm",
+   "revision": "c6a1202a829ddd234650c1adaebfa7215c935c8b",
+   "file": {
+    "name": "gemma-4-E2B-it.litertlm",
+    "size": 2481831936,
+    "sha256": "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415"
+   },
+   "vision": null
   }
  ]
 }

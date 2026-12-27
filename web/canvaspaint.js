@@ -192,7 +192,7 @@ export function createPainter(ctx, env) {
   // together than a few pixels would only turn the sheet into a smear, so they are left out when
   // zoomed far out. A line has the same width at any zoom.
   const MIN_PAPER_PIXELS = 6;
-  function paper(name, view, screen) {
+  function paper(name, view, screen, lines = {}) {
     const layout = paperLayout(name);
     const { x, y, scale } = view;
     if (!layout || layout.step * scale < MIN_PAPER_PIXELS) return;
@@ -200,7 +200,10 @@ export function createPainter(ctx, env) {
     const right = (screen.width - x) / scale;
     const top = -y / scale;
     const bottom = (screen.height - y) / scale;
-    const inks = paperInks(env.pageFill);
+    // A chosen line colour is treated like a pen line, so a dark one stays visible on a dark page.
+    const own = paperInks(env.pageFill);
+    const chosen = (colour, fallback) => (colour && colour !== "none" ? inkOf(colour) : fallback);
+    const inks = { across: chosen(lines.lineAcross, own.line), down: chosen(lines.lineDown, own.line), margin: chosen(lines.lineDown, own.margin) };
     // The lines are filled in screen pixels, on whole pixels. Drawn as thin strokes they fell
     // between two pixels on screens scaled to 125% or so, and each came out as a faint smear.
     const matrix = ctx.getTransform();
@@ -211,9 +214,10 @@ export function createPainter(ctx, env) {
     const down = (at) => ctx.fillRect(Math.round(at * matrix.a + matrix.e - thick / 2), 0, thick, size.height);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = inks.line;
+    ctx.fillStyle = inks.across;
     for (let at = Math.ceil(top / layout.step) * layout.step; at <= bottom; at += layout.step) across(at);
     if (layout.kind === "grid") {
+      ctx.fillStyle = inks.down;
       for (let at = Math.ceil(left / layout.step) * layout.step; at <= right; at += layout.step) down(at);
     }
     if (layout.kind === "rule" && MARGIN_X >= left && MARGIN_X <= right) {

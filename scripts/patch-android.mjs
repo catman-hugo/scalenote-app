@@ -28,7 +28,7 @@ export function patchManifest(text) {
   if (!text.includes(anchor)) throw new Error("AndroidManifest.xml has no MainActivity entry");
   let out = text;
   if (!out.includes("android:windowSoftInputMode")) out = out.replace(anchor, `${anchor}\n            ${MODE_ATTRIBUTE}`);
-  return addShareTargets(addNetwork(addInstaller(out)));
+  return addAssistant(addShareTargets(addNetwork(addInstaller(out))));
 }
 
 // ScaleNote in Android's share menu (0.6.6): text and links, pictures, PDFs and markdown, one
@@ -58,6 +58,22 @@ function addShareTargets(text) {
   const activity = text.slice(text.lastIndexOf("<activity", start), end);
   if (!/android:launchMode="singleTask"/.test(activity)) throw new Error("MainActivity is not singleTask; a share would start a second app");
   return `${text.slice(0, end)}    ${SHARE_FILTERS}\n        ${text.slice(end)}`;
+}
+
+// The assistant's engine (1.0.3) runs in a process of its own: a model takes gigabytes, and when
+// Android closes something for using too much memory it then closes the engine, not the notes.
+// The two "uses-native-library" lines let the engine use the phone's graphics chip.
+const ASSISTANT_SERVICE = `<service
+            android:name=".AssistantService"
+            android:process=":assistant"
+            android:exported="false" />
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />`;
+
+function addAssistant(text) {
+  if (text.includes(".AssistantService")) return text;
+  if (!text.includes("</application>")) throw new Error("AndroidManifest.xml has no closing application entry");
+  return text.replace("</application>", `    ${ASSISTANT_SERVICE}\n    </application>`);
 }
 
 // Sync between devices needs three things Android keeps behind permissions. None of them lets
@@ -144,6 +160,35 @@ const SIGNING = `    signingConfigs {
 `;
 const RELEASE_SIGNING = `            signingConfigs.findByName("release")?.let { signingConfig = it }`;
 
+// Google's engine for running a model on the phone (Apache-2.0). The version is pinned; its
+// newer Kotlin needs the Kotlin compiler raised as well (see patchRootGradle).
+export const LITERTLM = "com.google.ai.edge.litertlm:litertlm-android:0.21.0";
+export const KOTLIN = "2.4.0";
+
+export function patchEngineDependency(text) {
+  if (text.includes("litertlm-android")) return text;
+  if (!/^dependencies \{$/m.test(text)) throw new Error("build.gradle.kts has no dependencies block");
+  return text.replace(/^dependencies \{$/m, `dependencies {\n    implementation("${LITERTLM}")`);
+}
+
+// The Android plugin brings a Kotlin compiler of its own, and the one the build uses is whatever
+// buildSrc has, so the newer version is named there too.
+export function patchBuildSrc(text) {
+  if (text.includes("kotlin-gradle-plugin")) return patchRootGradle(text);
+  const anchor = /^(\s*)implementation\("com\.android\.tools\.build:gradle:[0-9.]+"\)$/m;
+  if (!anchor.test(text)) throw new Error("buildSrc has no Android plugin line");
+  return text.replace(anchor, (line, indent) => `${line}\n${indent}implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:${KOTLIN}")`);
+}
+
+export function patchRootGradle(text) {
+  const plugin = /(org\.jetbrains\.kotlin:kotlin-gradle-plugin:)([0-9.]+)/;
+  const match = plugin.exec(text);
+  if (!match) throw new Error("the root build.gradle.kts has no Kotlin plugin line");
+  // Never lowered: a newer template may already be past the version needed here.
+  const newer = match[2].localeCompare(KOTLIN, "en", { numeric: true }) >= 0;
+  return newer ? text : text.replace(plugin, `$1${KOTLIN}`);
+}
+
 export function patchGradle(text) {
   if (text.includes("signingConfigs {")) return text;
   if (!text.includes("import java.util.Properties")) throw new Error("build.gradle.kts does not import Properties");
@@ -197,6 +242,7 @@ import androidx.core.view.WindowInsetsCompat
 class MainActivity : TauriActivity() {
   private val network by lazy { NetworkBridge(this) }
   private val share by lazy { ShareBridge(this) }
+  private var assistant: AssistantBridge? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -220,6 +266,8 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(ApkInstaller(this, webView), "ScaleNoteInstaller")
     webView.addJavascriptInterface(network, "ScaleNoteNetwork")
     webView.addJavascriptInterface(share, "ScaleNoteShare")
+    // Does nothing until the person switches the assistant on and asks something.
+    assistant = AssistantBridge(this, webView).also { webView.addJavascriptInterface(it, "ScaleNoteAssistant") }
   }
 
   // Devices find each other while the app is on screen. The multicast lock is held only then,
@@ -227,6 +275,11 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     network.holdMulticast()
+  }
+
+  override fun onDestroy() {
+    assistant?.off()
+    super.onDestroy()
   }
 
   override fun onPause() {
@@ -633,6 +686,328 @@ class ApkInstaller(private val context: Context, private val webView: WebView) {
 `;
 }
 
+// The assistant on a phone: the page's side of it. It only passes a question to the engine's
+// process and the answer back; the engine's own code is never loaded in this process.
+export function assistantBridgeSource(pkg) {
+  return `package ${pkg}
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import org.json.JSONObject
+import java.io.File
+
+class AssistantBridge(context: Context, private val webView: WebView) {
+  private val app = context.applicationContext
+  private val main = Handler(Looper.getMainLooper())
+  private var engine: Messenger? = null
+  private var bound = false
+  private var waiting: Bundle? = null
+  private var asking = false
+
+  private val answers = Messenger(Handler(Looper.getMainLooper()) { message ->
+    val text = message.data.getString("text") ?: ""
+    when (message.what) {
+      AssistantService.PIECE -> tell("piece", text)
+      AssistantService.DONE -> finish("done", "")
+      AssistantService.FAILED -> finish("failed", text)
+    }
+    true
+  })
+
+  private val connection = object : ServiceConnection {
+    override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+      engine = Messenger(binder)
+      waiting?.let { send(it) }
+      waiting = null
+    }
+
+    // The engine's process ended: Android needed the memory, or the model would not load.
+    override fun onServiceDisconnected(name: ComponentName) {
+      unbind()
+      if (asking) finish("failed", "ai_memory")
+    }
+  }
+
+  // The question as JSON. Only a model file inside this app's own folder is accepted.
+  @JavascriptInterface
+  fun ask(json: String) {
+    main.post {
+      try {
+        if (json.length > 600_000) return@post finish("failed", "ai_too_long")
+        val request = JSONObject(json)
+        val model = File(request.getString("path")).canonicalFile
+        val own = File(app.applicationInfo.dataDir).canonicalPath + File.separator
+        if (!model.path.startsWith(own) || !model.name.endsWith(".litertlm") || !model.isFile) {
+          return@post finish("failed", "ai_bad_request")
+        }
+        asking = true
+        val data = Bundle()
+        data.putString("path", model.path)
+        data.putBoolean("gpu", request.optBoolean("gpu"))
+        data.putString("messages", request.getJSONArray("messages").toString())
+        if (engine != null) send(data) else {
+          waiting = data
+          if (!bound) bound = app.bindService(Intent(app, AssistantService::class.java), connection, Context.BIND_AUTO_CREATE)
+          if (!bound) finish("failed", "ai_engine")
+        }
+      } catch (error: Exception) {
+        android.util.Log.w("ScaleNote", "the question could not be passed on", error)
+        finish("failed", "ai_engine")
+      }
+    }
+  }
+
+  @JavascriptInterface
+  fun cancel() {
+    main.post { tellEngine(AssistantService.CANCEL) }
+  }
+
+  // Switched off: the model leaves memory and the engine's process ends.
+  @JavascriptInterface
+  fun off() {
+    main.post {
+      tellEngine(AssistantService.OFF)
+      unbind()
+      if (asking) finish("failed", "ai_stopped")
+    }
+  }
+
+  private fun send(data: Bundle) {
+    val message = Message.obtain(null, AssistantService.ASK)
+    message.data = data
+    message.replyTo = answers
+    try {
+      engine?.send(message)
+    } catch (error: Exception) {
+      finish("failed", "ai_engine")
+    }
+  }
+
+  private fun tellEngine(what: Int) {
+    try {
+      engine?.send(Message.obtain(null, what))
+    } catch (error: Exception) {
+      android.util.Log.w("ScaleNote", "the engine did not hear", error)
+    }
+  }
+
+  private fun unbind() {
+    if (bound) {
+      try {
+        app.unbindService(connection)
+      } catch (error: Exception) {
+        android.util.Log.w("ScaleNote", "the engine was already gone", error)
+      }
+    }
+    bound = false
+    engine = null
+    waiting = null
+  }
+
+  private fun finish(kind: String, text: String) {
+    asking = false
+    tell(kind, text)
+  }
+
+  // The kind is one of three fixed words; the text is quoted, so it is data and never code.
+  private fun tell(kind: String, text: String) {
+    val call = "window.__scalenoteAssistant && window.__scalenoteAssistant('" + kind + "'," + JSONObject.quote(text) + ")"
+    webView.post { webView.evaluateJavascript(call, null) }
+  }
+}
+`;
+}
+
+// The engine's process. It holds one model, answers one question at a time, and ends itself when
+// it has not been used for a while or Android runs short of memory: ending the process is the
+// sure way to give a model's memory back.
+export function assistantServiceSource(pkg) {
+  return `package ${pkg}
+
+import android.app.Service
+import android.content.ComponentCallbacks2
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.MessageCallback
+import org.json.JSONArray
+import java.io.File
+import java.util.concurrent.Executors
+import com.google.ai.edge.litertlm.Message as Said
+
+class AssistantService : Service() {
+  private val worker = Executors.newSingleThreadExecutor()
+  private val main = Handler(Looper.getMainLooper())
+  private var engine: Engine? = null
+  private var loaded = ""
+  @Volatile private var conversation: Conversation? = null
+  @Volatile private var busy = false
+  private val idle = Runnable { if (!busy) end() }
+
+  private val questions = Messenger(Handler(Looper.getMainLooper()) { message ->
+    when (message.what) {
+      ASK -> ask(message.data, message.replyTo)
+      CANCEL -> cancel()
+      OFF -> end()
+    }
+    true
+  })
+
+  override fun onBind(intent: Intent): IBinder = questions.binder
+
+  override fun onUnbind(intent: Intent): Boolean {
+    end()
+    return false
+  }
+
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    if (!busy && level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) end()
+  }
+
+  private fun end() {
+    // This process holds nothing but the engine, so ending it loses nothing.
+    android.os.Process.killProcess(android.os.Process.myPid())
+  }
+
+  private fun cancel() {
+    try {
+      conversation?.cancelProcess()
+    } catch (error: Exception) {
+      android.util.Log.w("ScaleNote", "the answer could not be stopped", error)
+    }
+  }
+
+  private fun ask(data: Bundle, reply: Messenger?) {
+    if (reply == null) return
+    if (busy) return send(reply, FAILED, "ai_busy")
+    busy = true
+    main.removeCallbacks(idle)
+    worker.execute {
+      try {
+        answer(data, reply)
+      } catch (error: Throwable) {
+        // The error only: never the question or a page.
+        android.util.Log.w("ScaleNote", "the engine failed: " + error.javaClass.simpleName)
+        finish(reply, FAILED, "ai_engine")
+      }
+    }
+  }
+
+  private fun answer(data: Bundle, reply: Messenger) {
+    val path = data.getString("path") ?: return finish(reply, FAILED, "ai_bad_request")
+    load(path, data.getBoolean("gpu"))
+    // The messages are: the instructions, the earlier turns, and the question last.
+    val messages = JSONArray(data.getString("messages"))
+    val text = { i: Int -> messages.getJSONObject(i).getString("text") }
+    val earlier = (1 until messages.length() - 1).map { i ->
+      if (messages.getJSONObject(i).getString("role") == "user") Said.user(text(i)) else Said.model(text(i))
+    }
+    conversation?.close()
+    val talk = engine!!.createConversation(
+      ConversationConfig(systemInstruction = Contents.of(text(0)), initialMessages = earlier),
+    )
+    conversation = talk
+    talk.sendMessageAsync(
+      text(messages.length() - 1),
+      object : MessageCallback {
+        override fun onMessage(message: Said) {
+          val words = message.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
+          if (words.isNotEmpty()) send(reply, PIECE, words)
+        }
+
+        override fun onDone() = finish(reply, DONE, "")
+
+        override fun onError(throwable: Throwable) {
+          // Pressing Stop also arrives here.
+          val stopped = throwable is java.util.concurrent.CancellationException
+          finish(reply, FAILED, if (stopped) "ai_stopped" else "ai_engine")
+        }
+      },
+    )
+  }
+
+  // The graphics chip is much faster where it works. Where it does not, the engine can end the
+  // whole process, which no code can catch: so a note is left before trying, and a phone that
+  // still has the note next time uses the processor.
+  private fun load(path: String, gpu: Boolean) {
+    if (engine != null && loaded == path) return
+    conversation?.close()
+    conversation = null
+    engine?.close()
+    engine = null
+    val note = File(filesDir, "assistant-gpu-" + File(path).name)
+    if (gpu && !note.exists()) {
+      note.createNewFile()
+      try {
+        engine = start(path, Backend.GPU())
+      } catch (error: Exception) {
+        android.util.Log.w("ScaleNote", "the graphics chip was not usable: " + error.javaClass.simpleName)
+      }
+      // It worked, so it is tried again next time. A failure keeps the note.
+      if (engine != null) note.delete()
+    }
+    if (engine == null) engine = start(path, Backend.CPU())
+    loaded = path
+  }
+
+  private fun start(path: String, backend: Backend): Engine {
+    val started = Engine(EngineConfig(modelPath = path, backend = backend, maxNumTokens = 4096, cacheDir = cacheDir.path))
+    started.initialize()
+    return started
+  }
+
+  private fun finish(reply: Messenger, what: Int, text: String) {
+    busy = false
+    main.removeCallbacks(idle)
+    main.postDelayed(idle, IDLE_MS)
+    send(reply, what, text)
+  }
+
+  private fun send(reply: Messenger, what: Int, text: String) {
+    val message = Message.obtain(null, what)
+    message.data = Bundle().apply { putString("text", text) }
+    try {
+      reply.send(message)
+    } catch (error: Exception) {
+      android.util.Log.w("ScaleNote", "the answer had nowhere to go", error)
+    }
+  }
+
+  companion object {
+    const val ASK = 1
+    const val CANCEL = 2
+    const val OFF = 3
+    const val PIECE = 4
+    const val DONE = 5
+    const val FAILED = 6
+    private const val IDLE_MS = 5L * 60 * 1000
+  }
+}
+`;
+}
+
 // `tauri android init` writes Tauri's own launcher icons into the generated project and does not
 // use the ones in src-tauri/icons/android, so the app showed the Tauri logo. The ScaleNote icons
 // are copied over them. Files with the same name are replaced; the rest of the project is left alone.
@@ -674,7 +1049,13 @@ async function main() {
   await writeFile(path.join(path.dirname(activity), "NetworkBridge.kt"), networkBridgeSource(pkg));
   await writeFile(path.join(path.dirname(activity), "ShareBridge.kt"), shareBridgeSource(pkg));
   const gradle = path.join("src-tauri", "gen", "android", "app", "build.gradle.kts");
-  await writeFile(gradle, patchGradle(await readFile(gradle, "utf8")));
+  await writeFile(path.join(path.dirname(activity), "AssistantBridge.kt"), assistantBridgeSource(pkg));
+  await writeFile(path.join(path.dirname(activity), "AssistantService.kt"), assistantServiceSource(pkg));
+  await writeFile(gradle, patchEngineDependency(patchGradle(await readFile(gradle, "utf8"))));
+  const rootGradle = path.join("src-tauri", "gen", "android", "build.gradle.kts");
+  await writeFile(rootGradle, patchRootGradle(await readFile(rootGradle, "utf8")));
+  const buildSrc = path.join("src-tauri", "gen", "android", "buildSrc", "build.gradle.kts");
+  await writeFile(buildSrc, patchBuildSrc(await readFile(buildSrc, "utf8")));
   await writeFile(path.join("src-tauri", "gen", "android", "app", "proguard-scalenote.pro"), keepRules(pkg));
   console.log("patched", gradle);
   await mkdir(path.join(root, "res", "xml"), { recursive: true });

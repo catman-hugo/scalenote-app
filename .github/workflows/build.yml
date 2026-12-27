@@ -42,6 +42,11 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # The update check refuses a list that is too big; this says so long before it happens.
+      - if: matrix.os == 'ubuntu-22.04'
+        run: node scripts/check-release-list.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
       # "--with-deps" fetches system packages with apt, and the runner's package mirror sometimes does
       # not answer (it failed this way repeatedly). The runner image already carries what Chromium
       # needs, so if apt fails the browser is installed on its own and the tests decide.

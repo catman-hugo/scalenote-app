@@ -88,6 +88,8 @@ function paintedFrom(animation, d, attrs, width) {
     h: animation && animation.h,
     paper: d && d.canvas && d.canvas.paper,
     page: d && d.canvas && d.canvas.page,
+    lineAcross: d && d.canvas && d.canvas.lineAcross,
+    lineDown: d && d.canvas && d.canvas.lineDown,
     show: attrs.show,
     fps: attrs.fps,
     width,

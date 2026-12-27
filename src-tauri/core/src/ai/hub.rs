@@ -40,7 +40,7 @@ pub struct Repo {
     pub repo: String,
     pub revision: String,
     pub licence: String,
-    /// The publisher asks for an account first, which ScaleNote does not do.
+    /// The publisher asks people to sign in and accept terms first.
     pub gated: bool,
     /// Smallest first.
     pub files: Vec<RemoteFile>,
@@ -152,38 +152,90 @@ pub fn parse_repo(repo: &str, info: &Value, tree: &Value) -> Option<Repo> {
     })
 }
 
-/// Fetches a small JSON answer. `https_only` is off only in tests.
-pub fn get_json(url: &str, https_only: bool) -> Option<Value> {
+// ---------- signing in ----------
+//
+// Signing in is a "user access token" the person makes on Hugging Face's website. ScaleNote
+// never asks for the password. The token is kept by the app (never in the notes folder), is
+// never put into anything a model reads, and is only ever sent to Hugging Face itself.
+
+/// True for something shaped like a token, so nothing else can end up in a request header.
+pub fn valid_token(token: &str) -> bool {
+    matches!(token.strip_prefix("hf_"), Some(rest) if (10..=200).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+/// The sign-in header for `url`: only for Hugging Face's own address. Its downloads are sent on
+/// to other servers, which must not get it (see the redirect setting where requests are made).
+pub fn auth_header(url: &str, token: Option<&str>) -> Option<String> {
+    token.filter(|t| valid_token(t) && url.starts_with(SITE)).map(|t| format!("Bearer {t}"))
+}
+
+/// The account name in Hugging Face's answer about a token. A token that can change the account
+/// is refused: reading is all that downloading needs.
+pub fn parse_account(reply: &Value) -> Result<String, &'static str> {
+    let name = reply.get("name").and_then(Value::as_str).filter(|n| step(n)).ok_or("ai_hub")?;
+    match reply.pointer("/auth/accessToken/role").and_then(Value::as_str) {
+        Some("read" | "fineGrained") => Ok(name.to_string()),
+        _ => Err("ai_hf_write"),
+    }
+}
+
+/// Asks Hugging Face whose token this is.
+pub fn account(token: &str) -> Result<String, &'static str> {
+    if !valid_token(token) {
+        return Err("ai_hf_token");
+    }
+    let url = format!("{SITE}api/whoami-v2");
+    match request_json(&url, true, Some(token)) {
+        Ok(reply) => parse_account(&reply),
+        Err(401) => Err("ai_hf_token"),
+        Err(_) => Err("ai_hub"),
+    }
+}
+
+/// Fetches a small JSON answer, or the status the server refused with (0 for no usable answer).
+fn request_json(url: &str, https_only: bool, token: Option<&str>) -> Result<Value, u16> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .https_only(https_only)
         .max_redirects(5)
+        .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
         .timeout_global(Some(Duration::from_secs(30)))
         .user_agent("ScaleNote")
         .build()
         .into();
-    let response = agent.get(url).call().ok()?;
-    let mut text = Vec::new();
-    response.into_body().into_reader().take(MAX_REPLY_BYTES + 1).read_to_end(&mut text).ok()?;
-    if text.len() as u64 > MAX_REPLY_BYTES {
-        return None;
+    let mut request = agent.get(url);
+    if let Some(value) = auth_header(url, token) {
+        request = request.header("Authorization", value);
     }
-    serde_json::from_slice(&text).ok()
+    let response = request.call().map_err(|error| match error {
+        ureq::Error::StatusCode(status) => status,
+        _ => 0,
+    })?;
+    let mut text = Vec::new();
+    response.into_body().into_reader().take(MAX_REPLY_BYTES + 1).read_to_end(&mut text).map_err(|_| 0u16)?;
+    if text.len() as u64 > MAX_REPLY_BYTES {
+        return Err(0);
+    }
+    serde_json::from_slice(&text).map_err(|_| 0)
 }
 
-pub fn search(words: &str) -> Option<Vec<Found>> {
-    get_json(&search_url(words), true).map(|reply| parse_search(&reply))
+pub fn get_json(url: &str, https_only: bool, token: Option<&str>) -> Option<Value> {
+    request_json(url, https_only, token).ok()
 }
 
-pub fn open(repo: &str) -> Option<Repo> {
+pub fn search(words: &str, token: Option<&str>) -> Option<Vec<Found>> {
+    get_json(&search_url(words), true, token).map(|reply| parse_search(&reply))
+}
+
+pub fn open(repo: &str, token: Option<&str>) -> Option<Repo> {
     if !valid_repo(repo) {
         return None;
     }
-    let info = get_json(&format!("{SITE}api/models/{repo}"), true)?;
+    let info = get_json(&format!("{SITE}api/models/{repo}"), true, token)?;
     let revision = info.get("sha")?.as_str()?.to_string();
     if !hex(&revision, 40) {
         return None;
     }
-    let tree = get_json(&format!("{SITE}api/models/{repo}/tree/{revision}?recursive=true"), true)?;
+    let tree = get_json(&format!("{SITE}api/models/{repo}/tree/{revision}?recursive=true"), true, token)?;
     parse_repo(repo, &info, &tree)
 }
 
@@ -218,6 +270,9 @@ pub fn choose(repo: &Repo, path: &str, vision: bool) -> Option<Chosen> {
             licence: repo.licence.clone(),
             languages: "both".to_string(),
             think: false,
+            good_for: String::new(),
+            phone_ram: 0,
+            phone_gpu: false,
             file: local_file(file)?,
             vision: match (&repo.vision, vision) {
                 (Some(eyes), true) => Some(local_file(eyes)?),
@@ -257,6 +312,9 @@ pub fn installed(models_folder: &Path) -> Vec<Chosen> {
                     licence: text("licence")?.chars().take(40).collect(),
                     languages: "both".to_string(),
                     think: false,
+                    good_for: String::new(),
+                    phone_ram: 0,
+                    phone_gpu: false,
                     vision: entry.get("vision").and_then(read_file),
                     file,
                 },
@@ -348,6 +406,27 @@ mod tests {
         }
         assert!(valid_repo("alice/Tiny-3.5_GGUF"));
         assert!(search_url("qwen 3 & more").contains("search=qwen%203%20%26%20more&"));
+    }
+
+    #[test]
+    fn a_token_only_ever_goes_to_hugging_face() {
+        let token = "hf_abcdefghijKLMNOP123456";
+        assert_eq!(auth_header(&format!("{SITE}api/whoami-v2"), Some(token)), Some(format!("Bearer {token}")));
+        for url in ["https://github.com/a/b", "https://huggingface.co.example.local/x", "http://huggingface.co/x", "https://cdn.example.local/https://huggingface.co/"] {
+            assert_eq!(auth_header(url, Some(token)), None, "{url}");
+        }
+        for bad in ["", "hf_", "password123456", "hf_abc def ghij", "hf_abcdefghij\r\nX-Other: 1"] {
+            assert_eq!(auth_header(SITE, Some(bad)), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_reading_token_is_accepted() {
+        let reply = |role: &str| json!({"name": "alice", "auth": {"accessToken": {"role": role}}});
+        assert_eq!(parse_account(&reply("read")), Ok("alice".to_string()));
+        assert_eq!(parse_account(&reply("fineGrained")), Ok("alice".to_string()));
+        assert_eq!(parse_account(&reply("write")), Err("ai_hf_write"));
+        assert_eq!(parse_account(&json!({"name": "alice"})), Err("ai_hf_write"));
     }
 
     #[test]

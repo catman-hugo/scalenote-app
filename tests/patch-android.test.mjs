@@ -2,7 +2,7 @@
 // (the Tauri 2.12.4 template, with the example identifier used everywhere in this repository).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { patchManifest, patchActivity, patchGradle, keepRules, networkBridgeSource, apkInstallerSource, apkFileProviderSource, shareBridgeSource, APK_PATHS_XML } from "../scripts/patch-android.mjs";
+import { patchManifest, patchActivity, patchGradle, keepRules, networkBridgeSource, apkInstallerSource, apkFileProviderSource, shareBridgeSource, APK_PATHS_XML, patchEngineDependency, patchRootGradle, patchBuildSrc, assistantBridgeSource, assistantServiceSource, LITERTLM, KOTLIN } from "../scripts/patch-android.mjs";
 
 const MANIFEST = `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -265,4 +265,39 @@ test("the shrinking of the release build keeps our classes and what the page cal
   const rules = keepRules("local.example.scalenote");
   assert.match(rules, /^-keep class local\.example\.scalenote\.\*\* \{ \*; \}$/m);
   assert.match(rules, /@android\.webkit\.JavascriptInterface <methods>;/);
+});
+
+test("the engine gets its own process and may use the graphics chip, once", () => {
+  const out = patchManifest(patchManifest(MANIFEST));
+  assert.equal(out.split("AssistantService").length, 2);
+  assert.match(out, /android:process=":assistant"\s+android:exported="false"/);
+  assert.match(out, /libOpenCL\.so" android:required="false"/);
+});
+
+test("the engine is pinned and the Kotlin compiler is raised, never lowered", () => {
+  const app = patchEngineDependency("dependencies {\n}\n");
+  assert.ok(app.includes(`implementation("${LITERTLM}")`));
+  assert.equal(patchEngineDependency(app), app);
+  const line = (v) => `classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:${v}")`;
+  assert.equal(patchRootGradle(line("2.2.10")), line(KOTLIN));
+  assert.equal(patchRootGradle(line("2.10.0")), line("2.10.0"));
+  assert.throws(() => patchRootGradle("plugins {}"));
+  assert.throws(() => patchEngineDependency("android {}"));
+});
+
+test("the page can only point the engine at a model inside the app's own folder", () => {
+  const bridge = assistantBridgeSource("local.example.scalenote");
+  assert.match(bridge, /canonicalFile/);
+  assert.match(bridge, /startsWith\(own\)/);
+  assert.match(bridge, /JSONObject\.quote\(text\)/);
+  // Nothing of the engine is loaded in the app's own process.
+  assert.doesNotMatch(bridge, /litertlm\.[A-Z]/);
+  assert.match(assistantServiceSource("local.example.scalenote"), /^package local\.example\.scalenote$/m);
+});
+
+test("buildSrc names the same Kotlin compiler", () => {
+  const out = patchBuildSrc('dependencies {\n    implementation("com.android.tools.build:gradle:9.3.1")\n}\n');
+  assert.ok(out.includes(`    implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:${KOTLIN}")`));
+  assert.equal(patchBuildSrc(out), out);
+  assert.throws(() => patchBuildSrc("dependencies {}"));
 });
