@@ -12,6 +12,10 @@ Alternatives. What was not done, and why.
 Cost. What this gives up, and what it would take to undo it.
 ```
 
+## 2026-12-27: models from Hugging Face are a second, separate list
+
+The owner wants both: the project's own copies, which work without any model site, and a search of Hugging Face for everything else. The second is used only when the person asks, is marked as not checked by ScaleNote, and keeps its own list (`hub-models.json` in the app's folder). A file is accepted only with the size and SHA-256 that Hugging Face lists for one exact version.
+
 ## 2026-12-27: whether a model runs well depends on the processor's cores
 
 1.0.1 called every model over 5 GB slow without a graphics card, and the owner found 8B models run fine. The limit now rises with the number of cores, up to 7.5 GB on twelve or more. These are estimates, not measurements on each computer.

@@ -121,10 +121,13 @@
     // The assistant: a stand-in for the engine. The real rules are tested in Rust.
     ai_status: () => {
       const got = window.__ai.downloaded;
-      const model = (id, label, languages, think, size, eyes, verdict) => ({ id, label, licence: "Apache-2.0", languages, think, size, vision_size: eyes, downloaded: got.has(id), vision_downloaded: got.has(id) && window.__ai.eyes, needed: size + 7e8, verdict, needed_vision: size + eyes + 7e8, verdict_vision: verdict });
-      return { supported: true, engine_ready: got.size > 0, total_ram: 8.3e9, available_ram: 5e9, cores: 8, vram: 0, gpu: "", free_disk: 41e9, models: [model("small", "Small model", "both", true, 1.3e9, 6e8, "good"), model("dutch", "Dutch model", "nl", false, 1.7e9, 0, "good"), model("big", "Big model", "both", true, 7.1e9, 2e8, "cannot")] };
+      const model = (id, label, languages, think, size, eyes, verdict) => ({ id, label, licence: "Apache-2.0", languages, think, size, vision_size: eyes, downloaded: got.has(id), vision_downloaded: got.has(id) && window.__ai.eyes, needed: size + 7e8, verdict, needed_vision: size + eyes + 7e8, verdict_vision: verdict, repo: "" });
+      return { supported: true, engine_ready: got.size > 0, total_ram: 8.3e9, available_ram: 5e9, cores: 8, vram: 0, gpu: "", free_disk: 41e9, models: [model("small", "Small model", "both", true, 1.3e9, 6e8, "good"), model("dutch", "Dutch model", "nl", false, 1.7e9, 0, "good"), model("big", "Big model", "both", true, 7.1e9, 2e8, "cannot"), ...(window.__ai.mine || []).map((m) => ({ ...model(m.id, m.label, "both", false, 2e9, 0, "slow"), repo: m.repo }))] };
     },
     ai_download: ({ model, vision }) => { window.__ai.downloaded.add(model); window.__ai.eyes = vision; },
+    ai_search: ({ words }) => (words === "nothing" ? [] : [{ repo: "alice/Tiny-GGUF", downloads: 1200, licence: "apache-2.0" }]),
+    ai_repo: ({ repo }) => ({ repo, licence: "apache-2.0", gated: false, vision_size: 4e8, split_left_out: true, files: [{ path: "Tiny-Q4_K_M.gguf", size: 2e9, needed: 2.7e9, verdict: "good", needed_vision: 3.1e9, verdict_vision: "good" }] }),
+    ai_download_hf: ({ repo, path }) => { window.__ai.mine = [{ id: "hf-1", label: path.replace(".gguf", ""), repo }]; window.__ai.downloaded.add("hf-1"); window.__ai.eyes = true; return "hf-1"; },
     ai_import: () => { fail("ai_wrong_file"); },
     ai_remove: ({ model }) => { window.__ai.downloaded.delete(model); },
     ai_cancel: () => {},

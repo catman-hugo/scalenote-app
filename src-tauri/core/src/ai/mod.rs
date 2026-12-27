@@ -2,9 +2,11 @@
 //!
 //! Nothing in here runs until the person switches the assistant on. The model list is
 //! `models/catalog.json`, built into the program, so a model file can only ever be accepted when
-//! its size and SHA-256 are exactly the publisher's. Nothing a server says can change the list.
+//! its size and SHA-256 are exactly the publisher's. Nothing a server says can change that list.
+//! Models the person picks from Hugging Face themselves are a second list (hub.rs).
 
 pub mod chat;
+pub mod hub;
 pub mod download;
 pub mod hardware;
 pub mod notes;
@@ -15,7 +17,8 @@ use serde_json::Value;
 const CATALOG: &str = include_str!("../../../../models/catalog.json");
 
 /// Where the project keeps its own copies of the models and the engine (see
-/// .github/workflows/models.yml). Nothing is fetched from anywhere else.
+/// .github/workflows/models.yml). The built-in list is
+/// fetched from nowhere else.
 pub const DOWNLOAD_BASE: &str = "https://github.com/catman-hugo/scalenote-app/releases/download/";
 
 #[derive(Debug, Clone, PartialEq, Eq)]

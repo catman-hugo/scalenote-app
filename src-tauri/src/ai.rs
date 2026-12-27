@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use scalenote_core::ai::{self as core, chat, download, hardware, notes, runtime};
+use scalenote_core::ai::{self as core, chat, download, hardware, hub, notes, runtime};
 use scalenote_core::logger::Level;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -97,6 +97,8 @@ pub struct ModelReply {
     verdict: &'static str,
     needed_vision: u64,
     verdict_vision: &'static str,
+    /// The Hugging Face repository of a model the person picked; empty for the built-in list.
+    repo: String,
 }
 
 #[derive(Serialize)]
@@ -118,8 +120,9 @@ pub async fn ai_status(state: State<'_, AppState>, ai: State<'_, AiState>) -> Re
     let root = folder(&state);
     let ai = ai.0.clone();
     blocking(move || {
-        let list = core::catalog();
         let models_folder = root.join("models");
+        let list = hub::with_installed(core::catalog(), &models_folder);
+        let chosen = hub::installed(&models_folder);
         let engine = list.engine.as_ref().map(|e| engine_folder(&root, e));
         let _ = std::fs::create_dir_all(&root);
         let mut computer = hardware::probe(&root);
@@ -148,6 +151,7 @@ pub async fn ai_status(state: State<'_, AppState>, ai: State<'_, AiState>) -> Re
                     verdict: core::verdict(needed, &computer).code(),
                     needed_vision,
                     verdict_vision: core::verdict(needed_vision, &computer).code(),
+                    repo: chosen.iter().find(|c| c.model.id == m.id).map(|c| c.repo.clone()).unwrap_or_default(),
                 }
             })
             .collect();
@@ -180,55 +184,159 @@ pub async fn ai_download(model: String, vision: bool, app: AppHandle, state: Sta
     let turn = take_turn(&ai)?;
     let root = folder(&state);
     let result = blocking(move || {
-        let list = core::catalog();
-        let engine = list.engine.clone().ok_or_else(|| "ai_unsupported".to_string())?;
-        let entry = list.model(&model).ok_or_else(|| "ai_bad_request".to_string())?.clone();
         let models = root.join("models");
-        let target = engine_folder(&root, &engine);
-        let mut files = vec![entry.file.clone()];
-        if vision {
-            files.extend(entry.vision.clone());
+        let list = core::catalog();
+        // A model from Hugging Face is continued from the same place it started.
+        if let Some(chosen) = hub::installed(&models).into_iter().find(|c| c.model.id == model) {
+            let base = hub::download_base(&chosen.repo, &chosen.revision);
+            return install(&app, &turn, &root, &chosen.model, vision, &base, 0);
         }
-        let engine_needed = !runtime::server_path(&target).is_file();
-        let total: u64 = files.iter().map(|f| f.size).sum::<u64>() + if engine_needed { engine.size } else { 0 };
-        let missing: u64 = files.iter().filter(|f| !download::present(&models, f)).map(|f| f.size).sum();
-        std::fs::create_dir_all(&root).map_err(|_| "ai_disk".to_string())?;
-        let free = hardware::probe(&root).free_disk;
-        if free > 0 && free < missing.saturating_add(200_000_000) {
-            return Err("ai_no_space".to_string());
-        }
-        let mut shown = 0u64;
-        let mut before = 0u64;
-        let mut report = |before: u64, done: u64| {
-            let now = before + done;
-            // About two hundred messages for a whole download is enough for a smooth bar.
-            if now >= total || now.saturating_sub(shown) >= total / 200 {
-                shown = now;
-                let _ = app.emit("ai-progress", Progress { done: now, total });
-            }
-        };
-        let code = |f: download::Failure| f.code().to_string();
+        let entry = list.model(&model).ok_or_else(|| "ai_bad_request".to_string())?;
         let base = format!("{}{}/", core::DOWNLOAD_BASE, list.release);
-        let stop = &turn.0.stop;
-        if engine_needed {
-            let archives = root.join("downloads");
-            // The project's own copy first; llama.cpp's release when that is not there. Both
-            // must have the same fingerprint.
-            let upstream = "https://github.com/ggml-org/llama.cpp/releases/download/b11669/";
-            let mut got = download::fetch(&base, &archives, &engine, list.part_size, true, stop, &mut |n| report(0, n));
-            if matches!(got, Err(download::Failure::Missing | download::Failure::Network)) {
-                got = download::fetch(upstream, &archives, &engine, 0, true, stop, &mut |n| report(0, n));
-            }
-            got.map_err(code)?;
-            runtime::unpack(&archives.join(&engine.name), &target).map_err(|_| "ai_engine".to_string())?;
-            let _ = std::fs::remove_dir_all(&archives);
-            before = engine.size;
+        install(&app, &turn, &root, entry, vision, &base, list.part_size)
+    })
+    .await?;
+    if let Err(error) = &result {
+        state.logger.log(Level::Warn, &format!("assistant download failed: {error}"));
+    }
+    result
+}
+
+/// Fetches the engine when it is missing, then the model's files from `base`.
+fn install(app: &AppHandle, turn: &Turn, root: &std::path::Path, entry: &core::Model, vision: bool, base: &str, part_size: u64) -> Result<(), String> {
+    let list = core::catalog();
+    let engine = list.engine.clone().ok_or_else(|| "ai_unsupported".to_string())?;
+    let models = root.join("models");
+    let target = engine_folder(root, &engine);
+    let mut files = vec![entry.file.clone()];
+    if vision {
+        files.extend(entry.vision.clone());
+    }
+    let engine_needed = !runtime::server_path(&target).is_file();
+    let total: u64 = files.iter().map(|f| f.size).sum::<u64>() + if engine_needed { engine.size } else { 0 };
+    let missing: u64 = files.iter().filter(|f| !download::present(&models, f)).map(|f| f.size).sum();
+    std::fs::create_dir_all(root).map_err(|_| "ai_disk".to_string())?;
+    let free = hardware::probe(root).free_disk;
+    if free > 0 && free < missing.saturating_add(200_000_000) {
+        return Err("ai_no_space".to_string());
+    }
+    let mut shown = 0u64;
+    let mut before = 0u64;
+    let mut report = |before: u64, done: u64| {
+        let now = before + done;
+        // About two hundred messages for a whole download is enough for a smooth bar.
+        if now >= total || now.saturating_sub(shown) >= total / 200 {
+            shown = now;
+            let _ = app.emit("ai-progress", Progress { done: now, total });
         }
-        for file in &files {
-            download::fetch(&base, &models, file, list.part_size, true, stop, &mut |n| report(before, n)).map_err(code)?;
-            before += file.size;
+    };
+    let code = |f: download::Failure| f.code().to_string();
+    let stop = &turn.0.stop;
+    if engine_needed {
+        let archives = root.join("downloads");
+        // The project's own copy first; llama.cpp's release when that is not there. Both
+        // must have the same fingerprint.
+        let own = format!("{}{}/", core::DOWNLOAD_BASE, list.release);
+        let upstream = "https://github.com/ggml-org/llama.cpp/releases/download/b11669/";
+        let mut got = download::fetch(&own, &archives, &engine, list.part_size, true, stop, &mut |n| report(0, n));
+        if matches!(got, Err(download::Failure::Missing | download::Failure::Network)) {
+            got = download::fetch(upstream, &archives, &engine, 0, true, stop, &mut |n| report(0, n));
         }
-        Ok(())
+        got.map_err(code)?;
+        runtime::unpack(&archives.join(&engine.name), &target).map_err(|_| "ai_engine".to_string())?;
+        let _ = std::fs::remove_dir_all(&archives);
+        before = engine.size;
+    }
+    for file in &files {
+        download::fetch(base, &models, file, part_size, true, stop, &mut |n| report(before, n)).map_err(code)?;
+        before += file.size;
+    }
+    Ok(())
+}
+
+// ---------- Hugging Face ----------
+
+/// Searches Hugging Face. Only the words typed in the search box are sent.
+#[tauri::command]
+pub async fn ai_search(words: String, state: State<'_, AppState>) -> Result<Vec<hub::Found>, String> {
+    lock::refuse_if_locked(&state)?;
+    blocking(move || hub::search(&words).ok_or_else(|| "ai_hub".to_string())).await?
+}
+
+#[derive(Serialize)]
+pub struct RepoFile {
+    path: String,
+    size: u64,
+    needed: u64,
+    verdict: &'static str,
+    needed_vision: u64,
+    verdict_vision: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct RepoReply {
+    repo: String,
+    licence: String,
+    gated: bool,
+    vision_size: u64,
+    split_left_out: bool,
+    files: Vec<RepoFile>,
+}
+
+/// The files of one repository, each with how it would do on this computer.
+#[tauri::command]
+pub async fn ai_repo(repo: String, state: State<'_, AppState>, ai: State<'_, AiState>) -> Result<RepoReply, String> {
+    lock::refuse_if_locked(&state)?;
+    let root = folder(&state);
+    let ai = ai.0.clone();
+    blocking(move || {
+        let found = hub::open(&repo).ok_or_else(|| "ai_hub".to_string())?;
+        let mut computer = hardware::probe(&root);
+        let engine = core::catalog().engine.map(|e| engine_folder(&root, &e));
+        (computer.vram, computer.gpu) = match &engine {
+            Some(engine) if runtime::server_path(engine).is_file() => graphics(&ai, engine),
+            _ => hardware::system_graphics(),
+        };
+        let vision_size = found.vision.as_ref().map(|f| f.size).unwrap_or(0);
+        let files = found
+            .files
+            .iter()
+            .filter_map(|f| {
+                let chosen = hub::choose(&found, &f.path, true)?;
+                let needed = core::memory_needed(&chosen.model, false);
+                let needed_vision = core::memory_needed(&chosen.model, true);
+                Some(RepoFile {
+                    path: f.path.clone(),
+                    size: f.size,
+                    needed,
+                    verdict: core::verdict(needed, &computer).code(),
+                    needed_vision,
+                    verdict_vision: core::verdict(needed_vision, &computer).code(),
+                })
+            })
+            .collect();
+        Ok(RepoReply { repo: found.repo, licence: found.licence, gated: found.gated, vision_size, split_left_out: found.split_left_out, files })
+    })
+    .await?
+}
+
+/// Downloads a file picked from a search. Its size and fingerprint are asked for again here;
+/// nothing the window says about the file is relied on beyond its name. Returns the model's id.
+#[tauri::command]
+pub async fn ai_download_hf(repo: String, path: String, vision: bool, app: AppHandle, state: State<'_, AppState>, ai: State<'_, AiState>) -> Result<String, String> {
+    lock::refuse_if_locked(&state)?;
+    let turn = take_turn(&ai)?;
+    let root = folder(&state);
+    let result = blocking(move || {
+        let found = hub::open(&repo).ok_or_else(|| "ai_hub".to_string())?;
+        if found.gated {
+            return Err("ai_gated".to_string());
+        }
+        let chosen = hub::choose(&found, &path, vision).ok_or_else(|| "ai_bad_request".to_string())?;
+        hub::remember(&root.join("models"), &chosen).map_err(|_| "ai_disk".to_string())?;
+        let base = hub::download_base(&chosen.repo, &chosen.revision);
+        install(&app, &turn, &root, &chosen.model, vision, &base, 0)?;
+        Ok(chosen.model.id)
     })
     .await?;
     if let Err(error) = &result {
@@ -266,7 +374,8 @@ pub async fn ai_remove(model: String, state: State<'_, AppState>, ai: State<'_, 
     let turn = take_turn(&ai)?;
     let root = folder(&state);
     blocking(move || {
-        let list = core::catalog();
+        let models = root.join("models");
+        let list = hub::with_installed(core::catalog(), &models);
         let entry = list.model(&model).ok_or_else(|| "ai_bad_request".to_string())?;
         if let Ok(mut running) = turn.0.running.lock() {
             if running.as_ref().is_some_and(|r| r.model == model) {
@@ -274,9 +383,9 @@ pub async fn ai_remove(model: String, state: State<'_, AppState>, ai: State<'_, 
             }
         }
         for file in std::iter::once(&entry.file).chain(entry.vision.iter()) {
-            download::remove(&root.join("models"), file);
+            download::remove(&models, file);
         }
-        Ok(())
+        hub::forget(&models, &model).map_err(|_| "ai_disk".to_string())
     })
     .await?
 }
@@ -370,10 +479,10 @@ pub async fn ai_ask(
     let turn = take_turn(&ai)?;
     let root = folder(&state);
     let result = blocking(move || {
-        let list = core::catalog();
+        let models = root.join("models");
+        let list = hub::with_installed(core::catalog(), &models);
         let engine = list.engine.clone().ok_or_else(|| "ai_unsupported".to_string())?;
         let entry = list.model(&model).ok_or_else(|| "ai_bad_request".to_string())?;
-        let models = root.join("models");
         let eyes = if vision { entry.vision.as_ref().filter(|f| download::present(&models, f)) } else { None };
         let engine_at = engine_folder(&root, &engine);
         if !download::present(&models, &entry.file) || !runtime::server_path(&engine_at).is_file() {

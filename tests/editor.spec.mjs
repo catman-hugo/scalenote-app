@@ -13944,6 +13944,10 @@ await test("assistant: choose a model, ask about the page, and a change waits fo
   await page.keyboard.press("Escape");
   await page.click("#aiButton");
   assert.match(await page.textContent("#aiPanel .ai-warning"), /AI makes mistakes/);
+  // Without a model the panel only leads to Settings, where the choosing is.
+  assert.equal(await page.locator("#aiPanel .ai-model").count(), 0);
+  await page.click("#aiPanel >> text=Choose a model");
+  await page.waitForSelector("#settings[open] #aiModels .ai-model");
   // A Dutch-only model is left out when English is wanted too; one that cannot run says why.
   assert.equal(await page.locator('.ai-model[data-model="dutch"]').count(), 0);
   assert.match(await page.textContent('.ai-model[data-model="big"]'), /more memory than this computer has/);
@@ -13954,7 +13958,8 @@ await test("assistant: choose a model, ask about the page, and a change waits fo
   assert.equal(await page.evaluate(() => window.__ai.downloaded.size), 0);
   assert.equal(await page.textContent('.ai-model[data-model="big"] button'), "Download anyway");
   await page.click('.ai-model[data-model="small"] button');
-  await page.click('.ai-model[data-model="small"] button.primary');
+  await page.waitForSelector('.ai-model[data-model="small"] >> text=In use');
+  await page.keyboard.press("Escape");
   await page.fill("#aiQuestion", "What makes energy?");
   await page.press("#aiQuestion", "Enter");
   await page.waitForSelector(".ai-message.is-assistant >> text=An answer.");
@@ -13983,6 +13988,27 @@ await test("assistant: choose a model, ask about the page, and a change waits fo
   await page.waitForSelector(".ProseMirror >> text=The mitochondria make energy.");
 }, { files: assistantFiles });
 
+await test("assistant: a model found on Hugging Face can be downloaded and asked", async (page) => {
+  await start(page);
+  await page.click('.tree-button[data-path="Cells.md"]');
+  await openSettingsTab(page, "assistant");
+  await page.check("#aiEnabled");
+  await page.click('#aiModels [data-source="hub"]');
+  assert.match(await page.textContent("#aiModels .ai-warning"), /has not tried or checked/);
+  await page.fill("#aiSearch", "nothing");
+  await page.press("#aiSearch", "Enter");
+  await page.waitForSelector("#aiModels >> text=Nothing found.");
+  await page.fill("#aiSearch", "tiny");
+  await page.press("#aiSearch", "Enter");
+  await page.click('.ai-model[data-repo="alice/Tiny-GGUF"] >> text=Show files');
+  await page.click('.ai-model[data-file="Tiny-Q4_K_M.gguf"] button');
+  await page.waitForSelector('.ai-model[data-model="hf-1"] >> text=In use');
+  await page.keyboard.press("Escape");
+  await page.click("#aiButton");
+  await page.waitForSelector("#aiQuestion");
+  assert.match(await page.textContent("#aiPanel"), /Using Tiny-Q4_K_M/);
+}, { files: assistantFiles });
+
 if (shots) {
   for (const scheme of ["light", "dark"]) {
     const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, colorScheme: scheme });
@@ -13994,13 +14020,19 @@ if (shots) {
     await page.click('.tree-button[data-path="Cells.md"]');
     await openSettingsTab(page, "assistant");
     await page.check("#aiEnabled");
+    await page.waitForSelector(".ai-model");
     await page.screenshot({ path: `${shots}/v101-${scheme}-1-settings.png` });
+    await page.click('#aiModels [data-source="hub"]');
+    await page.fill("#aiSearch", "tiny");
+    await page.press("#aiSearch", "Enter");
+    await page.click("text=Show files");
+    await page.waitForSelector(".ai-model[data-file]");
+    await page.screenshot({ path: `${shots}/v101-${scheme}-2-huggingface.png` });
+    await page.click('#aiModels [data-source="own"]');
+    await page.click('.ai-model[data-model="small"] button');
+    await page.waitForSelector('.ai-model[data-model="small"] >> text=In use');
     await page.keyboard.press("Escape");
     await page.click("#aiButton");
-    await page.waitForSelector(".ai-model");
-    await page.screenshot({ path: `${shots}/v101-${scheme}-2-models.png` });
-    await page.click('.ai-model[data-model="small"] button');
-    await page.click('.ai-model[data-model="small"] button.primary');
     await page.fill("#aiQuestion", "What makes energy?");
     await page.press("#aiQuestion", "Enter");
     await page.waitForSelector(".ai-message.is-assistant >> text=An answer.");
