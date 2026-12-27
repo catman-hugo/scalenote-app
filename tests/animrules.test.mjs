@@ -50,7 +50,7 @@ test("a drawing without animations is written exactly as before (an older app ke
 
 test("an older app sees format 7 as newer, so it saves nothing over the steps", () => {
   // The rule since format 6 (main.js): a "newer" drawing is shown read-only and never written.
-  assert.deepEqual(parseCanvas(JSON.stringify({ format: 8, items: [] })), { problem: "newer" });
+  assert.deepEqual(parseCanvas(JSON.stringify({ format: 9, items: [] })), { problem: "newer" });
   // Animations in a file that says it is older were not written by that version: ignored.
   assert.deepEqual(parseCanvas(JSON.stringify({ format: 6, items: [], animations: [ANIM] })).canvas.animations, []);
 });

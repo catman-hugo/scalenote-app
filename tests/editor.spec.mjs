@@ -5412,7 +5412,7 @@ await test("a drawing that cannot be read is shown but never changed or saved ov
 }, ctxOpts);
 
 await test("a drawing from a newer version is read-only with its own message", async (page) => {
-  await canvasVault(page, '{"format":8,"items":[]}');
+  await canvasVault(page, '{"format":9,"items":[]}');
   await openCanvas(page);
   assert.match(await page.locator(".canvas-problem").innerText(), /newer version/);
 }, ctxOpts);
@@ -6154,11 +6154,52 @@ const themeBackground = (page) => page.evaluate(() => getComputedStyle(document.
 const closeTo = (a, b, tolerance = 3) => a.every((v, i) => Math.abs(v - b[i]) <= tolerance);
 const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
+await test("canvas: the paper lines take their own colours, and the sheet shows no focus frame", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await menuPick(page, "paper", "Grid, large squares");
+  await page.click('.canvas-toolbar [data-menu="paper"]');
+  assert.equal(await page.locator(".canvas-line-popup:visible").count(), 0, "the colours are folded away");
+  const pick = async (line, colour) => {
+    const panel = page.locator('.canvas-menu[data-menu="paper"]');
+    if (!(await panel.isVisible())) await page.click('.canvas-toolbar [data-menu="paper"]');
+    await page.click(`.canvas-line-button[data-line="${line}"]`);
+    assert.equal(await page.locator(".canvas-line-popup:visible").count(), 1, "one box at a time");
+    await page.click(`.canvas-line-popup:visible [data-colour="${colour}"]`);
+  };
+  if (shots) await page.screenshot({ path: `${shots}/v103-paper-menu.png` });
+  await pick("lineAcross", "green");
+  await pick("lineDown", "red");
+  await waitSaved(page);
+  const saved = await savedDrawing(page);
+  assert.deepEqual([saved.format, saved.lineAcross, saved.lineDown], [8, "green", "red"]);
+  await page.waitForTimeout(100);
+  const down = await sheetProfile(page, "row", 54);
+  const [r, g] = down.pixels[Math.round(down.lines[0] * down.ratio)];
+  assert.ok(r > g + 40, "the vertical lines are red");
+  const across = await sheetProfile(page, "column", 54);
+  const [r2, g2] = across.pixels[Math.round(across.lines[0] * across.ratio)];
+  assert.ok(g2 > r2 + 40, "the horizontal lines are green");
+  await page.click('.canvas-toolbar [data-menu="paper"]');
+  await page.click('.canvas-line-button[data-line="lineAcross"]');
+  if (shots) await page.screenshot({ path: `${shots}/v103-line-colours.png` });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForTimeout(200);
+  if (shots) await page.screenshot({ path: `${shots}/v103-line-colours-dark.png` });
+  await page.click('.canvas-line-popup:visible [data-colour="none"]');
+  await waitSaved(page);
+  assert.equal((await savedDrawing(page)).lineAcross, undefined, "back to the paper's own colour");
+  await page.keyboard.press("Tab");
+  await page.focus(".canvas-surface");
+  await page.keyboard.press("p");
+  assert.equal(await page.locator(".canvas-surface").evaluate((node) => getComputedStyle(node).outlineStyle), "none");
+}, ctxOpts);
+
 await test("the paper menu has none, four rule lines and four grids; a choice is drawn, saved with the drawing, kept on reopening and undone", async (page) => {
   await canvasVault(page);
   await openCanvas(page);
   await page.click('.canvas-toolbar [data-menu="paper"]');
-  const labels = await page.locator('.canvas-menu[data-menu="paper"] button').evaluateAll((nodes) => nodes.map((n) => n.getAttribute("aria-label")));
+  const labels = await page.locator('.canvas-menu[data-menu="paper"] .canvas-paper').evaluateAll((nodes) => nodes.map((n) => n.getAttribute("aria-label")));
   assert.deepEqual(labels, [
     "No lines", "Rule lines, closest together", "Rule lines, close", "Rule lines, wide", "Rule lines, widest",
     "Grid, smallest squares", "Grid, small squares", "Grid, large squares", "Grid, largest squares",
@@ -8348,7 +8389,7 @@ await test("the sheet keeps the ink when something is drawn on the canvas, and t
 }, ctxOpts);
 
 await test("a drawing from a newer version is read-only for ink, and the file is left alone", async (page) => {
-  const saved = '{"format":8,"items":[],"ink":[]}\n';
+  const saved = '{"format":9,"items":[],"ink":[]}\n';
   await inkVault(page, saved);
   await startInk(page);
   assert.equal(await page.locator('.ink-bar button[aria-label="Pen"]').isDisabled(), true);
@@ -9357,7 +9398,7 @@ await test("two /canvas blocks on a page are two different regions", async (page
 
 await test("a drawing that cannot be changed gets no new region, and says so", async (page) => {
   await start(page);
-  await blockVault(page, '{"format":8,"items":[]}', "text\n");
+  await blockVault(page, '{"format":9,"items":[]}', "text\n");
   await page.click(".note-body p");
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
@@ -9366,7 +9407,7 @@ await test("a drawing that cannot be changed gets no new region, and says so", a
   await page.keyboard.press("Enter");
   await page.waitForSelector(".toast");
   assert.equal(await page.locator(".canvas-block").count(), 0);
-  assert.equal(await page.evaluate(() => window.__mock.canvases.get("Sketch.md")), '{"format":8,"items":[]}');
+  assert.equal(await page.evaluate(() => window.__mock.canvases.get("Sketch.md")), '{"format":9,"items":[]}');
 });
 
 await test("drawing on the full canvas keeps the regions, and shows the block's new lines", async (page) => {

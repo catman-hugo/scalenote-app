@@ -19,7 +19,7 @@ import { openContextMenu } from "./contextmenu.js";
 import {
   DEFAULT_PEN_WIDTH, DrawingHistory, HIGHLIGHT_FACTOR, parseWidth, widthText, LIMITS, MARGIN_X, NOTE, PAGE_COLOURS, PAPERS, PEN_COLOURS, PEN_WIDTHS, SHAPES, nearestWidthStop, snapToGrid,
   arrowHead, boundsOf, boxOf, canAddItem, canMove, drawnWidth, ellipseOutline, emptyCanvas, tidyStroke,
-  itemsInLoop, itemsTouched, moveAnchor, moveItem, noteTextHeight, pageFill, paperInks, paperLayout, snappedShift, widthAt, wrapText,
+  itemsInLoop, itemsTouched, moveAnchor, moveItem, noteTextHeight, pageFill, paperInks, readableInk, LINE_KEYS, paperLayout, snappedShift, widthAt, wrapText,
   frameHit,
   draggedFrame,
   FRAME_LIMITS,
@@ -341,7 +341,11 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
   // The paper (lines behind the drawing) and the page colour belong to the drawing, not to the app,
   // so they are saved with it and can be undone.
   const paperButton = menuButton(t.paper, () => icon("paper"));
-  paperButton.addEventListener("click", () => toggleMenu("paper"));
+  paperButton.addEventListener("click", () => {
+    closeLinePopups();
+    refreshLineSwatches();
+    toggleMenu("paper");
+  });
   const paperButtons = {};
   const paperChoice = (name) => {
     const button = toggleButton(t.papers[name], () => setSetting("paper", name));
@@ -351,11 +355,73 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     paperButtons[name] = button;
     return button;
   };
+  // The colour of the horizontal and of the vertical lines. Each shows only the colour in use; a
+  // press opens the pen colours in a small box of its own, so the paper menu stays short.
+  const lineRows = {};
+  function closeLinePopups() {
+    for (const row of Object.values(lineRows)) {
+      row.popup.hidden = true;
+      row.button.setAttribute("aria-expanded", "false");
+    }
+  }
+  const lineChoice = (key) => {
+    const label = t.lineNames[key];
+    const holder = make("div", "canvas-line-colour");
+    const popup = make("div", "canvas-menu canvas-line-popup");
+    popup.setAttribute("role", "group");
+    popup.setAttribute("aria-label", label);
+    popup.hidden = true;
+    const button = make("button", "canvas-menu-row canvas-line-button");
+    button.type = "button";
+    button.dataset.line = key;
+    button.setAttribute("aria-haspopup", "true");
+    button.setAttribute("aria-expanded", "false");
+    const swatch = make("span", "canvas-swatch");
+    button.append(swatch, make("span", "", label));
+    button.addEventListener("click", () => {
+      const open = popup.hidden;
+      closeLinePopups();
+      popup.hidden = !open;
+      button.setAttribute("aria-expanded", String(open));
+    });
+    const choices = {};
+    for (const name of ["none", ...PEN_COLOURS]) {
+      const choice = toggleButton(name === "none" ? t.defaultColour : t.colours[name], () => setSetting(key, name));
+      choice.dataset.colour = name;
+      if (name === "none") {
+        choice.classList.add("canvas-menu-row");
+        choice.textContent = t.defaultColour;
+      } else {
+        choice.classList.add("canvas-colour");
+        choice.append(make("span", `canvas-swatch pen-${name}`));
+      }
+      choices[name] = choice;
+      popup.append(choice);
+    }
+    holder.append(button, popup);
+    lineRows[key] = { button, popup, swatch, choices };
+    return holder;
+  };
+  // The small dots show what is really painted on this page: the paper's own colour when nothing
+  // was chosen, and a dark colour made lighter on a dark page.
+  function refreshLineSwatches() {
+    readColours();
+    const fill = pageFill(state.canvas.page, state.background);
+    const own = paperInks(fill);
+    for (const [key, row] of Object.entries(lineRows)) {
+      const name = state.canvas[key] || "none";
+      const fallback = key === "lineDown" && paperLayout(state.canvas.paper)?.kind === "rule" ? own.margin : own.line;
+      row.swatch.style.background = name === "none" ? fallback : readableInk(state.colours[name], fill);
+      for (const [choice, button] of Object.entries(row.choices)) button.setAttribute("aria-pressed", String(name === choice));
+    }
+  }
   makeMenu("paper", t.paper, paperButton, [
     make("p", "canvas-menu-heading", t.ruleLines),
     ...PAPERS.slice(0, 5).map(paperChoice),
     make("p", "canvas-menu-heading", t.gridLines),
     ...PAPERS.slice(5).map(paperChoice),
+    make("p", "canvas-menu-heading", t.lineColours),
+    ...LINE_KEYS.map(lineChoice),
   ]);
 
   const pageButton = menuButton(t.pageColour, () => make("span", "canvas-page-swatch"));
@@ -479,9 +545,10 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
       button.disabled = state.readOnly;
     }
     refreshPageSwatches();
+    refreshLineSwatches();
     widthSlider.disabled = state.readOnly;
     widthBox.disabled = state.readOnly;
-    for (const button of [...Object.values(paperButtons), ...Object.values(pageButtons)]) button.disabled = state.readOnly;
+    for (const button of [...Object.values(paperButtons), ...Object.values(pageButtons), ...Object.values(lineRows).map((row) => row.button)]) button.disabled = state.readOnly;
     fingerButton.setAttribute("aria-pressed", String(state.fingerDraws));
     fingerButton.disabled = state.readOnly;
     undoButton.disabled = state.readOnly || !state.history.canUndo;
@@ -789,7 +856,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     const live = g && g.kind === "pen" && g.stroke.tool === "highlighter" ? g.stroke : null;
     painter.items(list, { live, noteBox, hideText: (note) => Boolean(state.editing && state.editing.item === note) });
   }
-  const paintPaper = (screen) => painter.paper(state.canvas.paper, state.view, screen);
+  const paintPaper = (screen) => painter.paper(state.canvas.paper, state.view, screen, state.canvas);
 
   function paintSelection() {
     const around = boundsOf(state.selection);
@@ -935,11 +1002,12 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
     else animation.steps = animation.steps.map((one, i) => (i === step ? { ...one, items } : one));
     state.page.paper = state.canvas.paper;
     state.page.page = state.canvas.page;
+    for (const key of LINE_KEYS) state.page[key] = state.canvas[key];
   }
 
   // Shows the current step (or the background) for drawing, after moving or an undo.
   function showLayer() {
-    state.canvas = { items: layerOnSheet(), paper: state.page.paper, page: state.page.page, ink: [], frames: [], animations: [] };
+    state.canvas = { items: layerOnSheet(), paper: state.page.paper, page: state.page.page, lineAcross: state.page.lineAcross, lineDown: state.page.lineDown, ink: [], frames: [], animations: [] };
     state.selection = [];
     state.frameSel = null;
     drawToolbar();

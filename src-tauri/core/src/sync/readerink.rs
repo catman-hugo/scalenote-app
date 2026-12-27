@@ -27,7 +27,7 @@ const MAX_POINTS_PER_STROKE: usize = 5_000;
 const MAX_TOTAL_POINTS: usize = 1_000_000;
 const MAX_COORDINATE: f64 = 1_000_000.0;
 /// The newest drawing format this device writes (web/canvasrules.js `FORMAT`).
-const NEWEST_FORMAT: i64 = 7;
+const NEWEST_FORMAT: i64 = 8;
 /// The colours of the pen palette, in the order of web/canvasrules.js `PEN_COLOURS`.
 const PEN_COLOURS: [&str; 17] = [
     "red", "orange", "yellow", "lime", "green", "sky", "blue", "navy", "indigo", "purple", "raspberry", "pink", "ink", "charcoal", "grey",

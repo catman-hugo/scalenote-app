@@ -922,6 +922,9 @@ export const strings = {
     noColour: "No colour",
     ruleLines: "Rule lines",
     gridLines: "Grid lines",
+    lineColours: "Colours",
+    lineNames: { lineAcross: "Horizontal lines", lineDown: "Vertical lines" },
+    defaultColour: "Default colour",
     papers: {
       none: "No lines",
       "rule-1": "Rule lines, closest together", "rule-2": "Rule lines, close", "rule-3": "Rule lines, wide", "rule-4": "Rule lines, widest",
