@@ -94,6 +94,9 @@ const SHARE_CHECK_MS = 4000;
 // How often things shared from outside the window are looked for (a short list in Rust).
 const INCOMING_CHECK_MS = 2000;
 const isAndroid = /Android/i.test(navigator.userAgent);
+// Whether the Android app offers an engine. Asked here so that no assistant code is loaded to
+// find out.
+const hasPhoneEngine = () => typeof window.ScaleNoteAssistant?.ask === "function";
 
 const el = (id) => document.getElementById(id);
 
@@ -321,7 +324,8 @@ async function loadSettings() {
       inboxFolder: cleanInboxFolder(parsed.inboxFolder),
       quickShortcut: parsed.quickShortcut === true && !isAndroid,
       // The assistant is off unless it is switched on in Settings (computers only).
-      aiEnabled: parsed.aiEnabled === true && !isAndroid,
+      // On Android only the app has an engine; a browser there does not.
+      aiEnabled: parsed.aiEnabled === true && (!isAndroid || hasPhoneEngine()),
       assistant: cleanAssistant(parsed.assistant),
     };
   } catch (error) {
@@ -388,7 +392,7 @@ function openPageForAssistant() {
 }
 
 function assistantSettingsRows() {
-  if (isAndroid) return [];
+  if (isAndroid && !hasPhoneEngine()) return [];
   const s = strings.assistant;
   const box = document.createElement("input");
   box.type = "checkbox";
@@ -415,7 +419,7 @@ function assistantSettingsRows() {
   const row = document.createElement("label");
   row.className = "setting-row";
   row.append(textElement("span", s.setting, "setting-label"), box);
-  return [row, textElement("p", s.settingHint, "setting-hint"), textElement("p", s.disclaimer, "setting-hint"), holder];
+  return [row, textElement("p", isAndroid ? s.settingHintPhone : s.settingHint, "setting-hint"), textElement("p", s.disclaimer, "setting-hint"), holder];
 }
 
 // ---------- sync on Wi-Fi only ----------

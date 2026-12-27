@@ -117,7 +117,8 @@ fn amd_graphics() -> (u64, String) {
     (0, String::new())
 }
 
-#[cfg(target_os = "linux")]
+// Android is Linux underneath and answers both of these the same way.
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn memory() -> (u64, u64) {
     std::fs::read_to_string("/proc/meminfo").map(|text| parse_meminfo(&text)).unwrap_or((0, 0))
 }
@@ -151,12 +152,12 @@ fn memory() -> (u64, u64) {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "windows")))]
 fn memory() -> (u64, u64) {
     (0, 0)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn free_disk(folder: &Path) -> u64 {
     // `df` is part of every Linux system; -P keeps one line per disk, -k counts in KiB.
     let output = std::process::Command::new("df").arg("-Pk").arg(folder).env_remove("LD_LIBRARY_PATH").output();
@@ -188,7 +189,7 @@ fn free_disk(folder: &Path) -> u64 {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "windows")))]
 fn free_disk(_folder: &Path) -> u64 {
     0
 }

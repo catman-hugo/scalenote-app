@@ -24,7 +24,7 @@ def files(catalog):
     for system in ("linux", "windows"):
         item = engine[system]
         yield item["name"], engine["upstream"] + item["name"], item["size"], item["sha256"]
-    for model in catalog["models"]:
+    for model in catalog["models"] + catalog.get("phoneModels", []):
         for item in (model["file"], model["vision"]):
             if item:
                 url = f"https://huggingface.co/{model['repo']}/resolve/{model['revision']}/{item['name']}"
