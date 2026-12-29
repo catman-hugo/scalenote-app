@@ -4,7 +4,8 @@
 
 use super::channel::Channel;
 use super::identity::Identity;
-use super::service::{ping, should_listen, EventKind, Service};
+use super::hex;
+use super::service::{ping, should_listen, EventKind, JoinState, Service};
 use super::SyncError;
 use std::fs;
 use std::io::{Read, Write};
@@ -320,4 +321,81 @@ fn a_paired_devices_tailscale_address_from_its_greeting_is_kept_and_an_unpaired_
     assert_eq!(restarted.status().peers[0].tailscale, "100.101.102.103");
     assert!(restarted.remove_peer(&bob_id).expect("remove"));
     assert!(!fs::read_to_string(dir_a.0.join("sync-tailscale.txt")).expect("file").contains("100.101.102.103"));
+}
+
+/// A home server: a service with joining on and an (empty) folder.
+fn server(dir: &Dir, first_device: bool) -> (Service, String) {
+    let service = device(dir, "Home server");
+    let notes = dir.0.join("server-notes");
+    std::fs::create_dir_all(&notes).expect("folder");
+    service.set_vault(Some(notes));
+    service.allow_joining(first_device).expect("joining");
+    let address = format!("127.0.0.1:{}", service.status().listening_port.expect("a server listens"));
+    (service, address)
+}
+
+#[test]
+fn a_new_server_takes_the_first_device_and_that_one_lets_the_next_in() {
+    let (server_dir, first_dir, second_dir) = (Dir::new("s1"), Dir::new("s2"), Dir::new("s3"));
+    let (server, address) = server(&server_dir, true);
+    assert!(server.is_new_server());
+    let first = device(&first_dir, "alice-laptop");
+    assert_eq!(first.ask_to_join(&address, None).expect("ask"), JoinState::Paired("Home-server".into()));
+    assert!(!server.is_new_server());
+
+    let second = device(&second_dir, "alice-phone");
+    let JoinState::Waiting(number) = second.ask_to_join(&address, None).expect("ask") else { panic!("should wait") };
+    assert_eq!(second.poll_join().expect("poll"), JoinState::Waiting(number.clone()));
+    let requests = first.join_requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!((requests[0].name.as_str(), requests[0].number.as_str()), ("alice-phone", number.as_str()));
+    assert!(first.answer_join(&requests[0].server, &requests[0].id, true).expect("answer"));
+    assert_eq!(second.poll_join().expect("poll"), JoinState::Paired("Home-server".into()));
+    assert_eq!(server.status().peers.len(), 2);
+    assert!(first.join_requests().is_empty());
+}
+
+#[test]
+fn a_refused_device_stays_out_and_a_stranger_cannot_answer() {
+    let (server_dir, first_dir, second_dir) = (Dir::new("r1"), Dir::new("r2"), Dir::new("r3"));
+    let (server, address) = server(&server_dir, true);
+    let first = device(&first_dir, "alice-laptop");
+    first.ask_to_join(&address, None).expect("ask");
+    let second = device(&second_dir, "bob-phone");
+    assert!(matches!(second.ask_to_join(&address, None).expect("ask"), JoinState::Waiting(_)));
+    // The one asking is not paired, so it cannot let itself in.
+    let server_id = hex::encode(&server.public_key_for_test());
+    assert!(second.answer_join(&server_id, "00", true).is_err());
+    let requests = first.join_requests();
+    assert!(first.answer_join(&requests[0].server, &requests[0].id, false).expect("answer"));
+    assert_eq!(second.poll_join().expect("poll"), JoinState::Refused);
+    assert_eq!(server.status().peers.len(), 1);
+}
+
+#[test]
+fn a_server_with_notes_or_with_first_device_off_wants_the_code() {
+    let (server_dir, joiner_dir) = (Dir::new("n1"), Dir::new("n2"));
+    let (off, address) = server(&server_dir, false);
+    let joiner = device(&joiner_dir, "bob-phone");
+    assert_eq!(joiner.ask_to_join(&address, None).expect("ask"), JoinState::NeedsCode);
+    assert!(off.status().peers.is_empty());
+
+    let other = Dir::new("n3");
+    let (full, address) = server(&other, true);
+    std::fs::write(other.0.join("server-notes/note.md"), "private").expect("note");
+    assert!(!full.is_new_server());
+    assert_eq!(joiner.ask_to_join(&address, None).expect("ask"), JoinState::NeedsCode);
+}
+
+#[test]
+fn a_server_that_was_paired_once_is_never_new_again() {
+    let (server_dir, first_dir, second_dir) = (Dir::new("o1"), Dir::new("o2"), Dir::new("o3"));
+    let (server, address) = server(&server_dir, true);
+    let first = device(&first_dir, "alice-laptop");
+    first.ask_to_join(&address, None).expect("ask");
+    let id = server.status().peers[0].id.clone();
+    server.remove_peer(&id).expect("remove");
+    assert!(!server.is_new_server());
+    let second = device(&second_dir, "bob-phone");
+    assert_eq!(second.ask_to_join(&address, None).expect("ask"), JoinState::NeedsCode);
 }

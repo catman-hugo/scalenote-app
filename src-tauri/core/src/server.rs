@@ -11,6 +11,8 @@
 use crate::sync::device;
 use crate::sync::identity::{self, FileSecretStore};
 use crate::sync::service::Service;
+use crate::sync::serverfind::{self, Responder};
+use std::net::SocketAddr;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -39,6 +41,8 @@ pub struct Config {
     pub data_dir: PathBuf,
     /// How this server shows up on the paired devices.
     pub device_name: String,
+    /// Whether a new server lets in the first device that asks, without a code (sync/service/joining.rs).
+    pub first_device: bool,
     pub vaults: Vec<VaultConfig>,
 }
 
@@ -73,6 +77,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
     let mut device_name = device::clean_name("Home server");
     let mut vaults: Vec<VaultConfig> = Vec::new();
     let mut current: Option<Pending> = None;
+    let mut first_device = true;
 
     fn finish(current: &mut Option<Pending>, vaults: &mut Vec<VaultConfig>) -> Result<(), String> {
         if let Some(p) = current.take() {
@@ -104,6 +109,13 @@ pub fn parse(text: &str) -> Result<Config, String> {
         match (&mut current, key) {
             (None, "data_dir") => data_dir = Some(absolute(value, number)?),
             (None, "name") => device_name = device::clean_name(value),
+            (None, "first_device") => {
+                first_device = match value {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err(format!("line {number}: first_device is on or off")),
+                }
+            }
             (Some(vault), "folder") => vault.folder = Some(absolute(value, number)?),
             (Some(vault), "inbox") => vault.inbox = Some(absolute(value, number)?),
             (Some(vault), "port") => vault.port = Some(value.parse::<u16>().ok().filter(|p| *p >= 1024).ok_or_else(|| format!("line {number}: the port must be a number from 1024 to 65535"))?),
@@ -129,7 +141,7 @@ pub fn parse(text: &str) -> Result<Config, String> {
             return Err(format!("the port {} is used by two vaults", vault.port));
         }
     }
-    Ok(Config { data_dir, device_name, vaults })
+    Ok(Config { data_dir, device_name, first_device, vaults })
 }
 
 fn absolute(value: &str, line: usize) -> Result<PathBuf, String> {
@@ -252,6 +264,8 @@ struct Running {
 /// All vaults of one server, each with its own service.
 pub struct Runner {
     running: Vec<Running>,
+    /// Answers "is there a server here?" for as long as it lives (sync/serverfind.rs).
+    responder: Option<Responder>,
 }
 
 impl Runner {
@@ -266,7 +280,17 @@ impl Runner {
                 Err(reason) => problems.push(format!("vault \"{}\" did not start: {reason}", vault.name)),
             }
         }
-        (Runner { running }, problems)
+        (Runner { running, responder: None }, problems)
+    }
+
+    /// Lets the app on a phone or computer find this server. Separate from `start`, because
+    /// there is one port for the whole computer.
+    pub fn answer_searches(&mut self) -> Result<(), String> {
+        let offers: Vec<_> = self.running.iter().map(|r| r.service.offer_source()).collect();
+        let listen = SocketAddr::from(([0, 0, 0, 0], serverfind::PORT));
+        let (responder, _) = Responder::start(listen, move || offers.iter().filter_map(|offer| offer()).collect()).map_err(|e| format!("devices cannot find this server by themselves (UDP port {}): {e}", serverfind::PORT))?;
+        self.responder = Some(responder);
+        Ok(())
     }
 
     pub fn names(&self) -> Vec<String> {
@@ -349,7 +373,13 @@ fn start_one(config: &Config, vault: &VaultConfig) -> Result<Running, String> {
     let shown = device::clean_name(&format!("{} ({})", config.device_name, vault.name));
     let service = Service::on_port(&dir, identity, &shown, settings.enabled, vault.port).map_err(|e| format!("its sync service did not start: {}", e.code()))?;
     service.set_vault(Some(vault.folder.clone()));
+    service.allow_joining(config.first_device).map_err(|e| format!("its sync service did not start: {}", e.code()))?;
     Ok(Running { name: vault.name.clone(), folder: vault.folder.clone(), inbox: vault.inbox.clone(), dir, service })
+}
+
+/// The names of the devices paired with a vault and the day each was paired, for the terminal.
+pub fn paired_devices(config: &Config, vault: &VaultConfig) -> Result<Vec<(String, String)>, String> {
+    crate::sync::service::read_paired(&config.data_dir.join(&vault.name)).map_err(|e| format!("cannot read the list of paired devices: {}", e.code()))
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {

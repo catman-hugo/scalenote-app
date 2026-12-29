@@ -5,6 +5,7 @@
 //!   scalenote-server run   --config FILE        run until stopped (this is what the system starts)
 //!   scalenote-server check --config FILE        read the config and check the folders, change nothing
 //!   scalenote-server pair  --config FILE NAME   open pairing for one vault and print the code
+//!   scalenote-server devices --config FILE NAME list the devices paired with one vault
 
 use scalenote_core::server::{self, Config, Runner, PAIR_CODE, PAIR_REQUEST};
 use scalenote_core::sync::service::local_address_hint;
@@ -12,7 +13,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "Usage:\n  scalenote-server run   --config FILE\n  scalenote-server check --config FILE\n  scalenote-server pair  --config FILE VAULT\n";
+const USAGE: &str = "Usage:\n  scalenote-server run   --config FILE\n  scalenote-server check --config FILE\n  scalenote-server pair  --config FILE VAULT\n  scalenote-server devices --config FILE VAULT\n";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -33,6 +34,7 @@ fn run_command(args: &[String]) -> Result<(), String> {
         "run" if extra.is_empty() => run(&load(&config_path)?),
         "check" if extra.is_empty() => check(&config_path),
         "pair" if extra.len() == 1 => pair(&load(&config_path)?, &extra[0]),
+        "devices" if extra.len() == 1 => devices(&load(&config_path)?, &extra[0]),
         _ => Err(format!("unknown or incomplete command.\n{USAGE}")),
     }
 }
@@ -76,7 +78,7 @@ fn run(config: &Config) -> Result<(), String> {
     server::prepare_data_dir(&config.data_dir)?;
     // Checked before it was made (see run_command) and once more now that it exists.
     server::check_folders(config)?;
-    let (runner, problems) = Runner::start(config);
+    let (mut runner, problems) = Runner::start(config);
     for problem in &problems {
         eprintln!("{problem}");
     }
@@ -84,6 +86,10 @@ fn run(config: &Config) -> Result<(), String> {
         return Err("no vault could start".into());
     }
     log(&format!("started: {}", runner.names().join(", ")));
+    // Without this the server still works; devices then need its address typed.
+    if let Err(problem) = runner.answer_searches() {
+        eprintln!("{problem}");
+    }
     // The server never starts a sync itself: it only answers. Your devices start every sync (by
     // themselves once they have synced once, or with Sync now), so there is no sync timer here.
     let mut last_inbox = Instant::now();
@@ -99,6 +105,18 @@ fn run(config: &Config) -> Result<(), String> {
             }
         }
     }
+}
+
+fn devices(config: &Config, name: &str) -> Result<(), String> {
+    let vault = config.vaults.iter().find(|v| v.name == name).ok_or_else(|| format!("there is no vault called \"{name}\" in the config"))?;
+    let paired = server::paired_devices(config, vault)?;
+    if paired.is_empty() {
+        println!("No device is paired with vault \"{name}\".");
+    }
+    for (device, added) in paired {
+        println!("{device}  (paired {added})");
+    }
+    Ok(())
 }
 
 fn pair(config: &Config, name: &str) -> Result<(), String> {
