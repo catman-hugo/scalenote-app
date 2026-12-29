@@ -105,6 +105,8 @@ pub struct ModelReply {
     /// graphics chip.
     path: String,
     gpu_file: bool,
+    /// A phone model that takes pictures without a second file.
+    sees: bool,
 }
 
 #[derive(Serialize)]
@@ -124,7 +126,7 @@ pub struct StatusReply {
 }
 
 #[tauri::command]
-pub async fn ai_status(state: State<'_, AppState>, ai: State<'_, AiState>) -> Result<StatusReply, String> {
+pub async fn ai_status(app: AppHandle, state: State<'_, AppState>, ai: State<'_, AiState>) -> Result<StatusReply, String> {
     lock::refuse_if_locked(&state)?;
     let root = folder(&state);
     let ai = ai.0.clone();
@@ -155,6 +157,7 @@ pub async fn ai_status(state: State<'_, AppState>, ai: State<'_, AiState>) -> Re
                 ModelReply {
                     path: if phone && downloaded { models_folder.join(&m.file.name).to_string_lossy().into_owned() } else { String::new() },
                     gpu_file: m.phone_gpu,
+                    sees: m.phone_sees,
                     id: m.id.clone(),
                     label: m.label.clone(),
                     licence: m.licence.clone(),
@@ -184,7 +187,7 @@ pub async fn ai_status(state: State<'_, AppState>, ai: State<'_, AiState>) -> Re
             vram: computer.vram,
             gpu: computer.gpu,
             free_disk: computer.free_disk,
-            account: sign_in(&data_dir).map(|s| s.0).unwrap_or_default(),
+            account: sign_in(&app, &data_dir).map(|s| s.0).unwrap_or_default(),
             models,
         }
     })
@@ -211,7 +214,7 @@ pub async fn ai_download(model: String, vision: bool, app: AppHandle, state: Sta
         // A model from Hugging Face is continued from the same place it started.
         if let Some(chosen) = hub::installed(&models).into_iter().find(|c| c.model.id == model) {
             let base = hub::download_base(&chosen.repo, &chosen.revision);
-            let saved = sign_in(&data_dir);
+            let saved = sign_in(&app, &data_dir);
             return install(&app, &turn, &root, &chosen.model, vision, &base, 0, saved.as_ref().map(|s| s.1.as_str()));
         }
         let entry = list.model(&model).ok_or_else(|| "ai_bad_request".to_string())?;
@@ -284,8 +287,8 @@ fn install(app: &AppHandle, turn: &Turn, root: &std::path::Path, entry: &core::M
 
 /// The saved sign-in as (account name, token). The token stays on this side: the window only
 /// ever hears the name.
-fn sign_in(data_dir: &std::path::Path) -> Option<(String, String)> {
-    let saved = crate::secure::make_hub_store(data_dir).load().ok()??;
+fn sign_in(app: &AppHandle, data_dir: &std::path::Path) -> Option<(String, String)> {
+    let saved = crate::secure::make_hub_store(app, data_dir).load().ok()??;
     let text = String::from_utf8(saved).ok()?;
     let (name, token) = text.split_once('\n')?;
     hub::valid_token(token).then(|| (name.to_string(), token.to_string()))
@@ -293,13 +296,13 @@ fn sign_in(data_dir: &std::path::Path) -> Option<(String, String)> {
 
 /// Checks a token with Hugging Face and keeps it. Returns the account's name.
 #[tauri::command]
-pub async fn ai_sign_in(mut token: String, state: State<'_, AppState>) -> Result<String, String> {
+pub async fn ai_sign_in(mut token: String, app: AppHandle, state: State<'_, AppState>) -> Result<String, String> {
     lock::refuse_if_locked(&state)?;
     let data_dir = state.data_dir.clone();
     blocking(move || {
         let result = hub::account(token.trim()).map_err(str::to_string).and_then(|name| {
             let mut saved = format!("{name}\n{}", token.trim());
-            let kept = crate::secure::make_hub_store(&data_dir).save(saved.as_bytes());
+            let kept = crate::secure::make_hub_store(&app, &data_dir).save(saved.as_bytes());
             saved.zeroize();
             kept.map(|()| name).map_err(|_| "ai_disk".to_string())
         });
@@ -317,12 +320,12 @@ pub fn ai_sign_out(state: State<AppState>) -> Result<(), String> {
 
 /// Searches Hugging Face. Only the words typed in the search box are sent.
 #[tauri::command]
-pub async fn ai_search(words: String, state: State<'_, AppState>) -> Result<Vec<hub::Found>, String> {
+pub async fn ai_search(words: String, app: AppHandle, state: State<'_, AppState>) -> Result<Vec<hub::Found>, String> {
     lock::refuse_if_locked(&state)?;
     let data_dir = state.data_dir.clone();
     blocking(move || {
-        let saved = sign_in(&data_dir);
-        hub::search(&words, saved.as_ref().map(|s| s.1.as_str())).ok_or_else(|| "ai_hub".to_string())
+        let saved = sign_in(&app, &data_dir);
+        hub::search(&words, saved.as_ref().map(|s| s.1.as_str()), cfg!(target_os = "android")).ok_or_else(|| "ai_hub".to_string())
     })
     .await?
 }
@@ -349,14 +352,15 @@ pub struct RepoReply {
 
 /// The files of one repository, each with how it would do on this computer.
 #[tauri::command]
-pub async fn ai_repo(repo: String, state: State<'_, AppState>, ai: State<'_, AiState>) -> Result<RepoReply, String> {
+pub async fn ai_repo(repo: String, app: AppHandle, state: State<'_, AppState>, ai: State<'_, AiState>) -> Result<RepoReply, String> {
     lock::refuse_if_locked(&state)?;
     let root = folder(&state);
     let ai = ai.0.clone();
     let data_dir = state.data_dir.clone();
     blocking(move || {
-        let saved = sign_in(&data_dir);
-        let found = hub::open(&repo, saved.as_ref().map(|s| s.1.as_str())).ok_or_else(|| "ai_hub".to_string())?;
+        let saved = sign_in(&app, &data_dir);
+        let phone = cfg!(target_os = "android");
+        let found = hub::open(&repo, saved.as_ref().map(|s| s.1.as_str()), phone).ok_or_else(|| "ai_hub".to_string())?;
         let mut computer = hardware::probe(&root);
         let engine = core::catalog().engine.map(|e| engine_folder(&root, &e));
         (computer.vram, computer.gpu) = match &engine {
@@ -371,13 +375,14 @@ pub async fn ai_repo(repo: String, state: State<'_, AppState>, ai: State<'_, AiS
                 let chosen = hub::choose(&found, &f.path, true)?;
                 let needed = core::memory_needed(&chosen.model, false);
                 let needed_vision = core::memory_needed(&chosen.model, true);
+                let judge = |needed| if phone { core::phone_verdict(&chosen.model, computer.total_ram) } else { core::verdict(needed, &computer) };
                 Some(RepoFile {
                     path: f.path.clone(),
                     size: f.size,
                     needed,
-                    verdict: core::verdict(needed, &computer).code(),
+                    verdict: judge(needed).code(),
                     needed_vision,
-                    verdict_vision: core::verdict(needed_vision, &computer).code(),
+                    verdict_vision: judge(needed_vision).code(),
                 })
             })
             .collect();
@@ -395,9 +400,9 @@ pub async fn ai_download_hf(repo: String, path: String, vision: bool, app: AppHa
     let root = folder(&state);
     let data_dir = state.data_dir.clone();
     let result = blocking(move || {
-        let saved = sign_in(&data_dir);
+        let saved = sign_in(&app, &data_dir);
         let token = saved.as_ref().map(|s| s.1.as_str());
-        let found = hub::open(&repo, token).ok_or_else(|| "ai_hub".to_string())?;
+        let found = hub::open(&repo, token, cfg!(target_os = "android")).ok_or_else(|| "ai_hub".to_string())?;
         if found.gated && token.is_none() {
             return Err("ai_gated".to_string());
         }

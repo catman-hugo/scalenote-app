@@ -25,7 +25,8 @@ export function askPhone({ path, gpu, messages }, onPiece, win = globalThis.wind
       } else if (kind === "done" || words === "ai_stopped") done(resolve, { text, speed: 0, cut_off: false });
       else done(reject, { code: words });
     };
-    bridge.ask(JSON.stringify({ path, gpu, messages: messages.map(({ role, text }) => ({ role, text })) }));
+    // Only the question itself carries pictures; earlier turns are words.
+    bridge.ask(JSON.stringify({ path, gpu, messages: messages.map(({ role, text }) => ({ role, text })), pictures: messages.at(-1)?.images?.slice(0, 2) ?? [] }));
   });
 }
 

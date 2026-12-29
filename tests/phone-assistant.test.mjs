@@ -16,11 +16,11 @@ test("a browser without the app has no engine", async () => {
   await assert.rejects(askPhone(question, () => {}, {}), { code: "ai_unsupported" });
 });
 
-test("the pieces make the answer, and only the words of a message are sent", async () => {
+test("the pieces make the answer; words are sent, and the pictures of the question only", async () => {
   const win = stand();
   const seen = [];
   const answer = askPhone(question, (words) => seen.push(words), win);
-  assert.deepEqual(win.sent[0], { path: question.path, gpu: true, messages: [{ role: "user", text: "hi" }] });
+  assert.deepEqual(win.sent[0], { path: question.path, gpu: true, messages: [{ role: "user", text: "hi" }], pictures: ["data:image/png;base64,AAAA"] });
   win.__scalenoteAssistant("piece", "Hel");
   win.__scalenoteAssistant("piece", "lo");
   win.__scalenoteAssistant("done", "");
