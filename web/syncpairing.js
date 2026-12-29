@@ -10,6 +10,7 @@ import { openConflictReview } from "./conflictreview.js";
 import { groupCode, timeLeftText } from "./syncpairrules.js";
 import { peerControls } from "./syncrun.js";
 import { readerChoices, readerPairing } from "./readerpairing.js";
+import { serverJoin } from "./serverjoin.js";
 import { strings } from "./strings.js";
 
 // The sync service keeps its times in UTC ("2026-11-25T09:15:47Z"); they are shown in this
@@ -150,6 +151,8 @@ export function pairingRows(logProblem, { onVaultChanged = async () => {}, wifi 
   // redraws of the list so an open list stays open.
   const readerPair = readerPairing({ logProblem, errorSentence, onPaired: () => refresh() });
   const readerBoxes = new Map();
+  // Finding a home server and letting new devices into one (serverjoin.js).
+  const servers = serverJoin({ logProblem, errorSentence, onPaired: () => afterSync(null) });
   // Each paired device's address line, kept so a shown address stays shown over a redraw.
   const peerAddresses = new Map();
   let pairing = false;
@@ -491,14 +494,16 @@ export function pairingRows(logProblem, { onVaultChanged = async () => {}, wifi 
   });
   joinOpen.id = "pairJoinOpen";
   const pairActions = element("div", "", "pair-actions");
-  pairActions.append(startButton, stopButton, joinOpen, readerPair.button);
+  pairActions.append(startButton, stopButton, joinOpen, servers.button, readerPair.button);
   const moreActions = element("div", "", "pair-actions");
   moreActions.append(pauseButton, conflictsButton);
 
   return [
     element("h3", s.pairHeading, "setting-heading"),
+    servers.requests,
     list,
     pairActions,
+    servers.box,
     codeBox,
     joinBox,
     ...readerPair.rows,

@@ -48,6 +48,8 @@ pub struct Model {
     pub phone_ram: u64,
     /// Phone models only: whether the file also runs on the phone's graphics chip.
     pub phone_gpu: bool,
+    /// Phone models only: the one file also takes pictures (computers use a second file, `vision`).
+    pub phone_sees: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -114,6 +116,7 @@ fn catalog_for(phone: bool) -> Catalog {
                         think: m.get("think").and_then(Value::as_bool).unwrap_or(false),
                         phone_ram: m.get("ram").and_then(Value::as_u64).unwrap_or(0),
                         phone_gpu: m.get("gpu").and_then(Value::as_bool).unwrap_or(false),
+                        phone_sees: m.get("sees").and_then(Value::as_bool).unwrap_or(false),
                         id,
                     })
                 })

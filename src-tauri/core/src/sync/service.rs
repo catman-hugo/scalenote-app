@@ -14,7 +14,9 @@
 //!   answer to one (service/sharing.rs, invite.rs); and a device whose person has a name listens
 //!   for those even with nothing paired.
 
+mod joining;
 mod sharing;
+pub use joining::{JoinRequest, JoinState, Server};
 pub use sharing::ShareResult;
 
 use super::channel::Channel;
@@ -147,6 +149,8 @@ struct State {
     open_page: Option<String>,
     /// Invitations and answers from devices that are not paired, per minute.
     limiter: super::invite::Limiter,
+    /// Devices asking to join, on a home server (joining.rs).
+    joining: joining::Joining,
 }
 
 #[derive(Default)]
@@ -162,6 +166,8 @@ struct Live {
     /// Whether it keeps the list of what both have when this device starts the sync (it said
     /// `base=1` in its greeting, 0.6.9 and later; engine.rs, `Pair::base`).
     base: bool,
+    /// Whether it is a home server that lets this device answer others who want to join.
+    takes_joiners: bool,
     /// The vault's change signature right after the last sync, and when that was.
     synced_signature: Option<u64>,
     synced_at: Option<Instant>,
@@ -207,6 +213,10 @@ struct Shared {
     session: Mutex<()>,
     /// Held while the list of shares is read, changed and saved, so two changes never undo each other.
     shares: Mutex<()>,
+    /// Held while a server decides whether a device is its first one (joining.rs).
+    first_device: Mutex<()>,
+    /// The server this device asked to join and is waiting for.
+    asked: Mutex<Option<joining::Asked>>,
     /// Gives the list of internet calendars to this person's other devices (calsync.rs). Set by
     /// the app; empty in a service that has none.
     calendars: Mutex<Option<Arc<dyn super::calsync::CalendarShare>>>,
@@ -328,6 +338,11 @@ fn record_changed(state: &mut State, kind: EventKind, name: &str, changed: usize
 
 /// Whether a device should be listening at all: sync on, and someone to talk to or a pairing
 /// in progress.
+/// The paired devices saved in a service's folder, without starting one (name and day).
+pub fn read_paired(dir: &Path) -> Result<Vec<(String, String)>> {
+    Ok(TrustList::load(&dir.join(TRUST_FILE))?.peers().iter().map(|p| (p.name.clone(), p.added.clone())).collect())
+}
+
 pub fn should_listen(enabled: bool, paired: usize, pairing_open: bool) -> bool {
     enabled && (paired > 0 || pairing_open)
 }
@@ -356,8 +371,8 @@ impl Service {
         let tailscale = AddressBook::load(&tailscale_path);
         let account_path = dir.join(ACCOUNT_FILE);
         let account = Account::load(&account_path);
-        let state = State { trust, codes: CodeBook::default(), reader_offer: None, pairing_open: false, enabled, name: clean_name(name), events: Vec::new(), vault: None, paused: false, wifi_only: HashSet::new(), on_wifi: true, live: HashMap::new(), syncing: None, folders, tailscale, account, heard: HashMap::new(), invited_from: HashMap::new(), share_addresses: HashMap::new(), share_live: HashMap::new(), open_page: None, limiter: super::invite::Limiter::default() };
-        let service = Service { shared: Arc::new(Shared { bind_ip, first_port, strict_port, identity, trust_path, folders_path, tailscale_path, account_path, dir: dir.to_path_buf(), port: std::sync::atomic::AtomicU16::new(0), route: Mutex::new(initial_route(bind_ip)), state: Mutex::new(state), connections: AtomicUsize::new(0), session: Mutex::new(()), shares: Mutex::new(()), calendars: Mutex::new(None) }), listener: Mutex::new(None), announcer: Mutex::new(None) };
+        let state = State { trust, codes: CodeBook::default(), reader_offer: None, pairing_open: false, enabled, name: clean_name(name), events: Vec::new(), vault: None, paused: false, wifi_only: HashSet::new(), on_wifi: true, live: HashMap::new(), syncing: None, folders, tailscale, account, heard: HashMap::new(), invited_from: HashMap::new(), share_addresses: HashMap::new(), share_live: HashMap::new(), open_page: None, limiter: super::invite::Limiter::default(), joining: joining::Joining::default() };
+        let service = Service { shared: Arc::new(Shared { bind_ip, first_port, strict_port, identity, trust_path, folders_path, tailscale_path, account_path, dir: dir.to_path_buf(), port: std::sync::atomic::AtomicU16::new(0), route: Mutex::new(initial_route(bind_ip)), state: Mutex::new(state), connections: AtomicUsize::new(0), session: Mutex::new(()), shares: Mutex::new(()), first_device: Mutex::new(()), asked: Mutex::new(None), calendars: Mutex::new(None) }), listener: Mutex::new(None), announcer: Mutex::new(None) };
         service.refresh()?;
         Ok(service)
     }
@@ -1211,6 +1226,10 @@ fn may_listen(shared: &Shared) -> bool {
     // A person with a name may be sent invitations and answers to them (0.6.4).
     let sharing = state.account.is_set();
     let reader_open = state.reader_offer.as_ref().is_some_and(|o| o.is_open(Instant::now()));
+    // A home server always listens: a new device has to be able to ask to join.
+    if state.enabled && state.joining.allowed {
+        return true;
+    }
     should_listen(state.enabled, state.trust.peers().len() + usize::from(sharing), reader_open || (state.pairing_open && state.codes.is_open(Instant::now())))
 }
 
@@ -1239,6 +1258,9 @@ fn trust_peer(shared: &Shared, peer: Peer) -> Result<()> {
     // Saved first: if the file cannot be written, nobody is trusted that is not on disk.
     updated.save(&shared.trust_path)?;
     state.trust = updated;
+    if state.joining.allowed {
+        joining::mark_claimed(shared);
+    }
     // A new pairing belongs to the folder open now. With none open it is tied at its first sync.
     if let Some(root) = state.vault.clone() {
         if state.folders.tie(peer.public, &root) {
@@ -1383,7 +1405,8 @@ pub fn is_older(theirs: &str, ours: &str) -> bool {
 fn greeting(shared: &Shared) -> String {
     let port = shared.port.load(Ordering::Relaxed);
     let account = lock(&shared.state).account.greeting_part();
-    format!("{APP_VERSION}{}{account} shares=1 base=1", tailscale::greeting_part((port != 0).then_some(port)))
+    let joins = if lock(&shared.state).joining.allowed { " joins=1" } else { "" };
+    format!("{APP_VERSION}{}{account} shares=1 base=1{joins}", tailscale::greeting_part((port != 0).then_some(port)))
 }
 
 /// Reads a greeting from a paired device: its version, and its Tailscale address if it sent one.
@@ -1403,6 +1426,7 @@ fn read_hello(shared: &Shared, key: [u8; KEY_LEN], raw: &[u8]) {
         }
         live.shares = text.split_whitespace().any(|part| part == "shares=1");
         live.base = text.split_whitespace().any(|part| part == "base=1");
+        live.takes_joiners = text.split_whitespace().any(|part| part == "joins=1");
     }
     Service::keep_tailscale(shared, key, address);
     // A device without an account takes the one of its paired device (account.rs).
@@ -1477,6 +1501,8 @@ fn handle_connection(shared: &Shared, stream: TcpStream) -> Result<()> {
                 }
             }
         }
+        Some(joining::KIND_JOIN_ASK | joining::KIND_JOIN_POLL) => joining::serve_stranger(shared, &mut channel, &first, remote),
+        Some(joining::KIND_JOIN_LIST | joining::KIND_JOIN_DECIDE) if trusted && !is_reader && lock(&shared.state).joining.allowed => joining::serve_paired(shared, &mut channel, &first),
         Some(KIND_HELLO) if trusted => {
             read_hello(shared, remote, &first[1..]);
             let mut answer = vec![KIND_HELLO_ACK];

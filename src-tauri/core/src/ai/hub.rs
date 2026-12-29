@@ -71,14 +71,29 @@ fn licence(tags: Option<&Value>) -> String {
         .to_string()
 }
 
+/// The end of the file names the engine reads: a phone's engine has its own format.
+fn ending(phone: bool) -> &'static str {
+    if phone {
+        ".litertlm"
+    } else {
+        ".gguf"
+    }
+}
+
+/// Phone files made for one maker's chip, for web pages or for other systems: they do not run here.
+fn for_elsewhere(name: &str) -> bool {
+    ["web", "intel", "tensor", "qualcomm", "coreai", "mac", "npu", "mediatek", "mtk"].iter().any(|word| name.split(['-', '_', '.']).any(|part| part.starts_with(word)))
+}
+
 /// The address of a search. Only models in the format the engine reads.
-pub fn search_url(words: &str) -> String {
+pub fn search_url(words: &str, phone: bool) -> String {
     let words: String = words.trim().chars().take(100).collect();
     let encoded: String = words
         .bytes()
         .map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_') { (b as char).to_string() } else { format!("%{b:02X}") })
         .collect();
-    format!("{SITE}api/models?search={encoded}&filter=gguf&sort=downloads&direction=-1&limit=30")
+    let format = if phone { "litert-lm" } else { "gguf" };
+    format!("{SITE}api/models?search={encoded}&filter={format}&sort=downloads&direction=-1&limit=30")
 }
 
 pub fn parse_search(reply: &Value) -> Vec<Found> {
@@ -105,7 +120,8 @@ fn remote_file(entry: &Value) -> Option<RemoteFile> {
     let lfs = entry.get("lfs")?;
     let sha256 = lfs.get("oid")?.as_str()?;
     let size = lfs.get("size")?.as_u64()?;
-    let ok = path.split('/').all(step) && path.to_ascii_lowercase().ends_with(".gguf") && hex(sha256, 64) && size > 0 && size <= MAX_FILE_BYTES;
+    let lower = path.to_ascii_lowercase();
+    let ok = path.split('/').all(step) && (lower.ends_with(".gguf") || lower.ends_with(".litertlm")) && hex(sha256, 64) && size > 0 && size <= MAX_FILE_BYTES;
     ok.then(|| RemoteFile { path: path.to_string(), size, sha256: sha256.to_ascii_lowercase() })
 }
 
@@ -118,7 +134,7 @@ fn split(path: &str) -> bool {
 }
 
 /// Reads a repository from its description and its file list.
-pub fn parse_repo(repo: &str, info: &Value, tree: &Value) -> Option<Repo> {
+pub fn parse_repo(repo: &str, info: &Value, tree: &Value, phone: bool) -> Option<Repo> {
     let revision = info.get("sha")?.as_str()?;
     if !valid_repo(repo) || !hex(revision, 40) {
         return None;
@@ -128,6 +144,9 @@ pub fn parse_repo(repo: &str, info: &Value, tree: &Value) -> Option<Repo> {
     let mut split_left_out = false;
     for file in tree.as_array()?.iter().filter_map(remote_file) {
         let name = file.path.rsplit('/').next().unwrap_or_default().to_ascii_lowercase();
+        if !name.ends_with(ending(phone)) || (phone && for_elsewhere(&name)) {
+            continue;
+        }
         if split(&name) {
             split_left_out = true;
         } else if name.contains("mmproj") {
@@ -222,11 +241,11 @@ pub fn get_json(url: &str, https_only: bool, token: Option<&str>) -> Option<Valu
     request_json(url, https_only, token).ok()
 }
 
-pub fn search(words: &str, token: Option<&str>) -> Option<Vec<Found>> {
-    get_json(&search_url(words), true, token).map(|reply| parse_search(&reply))
+pub fn search(words: &str, token: Option<&str>, phone: bool) -> Option<Vec<Found>> {
+    get_json(&search_url(words, phone), true, token).map(|reply| parse_search(&reply))
 }
 
-pub fn open(repo: &str, token: Option<&str>) -> Option<Repo> {
+pub fn open(repo: &str, token: Option<&str>, phone: bool) -> Option<Repo> {
     if !valid_repo(repo) {
         return None;
     }
@@ -236,7 +255,7 @@ pub fn open(repo: &str, token: Option<&str>) -> Option<Repo> {
         return None;
     }
     let tree = get_json(&format!("{SITE}api/models/{repo}/tree/{revision}?recursive=true"), true, token)?;
-    parse_repo(repo, &info, &tree)
+    parse_repo(repo, &info, &tree, phone)
 }
 
 /// Where a repository's files are downloaded from, at the exact version that was listed.
@@ -252,6 +271,16 @@ pub struct Chosen {
     pub revision: String,
 }
 
+/// A rough idea of the memory, in GB as phones are sold, a chosen phone file asks for: the file,
+/// the engine's working space and what Android keeps for itself.
+fn phone_ram(file: &FileSpec) -> u64 {
+    if file.name.ends_with(".litertlm") {
+        (file.size + 2_700_000_000).div_ceil(1_000_000_000)
+    } else {
+        0
+    }
+}
+
 fn local_file(file: &RemoteFile) -> Option<FileSpec> {
     let name = file.path.rsplit('/').next()?;
     // The start of the fingerprint keeps two files with the same name apart.
@@ -263,17 +292,19 @@ fn local_file(file: &RemoteFile) -> Option<FileSpec> {
 pub fn choose(repo: &Repo, path: &str, vision: bool) -> Option<Chosen> {
     let file = repo.files.iter().find(|f| f.path == path)?;
     let name = path.rsplit('/').next()?;
+    let local = local_file(file)?;
     Some(Chosen {
         model: Model {
             id: format!("hf-{}", &file.sha256[..16]),
-            label: name.trim_end_matches(".gguf").to_string(),
+            label: name.trim_end_matches(".gguf").trim_end_matches(".litertlm").to_string(),
             licence: repo.licence.clone(),
             languages: "both".to_string(),
             think: false,
             good_for: String::new(),
-            phone_ram: 0,
+            phone_ram: phone_ram(&local),
             phone_gpu: false,
-            file: local_file(file)?,
+            phone_sees: false,
+            file: local,
             vision: match (&repo.vision, vision) {
                 (Some(eyes), true) => Some(local_file(eyes)?),
                 _ => None,
@@ -313,8 +344,9 @@ pub fn installed(models_folder: &Path) -> Vec<Chosen> {
                     languages: "both".to_string(),
                     think: false,
                     good_for: String::new(),
-                    phone_ram: 0,
+                    phone_ram: phone_ram(&file),
                     phone_gpu: false,
+                    phone_sees: false,
                     vision: entry.get("vision").and_then(read_file),
                     file,
                 },
@@ -387,7 +419,7 @@ mod tests {
             lfs("../escape.gguf", 5, "3"),
             {"type": "file", "path": "README.md", "size": 10},
         ]);
-        parse_repo("alice/Tiny-GGUF", &info, &tree).expect("repository")
+        parse_repo("alice/Tiny-GGUF", &info, &tree, false).expect("repository")
     }
 
     #[test]
@@ -400,12 +432,23 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_is_offered_only_files_its_engine_runs() {
+        let info = json!({"sha": "a".repeat(40), "tags": []});
+        let tree = json!([lfs("Tiny_int4.litertlm", 500, "b"), lfs("Tiny-web.litertlm", 500, "c"), lfs("Tiny_Google_Tensor_G5.litertlm", 500, "d"), lfs("Tiny_mac_gpu.litertlm", 500, "e"), lfs("Tiny-Q4.gguf", 500, "f")]);
+        let found = parse_repo("alice/Tiny", &info, &tree, true).expect("repository");
+        assert_eq!(found.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["Tiny_int4.litertlm"]);
+        let chosen = choose(&found, "Tiny_int4.litertlm", false).expect("chosen");
+        assert_eq!((chosen.model.label.as_str(), chosen.model.phone_ram), ("Tiny_int4", 3));
+        assert!(search_url("x", true).contains("filter=litert-lm"));
+    }
+
+    #[test]
     fn names_that_could_leave_their_place_are_refused() {
         for bad in ["alice", "alice/..", "../bob", "alice/b/c", "alice/x?y=1", "alice/x#y", ""] {
             assert!(!valid_repo(bad), "{bad}");
         }
         assert!(valid_repo("alice/Tiny-3.5_GGUF"));
-        assert!(search_url("qwen 3 & more").contains("search=qwen%203%20%26%20more&"));
+        assert!(search_url("qwen 3 & more", false).contains("search=qwen%203%20%26%20more&"));
     }
 
     #[test]

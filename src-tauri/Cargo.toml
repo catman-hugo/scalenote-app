@@ -1,6 +1,6 @@
 [package]
 name = "scalenote"
-version = "1.0.3"
+version = "1.0.4"
 license = "AGPL-3.0-or-later"
 description = "ScaleNote: a local-first markdown note app."
 edition = "2021"
@@ -36,6 +36,8 @@ zeroize = "=1.8.2"
 # Turns the time of a reminder into the date the phone's alarm system wants (reminders.rs). Already
 # part of the build through the notification plugin; named here so the version cannot drift.
 [target.'cfg(target_os = "android")'.dependencies]
+# Calls the Kotlin that uses the Keystore (src/secure.rs). The version wry already uses.
+jni = "=0.21.1"
 time = { version = "=0.3.55", default-features = false }
 
 # The system's secure storage for the sync key. Windows only for now (Credential Manager);

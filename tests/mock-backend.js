@@ -121,8 +121,8 @@
     // The assistant: a stand-in for the engine. The real rules are tested in Rust.
     ai_status: () => {
       const got = window.__ai.downloaded;
-      const model = (id, label, languages, think, size, eyes, verdict) => ({ id, label, licence: "Apache-2.0", languages, think, size, vision_size: eyes, downloaded: got.has(id), vision_downloaded: got.has(id) && window.__ai.eyes, needed: size + 7e8, verdict, needed_vision: size + eyes + 7e8, verdict_vision: verdict, repo: "" });
-      return { supported: true, account: window.__ai.account || "", engine_ready: got.size > 0, total_ram: 8.3e9, available_ram: 5e9, cores: 8, vram: 0, gpu: "", free_disk: 41e9, models: [model("small", "Small model", "both", true, 1.3e9, 6e8, "good"), model("dutch", "Dutch model", "nl", false, 1.7e9, 0, "good"), model("big", "Big model", "both", true, 7.1e9, 2e8, "cannot"), ...(window.__ai.mine || []).map((m) => ({ ...model(m.id, m.label, "both", false, 2e9, 0, "slow"), repo: m.repo }))] };
+      const model = (id, label, languages, think, size, eyes, verdict) => ({ id, label, licence: "Apache-2.0", languages, think, size, vision_size: eyes, downloaded: got.has(id), vision_downloaded: got.has(id) && window.__ai.eyes, sees: !!window.__ai.phone && id === "small", path: "/data/" + id + ".litertlm", gpu_file: false, needed: size + 7e8, verdict, needed_vision: size + eyes + 7e8, verdict_vision: verdict, repo: "" });
+      return { phone: !!window.__ai.phone, supported: true, account: window.__ai.account || "", engine_ready: got.size > 0, total_ram: 8.3e9, available_ram: 5e9, cores: 8, vram: 0, gpu: "", free_disk: 41e9, models: [model("small", "Small model", "both", true, 1.3e9, 6e8, "good"), model("dutch", "Dutch model", "nl", false, 1.7e9, 0, "good"), model("big", "Big model", "both", true, 7.1e9, 2e8, "cannot"), ...(window.__ai.mine || []).map((m) => ({ ...model(m.id, m.label, "both", false, 2e9, 0, "slow"), repo: m.repo }))] };
     },
     ai_download: ({ model, vision }) => { window.__ai.downloaded.add(model); window.__ai.eyes = vision; },
     ai_search: ({ words }) => (words === "nothing" ? [] : [{ repo: "alice/Tiny-GGUF", downloads: 1200, licence: "apache-2.0" }]),
@@ -458,6 +458,25 @@
       if (window.__failFind) fail(window.__failFind);
       window.__finds = (window.__finds || 0) + 1;
       return window.__nearby || [];
+    },
+    // Home servers: the rules are tested in Rust; here only the screen is driven.
+    sync_find_servers: ({ host }) => {
+      window.__serverLooks = [...(window.__serverLooks || []), host];
+      return window.__servers || [];
+    },
+    sync_ask_join: ({ address, id }) => {
+      window.__asks = [...(window.__asks || []), { address, id }];
+      return window.__askReply || { state: "waiting", detail: "123456" };
+    },
+    sync_poll_join: () => window.__pollReply || { state: "waiting", detail: "123456" },
+    sync_cancel_join: () => {
+      window.__joinCancels = (window.__joinCancels || 0) + 1;
+    },
+    sync_join_requests: () => window.__joinRequests || [],
+    sync_answer_join: ({ server, id, allow }) => {
+      window.__joinAnswers = [...(window.__joinAnswers || []), { server, id, allow }];
+      window.__joinRequests = [];
+      return true;
     },
     // Stand-ins for the sync itself. The real rules (plans, conflicts, trash, limits) are tested in
     // Rust with two real services and real folders; here the screens are driven with fixed answers.

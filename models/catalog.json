@@ -380,6 +380,160 @@
     "size": 2481831936,
     "sha256": "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415"
    },
+   "vision": null,
+   "sees": true
+  },
+  {
+   "id": "phone-ministral-3b",
+   "label": "Ministral 3 3B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": false,
+   "ram": 8,
+   "gpu": false,
+   "repo": "litert-community/Ministral-3-3B-Instruct-2512",
+   "revision": "0213a89c4ada121767dbcd19c2e7b3c1a9853e27",
+   "file": {
+    "name": "Ministral-3-3B-Instruct-2512_q4_block32_ekv4096.litertlm",
+    "size": 2342895616,
+    "sha256": "2e01bdbef438c1a57da21cfc9c040b271b563c0f77b8b7d1907a6154f962d0f1"
+   },
+   "vision": null
+  },
+  {
+   "id": "phone-qwen-4b",
+   "label": "Qwen 3.5 4B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": false,
+   "ram": 8,
+   "gpu": false,
+   "repo": "litert-community/Qwen3.5-4B",
+   "revision": "598393e9548d831df216fe6b528be305769f1119",
+   "file": {
+    "name": "Qwen3.5-4B_mixed_int4.litertlm",
+    "size": 2754166784,
+    "sha256": "878e5d1926ecc4930e24c62de43a7038edeeb0c57446231086b139892984a5fd"
+   },
+   "vision": null
+  },
+  {
+   "id": "phone-gemma-4-e4b",
+   "label": "Gemma 4 E4B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": false,
+   "ram": 12,
+   "gpu": true,
+   "repo": "litert-community/gemma-4-E4B-it-litert-lm",
+   "revision": "b36a48015f01c40eb6f973fc4dd3b7e67d1f734e",
+   "file": {
+    "name": "gemma-4-E4B-it.litertlm",
+    "size": 3486040064,
+    "sha256": "5fe10535721076d52470ace26f54952b1648fbbaf5e56f707e5432a74dc5bd1d"
+   },
+   "vision": null,
+   "sees": true
+  },
+  {
+   "id": "phone-qwen3-8b",
+   "label": "Qwen3 8B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": false,
+   "ram": 12,
+   "gpu": false,
+   "repo": "litert-community/Qwen3-8B",
+   "revision": "0c83ba17db1e6dab41d400da0f3bd8e86a690e81",
+   "file": {
+    "name": "qwen3_8b_mixed_int4.litertlm",
+    "size": 4887412736,
+    "sha256": "cb4e6d0de4bbf6656d177812cf0c6a983967dedd17e7f88e84b901c3a9862a42"
+   },
+   "vision": null
+  },
+  {
+   "id": "phone-ministral-8b",
+   "label": "Ministral 3 8B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": false,
+   "gpu": false,
+   "ram": 12,
+   "repo": "litert-community/Ministral-3-8B-Instruct-2512",
+   "revision": "386cab555dd05a32ab12fbfb9b1c3ceae8e0bd82",
+   "file": {
+    "name": "Ministral-3-8B-Instruct-2512_int4.litertlm",
+    "size": 5039210496,
+    "sha256": "1a7bcdb55f762dbd695e8108160132b1ee04547422872a52bc971f9876a402f6"
+   }
+  },
+  {
+   "id": "phone-qwen-9b",
+   "label": "Qwen 3.5 9B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": false,
+   "ram": 16,
+   "gpu": false,
+   "repo": "litert-community/Qwen3.5-9B",
+   "revision": "aa524070d7d516ef52aea1099fff65a203851f02",
+   "file": {
+    "name": "Qwen3.5-9B_mixed_int4.litertlm",
+    "size": 6060425216,
+    "sha256": "52261a4bf8bf8f5a9da2a55373868da7c89fa083911ea571c71744a5d88222c4"
+   },
+   "vision": null
+  },
+  {
+   "id": "phone-ornith-9b",
+   "label": "Ornith 1.5 9B",
+   "licence": "MIT",
+   "languages": "both",
+   "think": false,
+   "gpu": false,
+   "goodFor": "code",
+   "ram": 16,
+   "repo": "litert-community/Ornith-1.5-9B",
+   "revision": "d983fc297b2d0df6cecac9404071cc3ad0a15ffd",
+   "file": {
+    "name": "Ornith-1.5-9B_mixed_int4.litertlm",
+    "size": 6060425216,
+    "sha256": "e6e1117b59b41f911d85b476019d2275463f60c55192370b4015118d377ad7f9"
+   }
+  },
+  {
+   "id": "phone-gemma-4-12b",
+   "label": "Gemma 4 12B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": false,
+   "ram": 16,
+   "gpu": false,
+   "repo": "litert-community/gemma-4-12B-it-litert-lm",
+   "revision": "605165c0f60f56592983fdf2a4a46af608ff37a0",
+   "file": {
+    "name": "gemma-4-12B-it.litertlm",
+    "size": 6883278368,
+    "sha256": "58fd31b778ca2c21c80d634fb34fc5a89d11d563a38dfd3cbf1b40dbf252a8b6"
+   },
+   "vision": null
+  },
+  {
+   "id": "phone-qwen3-14b",
+   "label": "Qwen3 14B",
+   "licence": "Apache-2.0",
+   "languages": "both",
+   "think": false,
+   "ram": 24,
+   "gpu": false,
+   "repo": "litert-community/Qwen3-14B",
+   "revision": "eecdc6c9f974afc01c73d5ee59a505a1651749a1",
+   "file": {
+    "name": "qwen3_14b_mixed_int4.litertlm",
+    "size": 8655863808,
+    "sha256": "71de7d58f1b46a3fcba2f7bb700ebcc3c3715877d9a7028d93dd1bcd89bbe946"
+   },
    "vision": null
   }
  ]

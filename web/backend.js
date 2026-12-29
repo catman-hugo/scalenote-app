@@ -167,6 +167,13 @@ export const backend = {
   syncChooseForReader: (id, path, chosen) => call("sync_choose_for_reader", { id, path, chosen }),
   syncJoin: (address, code) => call("sync_join", { address, code }),
   syncFind: () => call("sync_find"),
+  // Home servers: find them, ask to join one, and let another device in (serverjoin.js).
+  syncFindServers: (host) => call("sync_find_servers", { host }),
+  syncAskJoin: (address, id) => call("sync_ask_join", { address, id }),
+  syncPollJoin: () => call("sync_poll_join"),
+  syncCancelJoin: () => call("sync_cancel_join"),
+  syncJoinRequests: () => call("sync_join_requests"),
+  syncAnswerJoin: (server, id, allow) => call("sync_answer_join", { server, id, allow }),
   syncRemovePeer: (id) => call("sync_remove_peer", { id }),
   // What a sync with a paired device would do, without doing it.
   syncCompare: (id) => call("sync_compare", { id }),

@@ -31,6 +31,7 @@ pub mod manifest;
 pub mod pairing;
 pub mod plan;
 pub mod reader;
+pub mod serverfind;
 pub mod readerink;
 pub mod manager;
 pub mod service;

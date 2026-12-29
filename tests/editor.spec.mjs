@@ -10102,6 +10102,45 @@ await test("the Sync tab shows the paired devices first, then the pair buttons; 
   }
 }, { settings: existingUser({ updates: false }) });
 
+await test("a home server can be found and joined, and a paired device lets another one in", async (page) => {
+  await page.waitForSelector("#newNote");
+  await page.evaluate(() => {
+    window.__servers = [{ id: "ab", name: "home-alice", address: "192.168.1.9:47821", paired: false, fresh: false }];
+    window.__joinRequests = [{ server: "cd", serverName: "home-alice", id: "ef", name: "bob-phone", number: "654321" }];
+  });
+  await openSettingsTab(page, "sync");
+  await page.waitForSelector("#joinRequests >> text=654321");
+  if (shots) {
+    for (const scheme of ["light", "dark"]) {
+      await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), scheme);
+      await page.screenshot({ path: `${shots}/v104-${scheme}-join-request.png` });
+    }
+  }
+  await page.click('#joinRequests button:text-is("Allow")');
+  await page.waitForSelector("#joinRequests .join-request", { state: "detached" });
+  assert.deepEqual(await page.evaluate(() => window.__joinAnswers), [{ server: "cd", id: "ef", allow: true }]);
+  await page.click("#serverOpen");
+  await page.click("#serverList >> text=Connect");
+  await page.waitForSelector("#serverMessage >> text=123456");
+  assert.deepEqual(await page.evaluate(() => window.__asks), [{ address: "192.168.1.9:47821", id: "ab" }]);
+  if (shots) {
+    for (const scheme of ["light", "dark"]) {
+      await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), scheme);
+      await page.locator("#serverBox").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${shots}/v104-${scheme}-server.png` });
+    }
+  }
+  await page.evaluate(() => (window.__pollReply = { state: "paired", detail: "home-alice" }));
+  await page.waitForSelector("#serverMessage >> text=Paired with home-alice.");
+  assert.equal(await page.isHidden("#serverCancel"), true);
+  // Nothing answered: the person can type a name.
+  await page.evaluate(() => (window.__servers = []));
+  await page.fill("#serverHost", "example.local");
+  await page.press("#serverHost", "Enter");
+  await page.waitForSelector("#serverMessage >> text=No server answered");
+  assert.equal(await page.evaluate(() => window.__serverLooks.at(-1)), "example.local");
+}, { settings: existingUser({ updates: false }) });
+
 await test("Settings has tabs: Look first, one tab shown at a time, arrow keys move between them, and the last tab is remembered", async (page) => {
   await page.waitForSelector("#newNote");
   await page.click("#openSettings");
@@ -14133,6 +14172,58 @@ await test("assistant: a model found on Hugging Face can be downloaded and asked
   await page.waitForSelector("#aiQuestion");
   assert.match(await page.textContent("#aiPanel"), /Using Tiny-Q4_K_M/);
 }, { files: assistantFiles });
+
+// A stand-in for Android's engine: it answers with data in a code fence, as small models do.
+const phoneEngine = () => {
+  window.__ai.phone = true;
+  window.__phoneAsked = [];
+  window.ScaleNoteAssistant = {
+    ask: (json) => {
+      window.__phoneAsked.push(JSON.parse(json));
+      setTimeout(() => {
+        window.__scalenoteAssistant("piece", window.__ai.answer);
+        window.__scalenoteAssistant("done", "");
+      }, 20);
+    },
+    cancel: () => {},
+    off: () => {},
+  };
+};
+
+await test("assistant on a phone: its own list and Hugging Face, and a change waits for Accept", async (page) => {
+  await start(page);
+  await page.click('.tree-button[data-path="Cells.md"]');
+  await page.click("#toggle");
+  await openSettingsTab(page, "assistant");
+  await page.check("#aiEnabled");
+  await page.waitForSelector("#aiModels .ai-model");
+  assert.match(await page.textContent('.ai-model[data-model="small"]'), /Sees pictures/);
+  assert.match(await page.textContent('.ai-model[data-model="big"]'), /more memory than this phone has.*A large model for a phone/s);
+  if (shots) await page.screenshot({ path: `${shots}/v104-phone-models.png` });
+  await page.click('#aiModels [data-source="hub"]');
+  await page.waitForSelector("#aiToken");
+  if (shots) await page.screenshot({ path: `${shots}/v104-phone-hub.png` });
+  await page.click('#aiModels [data-source="own"]');
+  await page.click('.ai-model[data-model="small"] button');
+  await page.waitForSelector('.ai-model[data-model="small"] >> text=In use');
+  await page.keyboard.press("Escape");
+  await page.click("#scrim", { position: { x: 380, y: 400 } });
+  await page.click("#aiButton");
+  await page.check("text=Suggest a change to this page");
+  const change = { reply: "Fixed the spelling.", action: "replace", find: "The mitocondria make enrgy.", text: "The mitochondria make energy." };
+  await page.evaluate((c) => { window.__ai.answer = "```json\n" + JSON.stringify(c) + "\n```"; }, change);
+  await page.fill("#aiQuestion", "Fix the spelling");
+  await page.press("#aiQuestion", "Enter");
+  await page.waitForSelector("#aiProposal[open]");
+  const asked = await page.evaluate(() => window.__phoneAsked[0]);
+  assert.match(asked.messages[0].text, /one JSON object/);
+  assert.deepEqual(asked.pictures, []);
+  assert.equal((await files(page))["Cells.md"], assistantFiles["Cells.md"], "nothing changes before Accept");
+  if (shots) await page.screenshot({ path: `${shots}/v104-phone-change.png` });
+  await page.click("#aiProposal button.primary");
+  await page.waitForSelector("#aiProposal", { state: "hidden" });
+  assert.equal((await files(page))["Cells.md"], "The mitochondria make energy.\n\nSecond line stays.\n");
+}, { files: assistantFiles, viewport: { width: 390, height: 800 }, before: (page) => page.addInitScript(phoneEngine) });
 
 if (shots) {
   for (const scheme of ["light", "dark"]) {

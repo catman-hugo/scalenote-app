@@ -120,7 +120,9 @@ export function createAssistant(deps) {
     body.replaceChildren();
     const model = status?.models.find((m) => m.id === choice().model);
     if (!model) return;
-    if (!model.vision_downloaded) options.pictures = false;
+    // A computer model sees through a second file; some phone models see by themselves.
+    const sees = model.vision_downloaded || model.sees;
+    if (!sees) options.pictures = false;
     const log = make("div", "ai-log");
     log.setAttribute("aria-live", "polite");
     for (const message of history) log.append(messageNode(message.role, message.text).node);
@@ -133,11 +135,9 @@ export function createAssistant(deps) {
     input.placeholder = t.question;
     const choices = make("div", "ai-options");
     choices.append(check(t.withPage, options.page, (v) => (options.page = v)), check(t.withOthers, options.others, (v) => (options.others = v)));
-    if (model.vision_downloaded) choices.append(check(t.withPictures, options.pictures, (v) => (options.pictures = v)));
+    if (sees) choices.append(check(t.withPictures, options.pictures, (v) => (options.pictures = v)));
     if (model.think) choices.append(check(t.think, options.think, (v) => (options.think = v)));
-    // The phone's first version only answers; it does not suggest changes yet.
-    if (status.phone) options.change = false;
-    else choices.append(check(t.suggestChange, options.change, (v) => (options.change = v)));
+    choices.append(check(t.suggestChange, options.change, (v) => (options.change = v)));
     const send = make("button", "primary", t.send);
     send.type = "submit";
     const stop = button(t.stop, cancel);
@@ -198,12 +198,12 @@ export function createAssistant(deps) {
         if (drawing) {
           const seen = seeDrawing(drawing.text);
           context.drawingNotes = seen.notes;
-          if (options.pictures && model.vision_downloaded && seen.picture) context.images.push(seen.picture);
+          if (options.pictures && (model.vision_downloaded || model.sees) && seen.picture) context.images.push(seen.picture);
         }
       } catch {
         // A drawing that cannot be read is left out.
       }
-      if (options.pictures && model.vision_downloaded) {
+      if (options.pictures && (model.vision_downloaded || model.sees)) {
         for (const address of pictureAddresses(page.markdown)) {
           if (context.images.length >= 2) break;
           try {
@@ -234,7 +234,9 @@ export function createAssistant(deps) {
     try {
       const { page, context } = await gather(question, model);
       if (change && !page) throw new BackendError("ai_no_page");
-      const { messages, cut } = buildMessages({ system: change ? `${t.system} ${t.systemChange}` : t.system, question, history, context });
+      // A computer's engine holds the answer to the shape of a change; a phone's has to be told it.
+      const changing = status.phone ? `${t.system} ${t.systemChange} ${t.systemShape}` : `${t.system} ${t.systemChange}`;
+      const { messages, cut } = buildMessages({ system: change ? changing : t.system, question, history, context });
       reply.note.textContent = t.waiting;
       reply.change = change;
       answering = reply;

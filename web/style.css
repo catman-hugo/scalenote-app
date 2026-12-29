@@ -2306,6 +2306,9 @@ body.is-locked .toast { display: none; }
 .pair-address > span { flex: 1 1 14rem; min-width: 0; }
 .pair-move { margin-top: var(--space-1); }
 .pair-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.server-row, .join-request { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.server-row span, .join-request span { flex: 1 1 12rem; overflow-wrap: anywhere; }
+.server-row small { display: block; color: var(--text-soft); }
 .pair-code-box { margin: var(--space-3) 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); }
 .pair-code { margin: var(--space-2) 0; font-size: var(--text-l, 1.5rem); font-weight: 600; letter-spacing: 0.1em; font-variant-numeric: tabular-nums; }
 
@@ -2961,7 +2964,9 @@ textarea.ev-field { width: 100%; resize: vertical; }
 .ai-proposal .ai-warning { padding-inline: 0; }
 .ai-old { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow-y: auto; margin: 0; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); font: inherit; }
 @media (max-width: 900px) {
-  .ai-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(22rem, 100vw); z-index: 30; }
+  /* It covers the app, so it keeps clear of the clock and the system bars itself: the room made
+     on `body` does not reach a fixed box. The width grows by the side inset of a phone held sideways. */
+  .ai-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(22rem + env(safe-area-inset-right), 100vw); box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0; z-index: 30; }
 }
 
 /* ---- flashcards (0.9.0) ---- */

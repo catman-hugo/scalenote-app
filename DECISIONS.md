@@ -1371,3 +1371,9 @@ Alternatives. llama.cpp on Android (more native code to build and keep up). A br
 Cost. A bigger Android app. Linux keeps the token in a private file that is not encrypted.
 
 - 2026-12-27: a model's language list says what it can speak, not what it is best at, so EuroLLM counts for English and Dutch. Fietje stays Dutch only: it is tuned for Dutch and its card claims nothing for English.
+
+## 2026-12-29: finding the home server, and the phone assistant's secrets (1.0.4)
+Context. The owner wants to add a home server from Settings without its terminal, and the Android assistant to do what the computer one does.
+Decision. (1) Devices search the network and Tailscale. A new server accepts the first device; paired devices approve the rest (chosen by the owner). (2) On Android the Hugging Face token is encrypted with a Keystore key. (3) Pictures go to the engine's process as files, because a message between processes holds about a megabyte. (4) A phone's engine cannot be held to a shape of answer, so the model is told the shape and the data is picked out of what it writes. (5) Models too large for most phones are listed with a warning.
+Alternatives. A server password (one more thing to remember and to guess). A code from the server's terminal (what the owner wants to avoid; it still works).
+Cost. Someone on the same network could claim a new, empty server first. The phone model list makes the releases much larger. Linux still keeps the token unencrypted.

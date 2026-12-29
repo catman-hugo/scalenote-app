@@ -35,6 +35,9 @@ test("only a change in the agreed shape can be offered", () => {
   assert.equal(readProposal('{"reply":"ok","action":"delete","find":"a","text":"b"}').change, null);
   assert.equal(readProposal('{"reply":"ok","action":"none","find":"","text":""}').change, null);
   assert.deepEqual(readProposal("not data"), { reply: "not data", change: null });
+  // A phone's model may wrap the data in a fence or a sentence.
+  assert.deepEqual(readProposal('Sure:\n```json\n{"reply":"ok","action":"append","find":"","text":"c"}\n```').change, { action: "append", find: "", text: "c" });
+  assert.deepEqual(readProposal("A set is written {1, 2}."), { reply: "A set is written {1, 2}.", change: null });
 });
 
 test("pictures of the page are found, web addresses are not", () => {

@@ -2,7 +2,7 @@
 // (the Tauri 2.12.4 template, with the example identifier used everywhere in this repository).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { patchManifest, patchActivity, patchGradle, keepRules, networkBridgeSource, apkInstallerSource, apkFileProviderSource, shareBridgeSource, APK_PATHS_XML, patchEngineDependency, patchRootGradle, patchBuildSrc, assistantBridgeSource, assistantServiceSource, LITERTLM, KOTLIN } from "../scripts/patch-android.mjs";
+import { patchManifest, patchActivity, patchGradle, keepRules, networkBridgeSource, apkInstallerSource, apkFileProviderSource, shareBridgeSource, APK_PATHS_XML, patchEngineDependency, patchRootGradle, patchBuildSrc, assistantBridgeSource, assistantServiceSource, secretBoxSource, LITERTLM, KOTLIN } from "../scripts/patch-android.mjs";
 
 const MANIFEST = `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -293,6 +293,23 @@ test("the page can only point the engine at a model inside the app's own folder"
   // Nothing of the engine is loaded in the app's own process.
   assert.doesNotMatch(bridge, /litertlm\.[A-Z]/);
   assert.match(assistantServiceSource("local.example.scalenote"), /^package local\.example\.scalenote$/m);
+});
+
+test("pictures reach the engine as files, and only a few", () => {
+  const bridge = assistantBridgeSource("local.example.scalenote");
+  assert.match(bridge, /minOf\(list\.length\(\), 2\)/);
+  assert.match(bridge, /startsWith\("data:image\/"\)/);
+  const service = assistantServiceSource("local.example.scalenote");
+  assert.match(service, /visionBackend = vision/);
+  assert.match(service, /Content\.ImageFile/);
+});
+
+test("the key that protects a secret never leaves the Keystore", () => {
+  const box = secretBoxSource("local.example.scalenote");
+  assert.match(box, /AndroidKeyStore/);
+  assert.match(box, /AES\/GCM\/NoPadding/);
+  assert.doesNotMatch(box, /\.encoded|SecretKeySpec/);
+  assert.match(patchActivity("package local.example.scalenote\n\nclass MainActivity : TauriActivity()"), /scalenoteSeal/);
 });
 
 test("buildSrc names the same Kotlin compiler", () => {

@@ -222,6 +222,58 @@ export const APK_PATHS_XML = `<?xml version="1.0" encoding="utf-8"?>
 </paths>
 `;
 
+// Encrypts small secrets with a key kept in Android's Keystore, which hands out the use of the
+// key but never the key itself.
+export function secretBoxSource(pkg) {
+  return `package ${pkg}
+
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+object SecretBox {
+  private const val NAME = "scalenote-secrets"
+  private const val IV = 12
+
+  private fun key(): SecretKey {
+    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    (store.getKey(NAME, null) as SecretKey?)?.let { return it }
+    val maker = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+    maker.init(
+      KeyGenParameterSpec.Builder(NAME, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        .build(),
+    )
+    return maker.generateKey()
+  }
+
+  // The answer is the random start value followed by the encrypted bytes.
+  fun seal(plain: ByteArray): ByteArray = try {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, key())
+    cipher.iv + cipher.doFinal(plain)
+  } catch (error: Exception) {
+    android.util.Log.w("ScaleNote", "secure storage failed: " + error.javaClass.simpleName)
+    ByteArray(0)
+  }
+
+  fun open(sealed: ByteArray): ByteArray = try {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, IV))
+    cipher.doFinal(sealed, IV, sealed.size - IV)
+  } catch (error: Exception) {
+    android.util.Log.w("ScaleNote", "secure storage failed: " + error.javaClass.simpleName)
+    ByteArray(0)
+  }
+}
+`;
+}
+
 // The activity is replaced as a whole: it is tiny, and a whole file is easier to read and to
 // check than a set of text insertions. Only the package line is taken from the generated file.
 export function patchActivity(text) {
@@ -240,6 +292,10 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
+  // Called from Rust (src/secure.rs). Empty means it could not be done.
+  fun scalenoteSeal(data: ByteArray): ByteArray = SecretBox.seal(data)
+  fun scalenoteOpen(data: ByteArray): ByteArray = SecretBox.open(data)
+
   private val network by lazy { NetworkBridge(this) }
   private val share by lazy { ShareBridge(this) }
   private var assistant: AssistantBridge? = null
@@ -701,8 +757,10 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
+import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -743,15 +801,18 @@ class AssistantBridge(context: Context, private val webView: WebView) {
   fun ask(json: String) {
     main.post {
       try {
-        if (json.length > 600_000) return@post finish("failed", "ai_too_long")
+        // Room for two pictures, made small by the page before they are sent.
+        if (json.length > 8_000_000) return@post finish("failed", "ai_too_long")
         val request = JSONObject(json)
         val model = File(request.getString("path")).canonicalFile
         val own = File(app.applicationInfo.dataDir).canonicalPath + File.separator
         if (!model.path.startsWith(own) || !model.name.endsWith(".litertlm") || !model.isFile) {
           return@post finish("failed", "ai_bad_request")
         }
+        val pictures = keep(request.optJSONArray("pictures"))
         asking = true
         val data = Bundle()
+        data.putStringArrayList("pictures", pictures)
         data.putString("path", model.path)
         data.putBoolean("gpu", request.optBoolean("gpu"))
         data.putString("messages", request.getJSONArray("messages").toString())
@@ -767,6 +828,24 @@ class AssistantBridge(context: Context, private val webView: WebView) {
     }
   }
 
+  // A message to another process holds about a megabyte, so pictures travel as files in the
+  // app's cache: the last question's only, replaced each time and removed when switched off.
+  private fun keep(list: JSONArray?): ArrayList<String> {
+    val folder = File(app.cacheDir, "assistant")
+    folder.deleteRecursively()
+    val paths = ArrayList<String>()
+    if (list == null) return paths
+    folder.mkdirs()
+    for (index in 0 until minOf(list.length(), 2)) {
+      val address = list.getString(index)
+      if (!address.startsWith("data:image/")) continue
+      val file = File(folder, "picture-" + index)
+      file.writeBytes(Base64.decode(address.substringAfter(","), Base64.DEFAULT))
+      paths.add(file.path)
+    }
+    return paths
+  }
+
   @JavascriptInterface
   fun cancel() {
     main.post { tellEngine(AssistantService.CANCEL) }
@@ -778,6 +857,7 @@ class AssistantBridge(context: Context, private val webView: WebView) {
     main.post {
       tellEngine(AssistantService.OFF)
       unbind()
+      File(app.cacheDir, "assistant").deleteRecursively()
       if (asking) finish("failed", "ai_stopped")
     }
   }
@@ -861,6 +941,7 @@ class AssistantService : Service() {
   private val main = Handler(Looper.getMainLooper())
   private var engine: Engine? = null
   private var loaded = ""
+  private var loadedEyes = false
   @Volatile private var conversation: Conversation? = null
   @Volatile private var busy = false
   private val idle = Runnable { if (!busy) end() }
@@ -917,7 +998,8 @@ class AssistantService : Service() {
 
   private fun answer(data: Bundle, reply: Messenger) {
     val path = data.getString("path") ?: return finish(reply, FAILED, "ai_bad_request")
-    load(path, data.getBoolean("gpu"))
+    val pictures = data.getStringArrayList("pictures") ?: arrayListOf<String>()
+    load(path, data.getBoolean("gpu"), pictures.isNotEmpty())
     // The messages are: the instructions, the earlier turns, and the question last.
     val messages = JSONArray(data.getString("messages"))
     val text = { i: Int -> messages.getJSONObject(i).getString("text") }
@@ -929,8 +1011,9 @@ class AssistantService : Service() {
       ConversationConfig(systemInstruction = Contents.of(text(0)), initialMessages = earlier),
     )
     conversation = talk
+    val question = pictures.map { Content.ImageFile(it) as Content } + Content.Text(text(messages.length() - 1))
     talk.sendMessageAsync(
-      text(messages.length() - 1),
+      Contents.of(question),
       object : MessageCallback {
         override fun onMessage(message: Said) {
           val words = message.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
@@ -951,8 +1034,9 @@ class AssistantService : Service() {
   // The graphics chip is much faster where it works. Where it does not, the engine can end the
   // whole process, which no code can catch: so a note is left before trying, and a phone that
   // still has the note next time uses the processor.
-  private fun load(path: String, gpu: Boolean) {
-    if (engine != null && loaded == path) return
+  private fun load(path: String, gpu: Boolean, eyes: Boolean) {
+    // The part that sees pictures is only loaded once a picture is asked about.
+    if (engine != null && loaded == path && (loadedEyes || !eyes)) return
     conversation?.close()
     conversation = null
     engine?.close()
@@ -961,19 +1045,22 @@ class AssistantService : Service() {
     if (gpu && !note.exists()) {
       note.createNewFile()
       try {
-        engine = start(path, Backend.GPU())
+        engine = start(path, Backend.GPU(), if (eyes) Backend.GPU() else null)
       } catch (error: Exception) {
         android.util.Log.w("ScaleNote", "the graphics chip was not usable: " + error.javaClass.simpleName)
       }
       // It worked, so it is tried again next time. A failure keeps the note.
       if (engine != null) note.delete()
     }
-    if (engine == null) engine = start(path, Backend.CPU())
+    if (engine == null) engine = start(path, Backend.CPU(), if (eyes) Backend.CPU() else null)
     loaded = path
+    loadedEyes = eyes
   }
 
-  private fun start(path: String, backend: Backend): Engine {
-    val started = Engine(EngineConfig(modelPath = path, backend = backend, maxNumTokens = 4096, cacheDir = cacheDir.path))
+  private fun start(path: String, backend: Backend, vision: Backend?): Engine {
+    val started = Engine(
+      EngineConfig(modelPath = path, backend = backend, visionBackend = vision, maxNumTokens = 4096, maxNumImages = if (vision == null) null else 2, cacheDir = cacheDir.path),
+    )
     started.initialize()
     return started
   }
@@ -1051,6 +1138,7 @@ async function main() {
   const gradle = path.join("src-tauri", "gen", "android", "app", "build.gradle.kts");
   await writeFile(path.join(path.dirname(activity), "AssistantBridge.kt"), assistantBridgeSource(pkg));
   await writeFile(path.join(path.dirname(activity), "AssistantService.kt"), assistantServiceSource(pkg));
+  await writeFile(path.join(path.dirname(activity), "SecretBox.kt"), secretBoxSource(pkg));
   await writeFile(gradle, patchEngineDependency(patchGradle(await readFile(gradle, "utf8"))));
   const rootGradle = path.join("src-tauri", "gen", "android", "build.gradle.kts");
   await writeFile(rootGradle, patchRootGradle(await readFile(rootGradle, "utf8")));

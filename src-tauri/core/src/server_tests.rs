@@ -99,6 +99,7 @@ fn folders_that_overlap_or_hold_the_keys_are_refused() {
     let make = |folders: &[&PathBuf], data_dir: &PathBuf| Config {
         data_dir: data_dir.clone(),
         device_name: "S".into(),
+        first_device: true,
         vaults: folders.iter().enumerate().map(|(i, f)| VaultConfig { name: format!("v{i}"), folder: (*f).clone(), port: 5000 + i as u16, inbox: None }).collect(),
     };
     assert!(check_folders(&make(&[&a, &b], &data)).is_ok());
@@ -115,6 +116,7 @@ fn a_data_folder_that_does_not_exist_yet_is_still_refused_inside_a_vault_and_not
     let make = |data_dir: PathBuf| Config {
         data_dir,
         device_name: "S".into(),
+        first_device: true,
         vaults: vec![VaultConfig { name: "v".into(), folder: a.clone(), port: 5000, inbox: None }],
     };
     // Two levels that do not exist yet, inside the vault: refused before anything is created.
@@ -156,6 +158,7 @@ fn config_for(dir: &Dir, names: &[&str]) -> Config {
     Config {
         data_dir: data,
         device_name: "Home server".into(),
+        first_device: true,
         vaults: names.iter().map(|n| VaultConfig { name: n.to_string(), folder: dir.sub(&format!("vault-{n}")), port: free_port(), inbox: None }).collect(),
     }
 }
@@ -196,9 +199,9 @@ fn each_vault_has_its_own_key_port_and_folder_and_a_broken_one_does_not_stop_the
     let held = TcpListener::bind("0.0.0.0:0").expect("hold");
     config.vaults[0].port = held.local_addr().expect("addr").port();
     let (partly, problems) = Runner::start(&config);
-    let blocked = partly.service("alice").expect("a").start_pairing();
-    assert!(blocked.is_err(), "a taken port is reported, never replaced by another one");
-    assert!(problems.is_empty(), "{problems:?}");
+    // A server listens from the start (so a new device can ask to join), so this shows at once.
+    assert_eq!(problems.len(), 1, "a taken port is reported, never replaced by another one: {problems:?}");
+    assert!(partly.service("alice").is_none());
     assert!(partly.service("bob").is_some());
     partly.shutdown();
 }
@@ -261,6 +264,21 @@ fn pairing_by_request_file_writes_the_code_privately_and_removes_it_when_pairing
 }
 
 #[test]
+fn the_paired_list_can_be_read_for_the_terminal_and_first_device_can_be_turned_off() {
+    let dir = Dir::new("devices");
+    let config = config_for(&dir, &["alice"]);
+    let (runner, _) = Runner::start(&config);
+    assert!(paired_devices(&config, &config.vaults[0]).expect("list").is_empty());
+    let (phone, _) = phone(&dir, "p4");
+    pair_with(&runner, "alice", config.vaults[0].port, &phone);
+    assert_eq!(paired_devices(&config, &config.vaults[0]).expect("list").len(), 1);
+    runner.shutdown();
+    let text = "data_dir = /var/lib/x\nfirst_device = off\n[vault a]\nfolder = /srv/a\nport = 47821\n";
+    assert!(!parse(text).expect("config").first_device);
+    assert!(parse(&text.replace("= off", "= maybe")).is_err());
+}
+
+#[test]
 fn a_restart_keeps_the_paired_phone_trusted() {
     let dir = Dir::new("restart");
     let config = config_for(&dir, &["alice"]);
@@ -286,6 +304,7 @@ fn the_inbox_is_read_from_the_config_and_must_be_apart_from_vaults_keys_and_othe
     let make = |inboxes: [PathBuf; 2]| Config {
         data_dir: data.clone(),
         device_name: "S".into(),
+        first_device: true,
         vaults: vec![
             VaultConfig { name: "a".into(), folder: a.clone(), port: 5001, inbox: Some(inboxes[0].clone()) },
             VaultConfig { name: "b".into(), folder: b.clone(), port: 5002, inbox: Some(inboxes[1].clone()) },

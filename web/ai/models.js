@@ -11,6 +11,8 @@ import { downloadMeter, gigabytes, suggestModels } from "./rules.js";
 import { button, check, fill, make, sentence } from "./parts.js";
 
 const t = strings.assistant;
+// A phone model up to this size answers at a pace one waits for.
+const PHONE_QUICK = 3e9;
 
 // `deps` is the panel's: settings(), save(), pickFile(). `changed()` hears that the models or
 // the chosen one are different.
@@ -80,7 +82,7 @@ export function createModels(deps, changed) {
     host.append(make("p", "setting-hint", `${status.phone ? t.phone : t.computer} ${facts.join(", ")}.`));
 
     const sources = make("div", "setting-actions ai-sources");
-    for (const id of status.phone ? [] : ["own", "hub"]) {
+    for (const id of ["own", "hub"]) {
       const pick = button(t.sources[id], () => {
         source = id;
         problem = "";
@@ -90,7 +92,7 @@ export function createModels(deps, changed) {
       pick.setAttribute("aria-pressed", String(source === id));
       sources.append(pick);
     }
-    if (!status.phone) host.append(sources);
+    host.append(sources);
 
     const bar = make("progress", "ai-progress");
     bar.hidden = true;
@@ -100,18 +102,19 @@ export function createModels(deps, changed) {
     host.append(row);
     showProgress();
 
-    if (status.phone) drawPhone();
-    else if (source === "own") drawOwn();
-    else drawHub();
+    if (source === "hub") drawHub();
+    else if (status.phone) drawPhone();
+    else drawOwn();
   }
 
-  // ---------- a phone's list: its own models, text only so far ----------
+  // ---------- a phone's list: its own models ----------
 
   function drawPhone() {
     const list = make("ul", "ai-models");
-    suggestModels(status.models, { language: "both" }).forEach((model, index) =>
-      list.append(modelRow(model, false, index === 0 && model.shownVerdict === "good")),
-    );
+    const models = suggestModels(status.models.filter((m) => !m.repo), { language: "both" });
+    // The largest that runs well is not the one to start with when it is slow to answer.
+    const best = models.find((m) => m.shownVerdict === "good" && m.size <= PHONE_QUICK) ?? null;
+    models.forEach((model) => list.append(modelRow(model, false, model === best)));
     host.append(list, make("p", "setting-hint", t.phoneHint));
   }
 
@@ -151,6 +154,7 @@ export function createModels(deps, changed) {
     const name = make("div", "ai-model-name", model.label);
     if (suggested) name.append(make("span", "ai-tag", t.suggested));
     if (model.good_for === "code") name.append(make("span", "ai-tag", t.goodForCode));
+    if (model.sees) name.append(make("span", "ai-tag", t.seesPictures));
     const download = model.size + (vision ? model.vision_size : 0);
     const verdict = model.shownVerdict || (vision ? model.verdict_vision : model.verdict);
     const needed = model.shownNeeded || (vision ? model.needed_vision : model.needed);
@@ -158,6 +162,7 @@ export function createModels(deps, changed) {
     if (model.repo) row.append(make("p", "setting-hint", model.repo));
     row.append(make("p", "setting-hint", fill(t.sizes, { download: gigabytes(download), memory: gigabytes(needed), licence: model.licence || t.noLicence })));
     row.append(make("p", `ai-verdict is-${verdict}`, (status.phone ? t.phoneVerdicts : t.verdicts)[verdict]));
+    if (status.phone && model.size > PHONE_QUICK) row.append(make("p", "setting-hint", t.phoneBig));
     const actions = make("div", "setting-actions");
     const ready = model.downloaded && (!vision || model.vision_downloaded) && status.engine_ready;
     if (ready) {
@@ -318,7 +323,7 @@ export function createModels(deps, changed) {
       row.append(make("div", "ai-model-name", file.path));
       const download = file.size + (eyes ? opened.vision_size : 0);
       row.append(make("p", "setting-hint", fill(t.fileSizes, { download: gigabytes(download), memory: gigabytes(eyes ? file.needed_vision : file.needed) })));
-      row.append(make("p", `ai-verdict is-${verdict}`, t.verdicts[verdict]));
+      row.append(make("p", `ai-verdict is-${verdict}`, (status.phone ? t.phoneVerdicts : t.verdicts)[verdict]));
       const actions = make("div", "setting-actions");
       const repo = opened.repo;
       actions.append(downloadButton(verdict, () => run(async () => {

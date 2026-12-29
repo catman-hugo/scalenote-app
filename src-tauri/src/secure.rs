@@ -117,15 +117,77 @@ pub fn make_url_store(data_dir: &Path) -> Box<dyn scalenote_core::calsub::UrlSto
     }
 }
 
-/// The Hugging Face sign-in, kept like the sync key: Credential Manager on Windows, a private
-/// file elsewhere. Never in the notes folder, which is all the assistant reads.
-pub fn make_hub_store(data_dir: &Path) -> Box<dyn SecretStore> {
+/// Android: the token is encrypted with a key that lives in the system's Keystore and cannot be
+/// read out of it (the Kotlin side is `SecretBox`, written by scripts/patch-android.mjs). Only
+/// the encrypted bytes are in the app's private file.
+#[cfg(target_os = "android")]
+mod android_store {
+    use scalenote_core::sync::identity::{FileSecretStore, SecretStore};
+    use std::io;
+    use std::time::Duration;
+    use tauri::{AppHandle, Manager};
+
+    pub struct KeystoreStore {
+        pub app: AppHandle,
+        pub file: FileSecretStore,
+    }
+
+    impl KeystoreStore {
+        /// Calls one of the two methods on the activity. It runs on Android's main thread, so
+        /// this must not be called from that thread.
+        fn call(&self, method: &'static str, input: Vec<u8>) -> io::Result<Vec<u8>> {
+            let failed = || io::Error::other("the system's secure storage could not be used");
+            let window = self.app.get_webview_window("main").ok_or_else(failed)?;
+            let (sender, receiver) = std::sync::mpsc::channel();
+            window
+                .with_webview(move |webview| {
+                    webview.jni_handle().exec(move |env, activity, _| {
+                        let output = (|| -> Result<Vec<u8>, jni::errors::Error> {
+                            let input = env.byte_array_from_slice(&input)?;
+                            let reply = env.call_method(activity, method, "([B)[B", &[(&input).into()])?.l()?;
+                            env.convert_byte_array(jni::objects::JByteArray::from(reply))
+                        })();
+                        if output.is_err() {
+                            let _ = env.exception_clear();
+                        }
+                        let _ = sender.send(output.unwrap_or_default());
+                    });
+                })
+                .map_err(|_| failed())?;
+            // An empty answer is how the other side says it could not.
+            receiver.recv_timeout(Duration::from_secs(5)).ok().filter(|bytes| !bytes.is_empty()).ok_or_else(failed)
+        }
+    }
+
+    impl SecretStore for KeystoreStore {
+        fn load(&self) -> io::Result<Option<Vec<u8>>> {
+            match self.file.load()? {
+                Some(sealed) => self.call("scalenoteOpen", sealed).map(Some),
+                None => Ok(None),
+            }
+        }
+
+        fn save(&self, secret: &[u8]) -> io::Result<()> {
+            let sealed = self.call("scalenoteSeal", secret.to_vec())?;
+            self.file.save(&sealed)
+        }
+    }
+}
+
+/// The Hugging Face sign-in: Credential Manager on Windows, the Keystore on Android, a private
+/// file on Linux. Never in the notes folder, which is all the assistant reads.
+pub fn make_hub_store(app: &tauri::AppHandle, data_dir: &Path) -> Box<dyn SecretStore> {
+    let _ = app;
     #[cfg(windows)]
     {
         let _ = data_dir;
         Box::new(windows_store::CredentialHubStore)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "android")]
+    {
+        Box::new(android_store::KeystoreStore { app: app.clone(), file: FileSecretStore::new(hub_file(data_dir)) })
+    }
+    #[cfg(not(any(windows, target_os = "android")))]
     {
         Box::new(FileSecretStore::new(hub_file(data_dir)))
     }

@@ -81,13 +81,25 @@ export function buildMessages({ system, question, history = [], context = {} }) 
 // answer with nothing to accept.
 export function readProposal(text) {
   try {
-    const value = JSON.parse(text);
+    const value = JSON.parse(proposalData(text));
     const word = (key) => (typeof value[key] === "string" ? value[key] : "");
     const action = ["replace", "append"].includes(value.action) ? value.action : "none";
     const change = action === "none" || !word("text") ? null : { action, find: word("find"), text: word("text") };
     return { reply: word("reply"), change };
   } catch {
     return { reply: text, change: null };
+  }
+}
+
+// A computer's engine is made to answer with the data alone. A phone's cannot be made to, and
+// small models like to put a code fence or a sentence around it, so the data is picked out. A
+// plain answer that only happens to hold braces is left as it is.
+function proposalData(text) {
+  const inside = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
+  try {
+    return typeof JSON.parse(inside).action === "string" ? inside : text;
+  } catch {
+    return text;
   }
 }
 
