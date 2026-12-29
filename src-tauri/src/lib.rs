@@ -22,6 +22,7 @@ use scalenote_core::atomic::write_atomic;
 use scalenote_core::attachments::MAX_ATTACHMENT_BASE64;
 use scalenote_core::base64;
 use scalenote_core::logger::{Level, Logger};
+use scalenote_core::sync::service::JoinState;
 use scalenote_core::sync::conflicts::{self, Keep};
 use scalenote_core::sync::engine::{Outcome, Preview, Report};
 use scalenote_core::sync::files::Done;
@@ -1274,6 +1275,98 @@ async fn sync_find(state: State<'_, AppState>) -> Result<Vec<NearbyReply>, Strin
         .map_err(|error| sync_failed(&state.logger, "looking for devices", error))
 }
 
+#[derive(Serialize)]
+struct ServerReply {
+    id: String,
+    name: String,
+    address: String,
+    paired: bool,
+    fresh: bool,
+}
+
+/// Looks for home servers on the network, on the person's Tailscale devices and at `host` if
+/// one was typed. An answer is only somewhere to ask; it gives no trust.
+#[tauri::command]
+async fn sync_find_servers(host: String, state: State<'_, AppState>) -> Result<Vec<ServerReply>, String> {
+    lock::refuse_if_locked(&state)?;
+    let sync = state.sync.clone();
+    let result = blocking(move || running(&sync).and_then(|service| service.find_servers(&host, std::time::Duration::from_millis(2500)))).await?;
+    result
+        .map(|found| found.into_iter().map(|s| ServerReply { id: s.id, name: s.name, address: s.address, paired: s.paired, fresh: s.fresh }).collect())
+        .map_err(|error| sync_failed(&state.logger, "looking for servers", error))
+}
+
+/// How a request to join a server stands: "paired" (with its name), "waiting" (with the number
+/// to compare), "refused" or "needsCode".
+#[derive(Serialize)]
+struct JoinReply {
+    state: &'static str,
+    detail: String,
+}
+
+fn join_reply(join: JoinState) -> JoinReply {
+    let (state, detail) = match join {
+        JoinState::Paired(name) => ("paired", name),
+        JoinState::Waiting(number) => ("waiting", number),
+        JoinState::Refused => ("refused", String::new()),
+        JoinState::NeedsCode => ("needsCode", String::new()),
+    };
+    JoinReply { state, detail }
+}
+
+#[tauri::command]
+async fn sync_ask_join(address: String, id: String, state: State<'_, AppState>) -> Result<JoinReply, String> {
+    lock::refuse_if_locked(&state)?;
+    let sync = state.sync.clone();
+    let result = blocking(move || running(&sync).and_then(|service| service.ask_to_join(&address, scalenote_core::sync::hex::decode(&id)))).await?;
+    result.map(join_reply).map_err(|error| sync_failed(&state.logger, "asking to join a server", error))
+}
+
+#[tauri::command]
+async fn sync_poll_join(state: State<'_, AppState>) -> Result<JoinReply, String> {
+    lock::refuse_if_locked(&state)?;
+    let sync = state.sync.clone();
+    let result = blocking(move || running(&sync).and_then(|service| service.poll_join())).await?;
+    result.map(join_reply).map_err(|error| sync_failed(&state.logger, "waiting for a server", error))
+}
+
+#[tauri::command]
+async fn sync_cancel_join(state: State<'_, AppState>) -> Result<(), String> {
+    if let Some(service) = state.sync.service() {
+        service.cancel_join();
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JoinRequestReply {
+    server: String,
+    server_name: String,
+    id: String,
+    name: String,
+    number: String,
+}
+
+/// Devices waiting to join a server this device is paired with.
+#[tauri::command]
+async fn sync_join_requests(state: State<'_, AppState>) -> Result<Vec<JoinRequestReply>, String> {
+    lock::refuse_if_locked(&state)?;
+    let sync = state.sync.clone();
+    let result = blocking(move || running(&sync).map(|service| service.join_requests())).await?;
+    result
+        .map(|requests| requests.into_iter().map(|r| JoinRequestReply { server: r.server, server_name: r.server_name, id: r.id, name: r.name, number: r.number }).collect())
+        .map_err(|error| sync_failed(&state.logger, "reading join requests", error))
+}
+
+#[tauri::command]
+async fn sync_answer_join(server: String, id: String, allow: bool, state: State<'_, AppState>) -> Result<bool, String> {
+    lock::refuse_if_locked(&state)?;
+    let sync = state.sync.clone();
+    let result = blocking(move || running(&sync).and_then(|service| service.answer_join(&server, &id, allow))).await?;
+    result.map_err(|error| sync_failed(&state.logger, "answering a join request", error))
+}
+
 #[tauri::command]
 async fn sync_remove_peer(id: String, state: State<'_, AppState>) -> Result<bool, String> {
     // Closed while the app lock is on (see lock.rs); automatic sync keeps running in Rust.
@@ -1839,7 +1932,7 @@ pub fn run() {
             sync_reader_choices,
             sync_choose_for_reader,
             sync_join,
-            sync_find,
+            sync_find, sync_find_servers, sync_ask_join, sync_poll_join, sync_cancel_join, sync_join_requests, sync_answer_join,
             sync_remove_peer,
             sync_compare,
             sync_run,

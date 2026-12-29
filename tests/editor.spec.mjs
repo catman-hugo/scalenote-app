@@ -10102,6 +10102,45 @@ await test("the Sync tab shows the paired devices first, then the pair buttons; 
   }
 }, { settings: existingUser({ updates: false }) });
 
+await test("a home server can be found and joined, and a paired device lets another one in", async (page) => {
+  await page.waitForSelector("#newNote");
+  await page.evaluate(() => {
+    window.__servers = [{ id: "ab", name: "home-alice", address: "192.168.1.9:47821", paired: false, fresh: false }];
+    window.__joinRequests = [{ server: "cd", serverName: "home-alice", id: "ef", name: "bob-phone", number: "654321" }];
+  });
+  await openSettingsTab(page, "sync");
+  await page.waitForSelector("#joinRequests >> text=654321");
+  if (shots) {
+    for (const scheme of ["light", "dark"]) {
+      await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), scheme);
+      await page.screenshot({ path: `${shots}/v104-${scheme}-join-request.png` });
+    }
+  }
+  await page.click('#joinRequests button:text-is("Allow")');
+  await page.waitForSelector("#joinRequests .join-request", { state: "detached" });
+  assert.deepEqual(await page.evaluate(() => window.__joinAnswers), [{ server: "cd", id: "ef", allow: true }]);
+  await page.click("#serverOpen");
+  await page.click("#serverList >> text=Connect");
+  await page.waitForSelector("#serverMessage >> text=123456");
+  assert.deepEqual(await page.evaluate(() => window.__asks), [{ address: "192.168.1.9:47821", id: "ab" }]);
+  if (shots) {
+    for (const scheme of ["light", "dark"]) {
+      await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), scheme);
+      await page.locator("#serverBox").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${shots}/v104-${scheme}-server.png` });
+    }
+  }
+  await page.evaluate(() => (window.__pollReply = { state: "paired", detail: "home-alice" }));
+  await page.waitForSelector("#serverMessage >> text=Paired with home-alice.");
+  assert.equal(await page.isHidden("#serverCancel"), true);
+  // Nothing answered: the person can type a name.
+  await page.evaluate(() => (window.__servers = []));
+  await page.fill("#serverHost", "example.local");
+  await page.press("#serverHost", "Enter");
+  await page.waitForSelector("#serverMessage >> text=No server answered");
+  assert.equal(await page.evaluate(() => window.__serverLooks.at(-1)), "example.local");
+}, { settings: existingUser({ updates: false }) });
+
 await test("Settings has tabs: Look first, one tab shown at a time, arrow keys move between them, and the last tab is remembered", async (page) => {
   await page.waitForSelector("#newNote");
   await page.click("#openSettings");

@@ -459,6 +459,25 @@
       window.__finds = (window.__finds || 0) + 1;
       return window.__nearby || [];
     },
+    // Home servers: the rules are tested in Rust; here only the screen is driven.
+    sync_find_servers: ({ host }) => {
+      window.__serverLooks = [...(window.__serverLooks || []), host];
+      return window.__servers || [];
+    },
+    sync_ask_join: ({ address, id }) => {
+      window.__asks = [...(window.__asks || []), { address, id }];
+      return window.__askReply || { state: "waiting", detail: "123456" };
+    },
+    sync_poll_join: () => window.__pollReply || { state: "waiting", detail: "123456" },
+    sync_cancel_join: () => {
+      window.__joinCancels = (window.__joinCancels || 0) + 1;
+    },
+    sync_join_requests: () => window.__joinRequests || [],
+    sync_answer_join: ({ server, id, allow }) => {
+      window.__joinAnswers = [...(window.__joinAnswers || []), { server, id, allow }];
+      window.__joinRequests = [];
+      return true;
+    },
     // Stand-ins for the sync itself. The real rules (plans, conflicts, trash, limits) are tested in
     // Rust with two real services and real folders; here the screens are driven with fixed answers.
     sync_compare: ({ id }) => {

@@ -1,6 +1,6 @@
 # ScaleNote home server: install guide
 
-The home server is the sync part of ScaleNote as a program with no window. It is a paired device that is always on, so your phone and computer can sync with it even when the other one is off. It runs on Linux. It works on your home network, and over a private network such as Tailscale by typing the server's address. It is not meant to be opened to the internet.
+The home server is the sync part of ScaleNote as a program with no window. It is a paired device that is always on, so your phone and computer can sync with it even when the other one is off. It runs on Linux. It works on your home network and over a private network such as Tailscale. It is not meant to be opened to the internet.
 
 **Status: built and tested on one computer only. It has not run for days on a real home server yet.** Keep your own backup of your notes.
 
@@ -24,7 +24,23 @@ Run these as an administrator (root). Change the folder names to your own.
 
 The server refuses to start if its data folder can be read by other users, if a vault folder is missing, or if two vaults share a folder or a port. It tells you which.
 
-## Pair a phone or computer with a vault
+## Connect from the app (1.0.4 and later)
+
+You do not need the server's terminal for this.
+
+1. In ScaleNote: Settings, Sync, Find a home server. It looks on your network and, on a computer, on your Tailscale devices.
+2. Nothing listed (a phone on Tailscale cannot list your devices): type the server's Tailscale name or address under the list and choose Look there.
+3. Choose Connect.
+
+A **new** server (no device ever paired, and an empty vault folder) takes the first device that asks. Do this right after installing, and check that the app says it is paired. After that, each new device waits until a paired device allows it: that device shows the request in Settings, Sync, with a six-digit number. Allow it only if both show the same number.
+
+If the app says the server already has a paired device and none of yours is, someone else got there first. See who is paired with `sudo -u scalenote scalenote-server devices --config /etc/scalenote-server.conf alice`, then stop the server, delete that vault's folder inside the data folder, and start it again. Your notes are not in there.
+
+To never take a device without a code, add `first_device = off` above the first `[vault]` section. A vault folder that already holds notes always needs the code.
+
+If the server has a firewall, open UDP port 47823 (finding) and each vault's TCP port.
+
+## Pair with a code
 
 1. On the server: `sudo -u scalenote scalenote-server pair --config /etc/scalenote-server.conf alice`
 2. It prints an address with a port and an 8-digit code. The code works for a few minutes.
@@ -55,7 +71,7 @@ The server moves each finished note into the vault's `Inbox` folder every few se
 - **Backups.** The server is a sync partner, not a backup. If a note is deleted on one device, it goes to the other devices' trash, not to a backup. Copy the vault folders somewhere else too.
 - **Stopping.** Stopping the server at any moment is safe: notes are written to a temporary file and renamed, so a half-written note cannot appear.
 - **Where things are.** Notes are plain markdown in the vault folder, so you can open that folder with any markdown app. Keys and paired devices are in the data folder, never in a vault.
-- **Network.** Only paired devices can sync. Anything else is refused. A vault listens only after a device is paired or while a pairing code is open.
+- **Network.** Only paired devices can sync. Anything else is refused. A server listens while it runs, so a new device can ask to join; a device that is not paired can do nothing else. It answers a search only from home network and Tailscale addresses.
 - **Logs.** `journalctl -u scalenote-server`.
 
 ## Not in this version yet
