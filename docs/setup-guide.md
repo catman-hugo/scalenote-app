@@ -14,7 +14,7 @@ Download the file for your system from the newest release on the [Releases page]
 | Windows, no install | `-portable.zip` | Unzip it and run `scalenote.exe`. |
 | Linux Mint, Ubuntu, Debian | `.deb` | Open it with the software installer, or run `sudo apt install ./file.deb` in the download folder. |
 | Fedora | `.rpm` | Open it with the software installer, or run `sudo dnf install ./file.rpm`. |
-| Any Linux | `.AppImage` | Right-click the file, open Properties, allow running it as a program, then open it. On some systems it first needs FUSE 2 (on Fedora: `sudo dnf install fuse-libs`). |
+| Any Linux | `.AppImage` | Right-click the file, open Properties, allow running it as a program, then open it. If it says that `fusermount` is missing, install the package `fuse3`. |
 | Android | `.apk` | Copy it to the phone or tablet and open it. Android asks you to allow installing from this source. A newer version installs over an older one. |
 
 Test builds of the Android app are signed with a test key. Keep using files from this project's Releases page, so each update fits the one before.

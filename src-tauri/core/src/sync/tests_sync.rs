@@ -787,3 +787,30 @@ fn the_answering_device_keeps_only_files_that_are_exactly_so_on_its_side() {
     assert_eq!(base.files.keys().cloned().collect::<Vec<_>>(), vec!["Same.md"]);
     assert_eq!(super::foldersync::load(&dir.0, tag), Some(["Kept folder".to_string()].into()));
 }
+
+#[test]
+fn a_daily_note_made_on_both_devices_before_they_synced_is_one_page() {
+    let p = setup("daily");
+    let page = |id: &str, body: &str| format!("---\nid: {id}\n---\n\n{body}");
+    let (a, b) = ("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222");
+    write(&p.va.0, "Daily/1.md", &page(a, "# 1\n\nPlan:\n"));
+    write(&p.vb.0, "Daily/1.md", &page(b, "# 1\n\nPlan:\n"));
+    write(&p.va.0, "Daily/2.md", &page(b, "# 2\n\nPlan:\n"));
+    write(&p.vb.0, "Daily/2.md", &page(a, "# 2\n\nPlan: read\n"));
+    write(&p.va.0, "Daily/3.md", &page(a, "# 3\n\nfrom alice\n"));
+    write(&p.vb.0, "Daily/3.md", &page(b, "# 3\n\nfrom bob\n"));
+    write(&p.va.0, "Shopping.md", "milk\n");
+    write(&p.vb.0, "Shopping.md", "bread\n");
+    let report = sync(&p);
+    assert_eq!((report.merged, report.conflicts), (3, 1), "only the two unlike pages keep a copy");
+    for root in [&p.va.0, &p.vb.0] {
+        assert_eq!(read(root, "Daily/1.md"), page(a, "# 1\n\nPlan:\n"));
+        assert_eq!(read(root, "Daily/2.md"), page(a, "# 2\n\nPlan: read\n"));
+        assert_eq!(read(root, "Daily/3.md"), page(a, "# 3\n\nfrom alice\n\nfrom bob\n"));
+    }
+    assert_eq!(names(&p.va.0), names(&p.vb.0));
+    // And from then on it is an ordinary page: an edit on each side is joined word by word.
+    write(&p.va.0, "Daily/2.md", &page(a, "# 2\n\nPlan: read more\n"));
+    assert_eq!(sync(&p).conflicts, 0);
+    assert_eq!(read(&p.vb.0, "Daily/2.md"), page(a, "# 2\n\nPlan: read more\n"));
+}

@@ -675,11 +675,19 @@ fn perform_folder<S: Read + Write>(channel: &mut Channel<S>, pair: &Pair, action
     Ok(())
 }
 
-/// The two texts joined against the text both devices had after their last sync, or `None`.
+/// The two texts joined against the text both devices had after their last sync, or, for a page
+/// made on both before they ever shared it, by what they have in common. `None` keeps both.
 fn join_texts(pair: &Pair, path: &str, mine: &[u8], theirs: &[u8]) -> Option<Vec<u8>> {
-    let base = super::basetext::read(pair.root, &tag(pair), path)?;
     let (mine, theirs) = (std::str::from_utf8(mine).ok()?, std::str::from_utf8(theirs).ok()?);
-    crate::textmerge::merge(&base, mine, theirs).map(String::into_bytes)
+    if let Some(base) = super::basetext::read(pair.root, &tag(pair), path) {
+        return crate::textmerge::merge(&base, mine, theirs).map(String::into_bytes);
+    }
+    // A page both devices had before, whose text was not kept: lines may have been removed on
+    // purpose, so it is not taken for a page that was made twice.
+    if load_base(pair).is_some_and(|base| base.files.contains_key(path)) {
+        return None;
+    }
+    super::samepage::join(mine, theirs).map(String::into_bytes)
 }
 
 /// Merges the two folder colours files (settings_merge.rs) or lists of shares (shares.rs), and

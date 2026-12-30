@@ -8,7 +8,9 @@
 // The ids are the ones in index.html. The order here is the order the buttons have at the start.
 export const TOP_ITEMS = ["findButton", "favorite", "historyButton", "inkButton", "viewButton", "sourceToggle"];
 export const SIDE_ITEMS = ["openHome", "openDaily", "openTemplates", "openCalendar", "openTags", "openArchive", "openTrash"];
-export const BARS = { top: TOP_ITEMS, side: SIDE_ITEMS };
+// The row above the on-screen keyboard (keybar.js).
+export const KEY_ITEMS = ["keyUndo", "keyRedo", "keyBlock", "keyHeading", "keyBold", "keyList", "keyTask", "keyIndent", "keyOutdent"];
+export const BARS = { top: TOP_ITEMS, side: SIDE_ITEMS, keys: KEY_ITEMS };
 export const POSITIONS = ["top", "bottom"];
 // Buttons that stay where they are and cannot be hidden. Listed so a test can check none is customisable.
 export const PINNED = ["toggle", "navBack", "navForward", "openSettings"];
@@ -17,6 +19,8 @@ export const DEFAULT_LAYOUT = {
   toolbarPosition: "top",
   top: { order: [...TOP_ITEMS], hidden: [] },
   side: { order: [...SIDE_ITEMS], hidden: [] },
+  keys: { order: [...KEY_ITEMS], hidden: [] },
+  keyRow: true,
 };
 
 function list(raw) {
@@ -41,6 +45,8 @@ export function normalizeLayout(raw) {
     toolbarPosition: POSITIONS.includes(source.toolbarPosition) ? source.toolbarPosition : DEFAULT_LAYOUT.toolbarPosition,
     top: cleanBar(source.top, TOP_ITEMS),
     side: cleanBar(source.side, SIDE_ITEMS),
+    keys: cleanBar(source.keys, KEY_ITEMS),
+    keyRow: source.keyRow !== false,
   };
 }
 

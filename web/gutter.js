@@ -4,6 +4,7 @@
 
 import { addParagraphAfter, canTurnInto, deleteUnits, duplicateUnits, ensureBlockId, moveUnits, moveUnitsBy, TURN_NAMES, turnInto, unitIndexAt, unitRangeOf, unitsOf } from "./blockops.js";
 import { applyDrop, fitsInColumn, nodesBetween, unwrapColumns } from "./columnops.js";
+import { markdownOfUnits } from "./clipboard.js";
 import { icon } from "./icons.js";
 import { strings } from "./strings.js";
 
@@ -338,6 +339,7 @@ export function attachGutter(editor, { scroller, noteTitle, notify }) {
     add(g.duplicate, () => duplicateUnits(editor, first, last));
     add(g.delete, () => deleteUnits(editor, first, last));
     add(g.addBelow, () => addParagraphAfter(editor, last));
+    add(g.copyMarkdown, () => copyMarkdown(first, last));
     if (!several) add(g.copyLink, () => copyLink(active));
     if (!several && unit.node.type.name === "columns") add(g.unwrapColumns, () => unwrapColumns(editor, unit.from));
     if (!several && canTurnInto(unit.node)) {
@@ -350,6 +352,15 @@ export function attachGutter(editor, { scroller, noteTitle, notify }) {
   function closeMenu() {
     menu.hidden = true;
     handle.setAttribute("aria-expanded", "false");
+  }
+
+  async function copyMarkdown(first, last) {
+    try {
+      await navigator.clipboard.writeText(markdownOfUnits(editor, first, last));
+      notify(g.markdownCopied);
+    } catch {
+      notify(g.markdownNotCopied);
+    }
   }
 
   async function copyLink(index) {

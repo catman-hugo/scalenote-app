@@ -54,6 +54,21 @@ export function layoutSettings(state, change) {
     return group;
   }
 
+  // The row above the on-screen keyboard: on or off, and when on, which buttons.
+  function keyRow() {
+    const group = make("div", "layout-group");
+    const label = make("label", "layout-show");
+    const check = make("input");
+    check.type = "checkbox";
+    check.id = "keyRowOn";
+    check.checked = layout().keyRow;
+    check.addEventListener("change", () => save({ ...layout(), keyRow: check.checked }));
+    label.append(check, make("span", "", s.keyRow));
+    group.append(label);
+    if (check.checked) group.append(drawList("keys", s.keyRowTitle));
+    return group;
+  }
+
   function draw() {
     body.replaceChildren();
     const position = make("select");
@@ -68,6 +83,7 @@ export function layoutSettings(state, change) {
     const row = make("label", "maker-colour");
     row.append(make("span", "setting-label", s.position), position);
     body.append(make("p", "setting-hint", s.hint), row, drawList("top", s.topBar), drawList("side", s.pageList));
+    if (/Android/i.test(navigator.userAgent)) body.append(keyRow());
   }
   draw();
   return box;

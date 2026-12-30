@@ -14481,6 +14481,273 @@ await test("the Linux app draws its own scrollbars, which a menu can cover; othe
   assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById("tree"), "::-webkit-scrollbar").width), "10px");
 }, { userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15" });
 
+// ---------- copying and pasting (1.0.8) ----------
+
+// What Ctrl+C would put on the clipboard for the blocks `first` to `last`, as { html, text }.
+const copyBlocks = (page, first, last) => page.evaluate(([a, b]) => {
+  const { view, state } = document.querySelector("#editor .note-body").editor;
+  let from = 0;
+  let to = 0;
+  state.doc.forEach((node, pos, index) => { if (index === a) from = pos; if (index === b) to = pos + node.nodeSize; });
+  const out = view.serializeForClipboard(state.doc.slice(from, to));
+  return { html: out.dom.innerHTML, text: out.text };
+}, [first, last]);
+const pasteInto = (page, data) => page.evaluate((d) => {
+  const dt = new DataTransfer();
+  for (const [type, value] of Object.entries(d)) dt.setData(type, value);
+  document.querySelector("#editor .note-body").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+}, data);
+async function emptyPage(page) {
+  await page.click("#newNote");
+  await page.waitForFunction(() => document.querySelector("#title").value.startsWith("Untitled") && document.querySelector("#editor .note-body"));
+  await page.click("#editor .note-body p");
+}
+const typedPage = async (page) => {
+  await waitSaved(page);
+  const all = await files(page);
+  return bodyOfPage(all["Untitled.md"]);
+};
+
+await test("copied blocks keep their pictures, titles and settings when pasted (1.0.8)", async (page) => {
+  const text = [
+    "![A cell|300](attachments/cell.png)", "",
+    "> [!warning]- Mind this", "> body", "",
+    "<details open>", "<summary>More</summary>", "", "inside", "", "</details>", "",
+    "| a | b |", "| :--- | ---: |", "| 1 | 2 |", "",
+    "![Slides|500](attachments/s.pdf)", "",
+    "```scalenote-canvas", "id: abcdef12", "```", "",
+    "```scalenote-animation", "id: k3j9x2ab", "show: loop", "fps: 4", "```", "",
+    "<b>kept</b> as <i>written</i>", "",
+    "$$", "\\frac{a}{b}", "$$", "",
+    "- [x] done", "- [ ] open", "",
+  ].join("\n");
+  await openSeeded(page, "A.md", text);
+  const count = await page.evaluate(() => document.querySelector("#editor .note-body").editor.state.doc.childCount);
+  const copied = await copyBlocks(page, 0, count - 1);
+  await emptyPage(page);
+  await pasteInto(page, { "text/html": copied.html, "text/plain": copied.text });
+  await page.waitForSelector(".callout-title");
+  assert.equal(await typedPage(page), text);
+}, { allow: [/ERR_FAILED/] });
+
+await test("pasted html from a website cannot point outside the attachments or hide other text (1.0.8)", async (page) => {
+  await start(page);
+  await emptyPage(page);
+  await pasteInto(page, { "text/html": '<p src="stolen" base="hello" gap="x">hello</p><figure data-image-block data-path="../secret.png">pic</figure><figure data-image-block data-path="attachments/../../x.png"></figure><div data-callout="a b" data-title="one\ntwo"><p>body</p></div><p>end</p>', "text/plain": "x" });
+  await page.waitForSelector(".callout");
+  const saved = await typedPage(page);
+  assert.match(saved, /^hello\n/);
+  assert.doesNotMatch(saved, /stolen|secret|\.\.\//);
+  assert.match(saved, /> \[!note\] one two\n> body/);
+});
+
+await test("copied text is tidy for other programs (1.0.8)", async (page) => {
+  await openSeeded(page, "A.md", "# Title\n\n- a\n  - b\n- c\n\n| x | y |\n| --- | --- |\n| 1 | 2 |\n\n$$\ne=mc^2\n$$\n\n- [x] done\n\n> [!tip] Exam\n> Friday\n");
+  assert.equal((await copyBlocks(page, 0, 5)).text, "Title\n\n- a\n  - b\n- c\n\nx\ty\n1\t2\n\ne=mc^2\n\n[x] done\n\nExam\nFriday");
+});
+
+await test("Copy as Markdown puts the block on the clipboard as it is written (1.0.8)", async (page) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openSeeded(page, "A.md", "* a\n* b\n\nlast\n");
+  await page.locator("#editor .note-body li").first().click();
+  await page.click(".gutter-handle");
+  await page.click('.gutter-menu >> text="Copy as Markdown"');
+  await page.waitForFunction(async () => (await navigator.clipboard.readText()) === "* a\n* b\n");
+});
+
+await test("pasted markdown becomes blocks, one undo takes it back, and plain paste stays plain (1.0.8)", async (page) => {
+  await start(page);
+  await emptyPage(page);
+  const md = "## Leaf\r\n\r\nA **leaf** with [a link](https://example.org/x).\r\n\r\n- one\r\n- two\r\n\r\n| a | b |\r\n| --- | --- |\r\n| 1 | 2 |\r\n\r\n```js\r\nlet x = 1;\r\n```\r\n";
+  await pasteInto(page, { "text/plain": md });
+  await page.waitForSelector(".note-body h2");
+  assert.equal(await typedPage(page), md.replace(/\r/g, ""));
+  await page.keyboard.press("Control+z");
+  await page.waitForFunction(() => document.querySelector("#editor .note-body").textContent === "");
+  await page.evaluate(() => document.querySelector("#editor .note-body").editor.view.pasteText("# not a heading"));
+  assert.equal(await page.locator(".note-body h1").count(), 0);
+});
+
+await test("pasted markdown fits where the cursor is: in a line, a list, a callout and a table cell (1.0.8)", async (page) => {
+  await openSeeded(page, "Untitled.md", "word end\n\n- a\n- b\n\n> [!note] T\n> c\n\n| x | y |\n| --- | --- |\n| 1 | 2 |\n");
+  const at = (text) => page.evaluate((t) => {
+    const { editor } = document.querySelector("#editor .note-body");
+    let to = 0;
+    editor.state.doc.descendants((node, pos) => { if (node.isText && node.text === t) to = pos + node.nodeSize; });
+    editor.commands.setTextSelection(to);
+    editor.view.focus();
+  }, text);
+  await at("word end");
+  await pasteInto(page, { "text/plain": " **bold** [l](https://example.org)" });
+  await at("a");
+  await pasteInto(page, { "text/plain": "- p\n- q" });
+  await at("c");
+  await pasteInto(page, { "text/plain": "1. n\n2. m" });
+  await at("1");
+  await pasteInto(page, { "text/plain": "- z\n- w" });
+  const saved = await typedPage(page);
+  assert.match(saved, /^word end ?\*\*bold\*\* \[l\]\(https:\/\/example\.org\)\n/);
+  assert.match(saved, /\n- ap\n- q\n- b\n/);
+  assert.match(saved, /> \[!note\] T\n> c\n>\n> 1\. n\n> 2\. m\n/);
+  assert.match(saved, /\n\| x \| y \|\n/, "the table is still a table");
+});
+
+await test("typing or pasting with a picture selected goes below it, and Delete still removes it (1.0.8)", async (page) => {
+  await openSeeded(page, "Untitled.md", "![p](attachments/p.png)\n\nnext\n");
+  const pick = () => page.evaluate(() => { const { editor } = document.querySelector("#editor .note-body"); editor.commands.setNodeSelection(0); editor.view.focus(); });
+  await pick();
+  await page.keyboard.type("hello");
+  assert.equal(await typedPage(page), "![p](attachments/p.png)\n\nhello\n\nnext\n");
+  await pick();
+  await pasteInto(page, { "text/plain": "pasted" });
+  assert.equal(await typedPage(page), "![p](attachments/p.png)\n\npasted\n\nhello\n\nnext\n");
+  await pick();
+  await page.keyboard.press("Delete");
+  assert.equal(await typedPage(page), "pasted\n\nhello\n\nnext\n");
+}, { allow: [/ERR_FAILED/] });
+
+// ---------- the row above the on-screen keyboard, and swiping the calendar (1.0.8) ----------
+
+const PHONE_TYPING = { userAgent: ANDROID_UA, viewport: { width: 412, height: 860 }, hasTouch: true };
+const openKeyboard = (page) => page.setViewportSize({ width: 412, height: 470 });
+
+await test("Android: a row of buttons shows above the keyboard while typing, and nests a list item (1.0.8)", async (page) => {
+  await start(page);
+  await emptyPage(page);
+  assert.equal(await page.isVisible("#keyBar"), false, "not without a keyboard");
+  await openKeyboard(page);
+  await page.waitForSelector("#keyBar:not([hidden])");
+  const box = await page.locator("#keyBar").boundingBox();
+  assert.ok(Math.abs(box.y + box.height - 470) < 2, "at the bottom of what is left of the window");
+  await page.keyboard.type("one");
+  await page.tap("#keyList");
+  assert.equal(await page.getAttribute("#keyList", "aria-pressed"), "true");
+  assert.equal(await page.getAttribute("#keyIndent", "aria-disabled"), "true", "nothing above it to go under");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("two");
+  await page.tap("#keyIndent");
+  await page.tap("#keyBold");
+  await page.keyboard.type(" b");
+  assert.equal(await typedPage(page), "- one\n  - two **b**\n");
+  await page.tap("#keyOutdent");
+  assert.match(await typedPage(page), /^- one\n- two/);
+  await page.tap("#keyTask");
+  assert.match(await typedPage(page), /- \[ \] two/);
+  await page.tap("#keyUndo");
+  assert.match(await typedPage(page), /^- one\n- two/);
+  assert.equal(await page.evaluate(() => document.activeElement.classList.contains("note-body")), true, "the keyboard stays open");
+  await page.setViewportSize({ width: 412, height: 860 });
+  await page.waitForFunction(() => document.querySelector("#keyBar").hidden);
+}, PHONE_TYPING);
+
+await test("Android: the heading button goes through three sizes and back; the plus opens the menu and closes it again (1.0.8)", async (page) => {
+  await start(page);
+  await emptyPage(page);
+  await openKeyboard(page);
+  await page.waitForSelector("#keyBar:not([hidden])");
+  await page.keyboard.type("Leaf");
+  for (const mark of ["# ", "## ", "### ", ""]) {
+    await page.tap("#keyHeading");
+    assert.equal((await typedPage(page)).trim(), `${mark}Leaf`);
+  }
+  await page.tap("#keyBlock");
+  await page.waitForSelector(".slash-menu");
+  assert.equal(await page.locator(".note-body > p").first().textContent(), "Leaf", "on a line of its own");
+  await page.tap("#keyBlock");
+  await page.waitForSelector(".slash-menu", { state: "detached" });
+  assert.equal((await typedPage(page)).trim(), "Leaf");
+}, PHONE_TYPING);
+
+await test("Android: the block menu never covers the line being typed, nor the row (1.0.8)", async (page) => {
+  await openSeeded(page, "Untitled.md", Array.from({ length: 14 }, (_, i) => `line ${i}`).join("\n\n") + "\n");
+  await openKeyboard(page);
+  for (const line of [0, 4, 13]) {
+    await page.evaluate((n) => {
+      const { editor } = document.querySelector("#editor .note-body");
+      let pos = 0;
+      editor.state.doc.forEach((node, at, index) => { if (index === n) pos = at + node.nodeSize - 1; });
+      editor.chain().setTextSelection(pos).focus().scrollIntoView().run();
+    }, line);
+    await page.waitForSelector("#keyBar:not([hidden])");
+    await page.keyboard.type(" /");
+    await page.waitForSelector(".slash-menu");
+    await page.waitForTimeout(100);
+    const [menu, row, top, caret] = await page.evaluate(() => {
+      const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; };
+      const { view } = document.querySelector("#editor .note-body").editor;
+      const c = view.coordsAtPos(view.state.selection.head);
+      return [r(".slash-menu"), r("#keyBar"), 0, { top: c.top, bottom: c.bottom }];
+    });
+    assert.ok(menu.bottom <= row.top && menu.top >= top, `line ${line}: inside the free part`);
+    assert.ok(menu.bottom <= caret.top || menu.top >= caret.bottom, `line ${line}: the line stays in view`);
+    assert.ok(menu.bottom - menu.top >= 100, `line ${line}: room for a few choices`);
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Backspace");
+  }
+}, PHONE_TYPING);
+
+await test("Android: the row can be switched off, and its buttons chosen; computers have neither (1.0.8)", async (page) => {
+  await start(page);
+  await emptyPage(page);
+  await page.click("#toggle");
+  await openSettingsTab(page, "look");
+  await page.locator("#keyRowOn").scrollIntoViewIfNeeded();
+  await page.locator(".layout-item", { hasText: "Redo" }).locator("input").uncheck();
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById("keyRedo")).display), "none");
+  await page.uncheck("#keyRowOn");
+  assert.equal(await page.locator(".layout-item", { hasText: "Undo" }).count(), 0);
+  await page.keyboard.press("Escape");
+  await page.click("#scrim", { position: { x: 400, y: 400 } });
+  await page.click("#editor .note-body p");
+  await openKeyboard(page);
+  await page.waitForTimeout(200);
+  assert.equal(await page.isVisible("#keyBar"), false);
+}, PHONE_TYPING);
+
+const swipeOn = (page, selector, dx, dy = 0) => page.evaluate(([s, x, y]) => {
+  const node = document.querySelector(s);
+  const box = node.getBoundingClientRect();
+  const from = { x: box.left + box.width / 2, y: box.top + Math.min(200, box.height / 2) };
+  const touch = (n) => new Touch({ identifier: 1, target: node, clientX: from.x + x * n, clientY: from.y + y * n });
+  const send = (type, n) => node.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === "touchend" ? [] : [touch(n)], changedTouches: [touch(n)] }));
+  send("touchstart", 0);
+  send("touchmove", 0.5);
+  send("touchend", 1);
+}, [selector, dx, dy]);
+
+await test("calendar: a swipe turns the month and the week, and scrolling or a small move does not (1.0.8)", async (page) => {
+  await page.click("#openCalendar");
+  const heading = () => page.textContent("#calendarPage h2");
+  const first = await heading();
+  await swipeOn(page, "#calendarPage", -150);
+  const next = await heading();
+  assert.notEqual(next, first);
+  await swipeOn(page, "#calendarPage", 150);
+  assert.equal(await heading(), first);
+  await swipeOn(page, "#calendarPage", -30);
+  await swipeOn(page, "#calendarPage", -80, 200);
+  assert.equal(await heading(), first);
+  await page.click("#calendarPage >> text=Week");
+  const week = await heading();
+  await swipeOn(page, "#calendarPage", -150);
+  assert.notEqual(await heading(), week);
+  await swipeOn(page, "#calendarPage", 150);
+  assert.equal(await heading(), week);
+}, { ...PHONE_TYPING, settings: calendarUser() });
+
+await test("the page does not move while the save message comes and goes in a narrow window (1.0.8)", async (page) => {
+  await openSeeded(page, "A.md", "hello\n");
+  // Every width: which ones go wrong depends on the letters this computer has.
+  for (let width = 340; width <= 700; width += 1) {
+    await page.setViewportSize({ width, height: 760 });
+    const heights = await page.evaluate(() => ["", "Not saved yet", "Saving…", "Saved"].map((text) => {
+      document.getElementById("status").textContent = text;
+      return [document.querySelector(".topbar").getBoundingClientRect().height, document.getElementById("viewButton").getBoundingClientRect().left].join();
+    }));
+    assert.equal(new Set(heights).size, 1, `${width}: ${heights.join(" / ")}`);
+  }
+});
+
 // A stand-in for Android's engine: it answers with data in a code fence, as small models do.
 const phoneEngine = () => {
   window.__ai.phone = true;

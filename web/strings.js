@@ -26,7 +26,7 @@ export const strings = {
     title: "About this app",
     points: [
       "ScaleNote is a personal side project. Most of the code is written by AI tools. A person decides what is built and tests it on real devices.",
-      "Nothing has been reviewed by an independent security expert yet. Expect bugs. Some may damage or lose pages.",
+      "Nothing has been reviewed by an independent security expert yet. Expect bugs.",
       "Keep your own backups. Your pages are plain files in a folder, so any backup tool works.",
       "ScaleNote looks for new versions on GitHub when it starts. That only asks for the public list of releases and sends nothing from your pages, but GitHub can see your internet address, like any website. You can turn this off in Settings, under Updates.",
     ],
@@ -597,7 +597,18 @@ export const strings = {
         openTags: "Tags",
         openArchive: "Archive",
         openTrash: "Trash",
+        keyUndo: "Undo",
+        keyRedo: "Redo",
+        keyBlock: "Add a block",
+        keyHeading: "Heading",
+        keyBold: "Bold",
+        keyList: "Bulleted list",
+        keyTask: "To-do list",
+        keyIndent: "Move under the item above",
+        keyOutdent: "Move back out",
       },
+      keyRow: "Show a row of buttons above the keyboard",
+      keyRowTitle: "Above the keyboard",
     },
     maker: {
       title: "Make your own theme",
@@ -1095,6 +1106,10 @@ export const strings = {
     close: "Close",
   },
 
+  keybar: {
+    label: "Page buttons",
+  },
+
   gutter: {
     handleLabel: "Block actions",
     handleHint: "Drag to move. Click for the menu.",
@@ -1107,6 +1122,9 @@ export const strings = {
     duplicate: "Duplicate",
     delete: "Delete",
     copyLink: "Copy block link",
+    copyMarkdown: "Copy as Markdown",
+    markdownCopied: "Copied as Markdown",
+    markdownNotCopied: "That could not be copied. Try again, or switch to the Markdown view to copy it.",
     turnInto: "Turn into",
     selectedBlocks: "Selected blocks",
     linkCopied: "Block link copied",

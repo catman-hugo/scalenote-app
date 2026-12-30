@@ -5,6 +5,7 @@
 
 import { canTurnInto, TURN_NAMES, turnInto, turnNameOf, unitRangeOf, unitsOf } from "./blockops.js";
 import { icon } from "./icons.js";
+import { roomBottom } from "./keybar.js";
 import { normalizeUrl } from "./links.js";
 import { COLOURS } from "./inlinestyles.js";
 import { strings } from "./strings.js";
@@ -43,7 +44,8 @@ function place(bar, rect, where) {
   let left = Math.max(MARGIN, Math.min(rect.left, window.innerWidth - width - MARGIN));
   let top = where === "above" ? rect.top - height - 4 : rect.bottom + 6;
   if (top < MARGIN) top = rect.bottom + 6;
-  if (top + height > window.innerHeight - MARGIN) top = Math.max(MARGIN, window.innerHeight - height - MARGIN);
+  const bottom = roomBottom();
+  if (top + height > bottom - MARGIN) top = Math.max(MARGIN, bottom - height - MARGIN);
   bar.style.left = `${left}px`;
   bar.style.top = `${top}px`;
 }

@@ -34,6 +34,7 @@ pub mod reader;
 pub mod serverfind;
 pub mod studysync;
 pub mod readerink;
+mod samepage;
 pub mod manager;
 pub mod service;
 pub mod tailscale;

@@ -3,10 +3,17 @@
 // Why a short delay: saving on every key press would rewrite the file hundreds of times.
 // Why not longer: whatever is typed in the last moments before the window closes is the
 // only text at risk, so the delay stays under a second.
+// Why a longest wait (1.0.8): someone who types on without a pause never reached the delay, so
+// nothing was saved until they stopped, and a crash would have lost all of it.
+
+const LONGEST_WAIT_MS = 10_000;
 
 export class Autosave {
-  constructor({ delayMs, save, onStatus }) {
+  constructor({ delayMs, maxWaitMs = LONGEST_WAIT_MS, save, onStatus }) {
     this.delayMs = delayMs;
+    this.maxWaitMs = maxWaitMs;
+    // When the oldest edit that is not saved yet was made.
+    this.since = null;
     this.save = save;
     this.onStatus = onStatus;
     this.timer = null;
@@ -19,7 +26,10 @@ export class Autosave {
     this.pending = true;
     this.onStatus("unsaved");
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.flush(), this.delayMs);
+    const now = performance.now();
+    if (this.since === null) this.since = now;
+    const left = Math.max(0, this.since + this.maxWaitMs - now);
+    this.timer = setTimeout(() => this.flush(), Math.min(this.delayMs, left));
   }
 
   // Saves right now if there is anything unsaved. Safe to call many times at once.
@@ -29,6 +39,7 @@ export class Autosave {
     if (this.running) await this.running;
     if (!this.pending) return;
     this.pending = false;
+    this.since = null;
     this.onStatus("saving");
     this.running = (async () => {
       try {
@@ -51,5 +62,6 @@ export class Autosave {
     clearTimeout(this.timer);
     this.timer = null;
     this.pending = false;
+    this.since = null;
   }
 }

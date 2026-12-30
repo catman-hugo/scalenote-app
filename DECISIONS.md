@@ -12,6 +12,26 @@ Alternatives. What was not done, and why.
 Cost. What this gives up, and what it would take to undo it.
 ```
 
+## 2026-12-30: a page made on two devices before they synced is joined from the two texts alone
+
+Context. Today's daily note, made on a phone and a computer from one template, always gave a conflict copy: every page has its own hidden id and there is no earlier text both had.
+Decision. `sync/samepage.rs`: the same text apart from the id and line endings is one page; a text that is the other one filled in is the fuller one; with the same beginning, the lines of both are kept. An `id:` that ScaleNote did not make is never ignored. Everything else still gives a copy. The device that starts the sync does this, so older versions on the other side work.
+Alternatives. Giving daily notes the same id on every device: does not help pages with text in them, nor other pages. Knowing what the template gave: the template may have changed since.
+Cost. Two pages that only happen to share a name and a first line become one page with the lines of both. History keeps the earlier text.
+
+## 2026-12-30: pasted Markdown becomes blocks
+
+Context. Text from a chatbot or another editor stayed plain lines, and a link in it was saved broken.
+Decision. Plain text that holds Markdown marks is read by the rules a page is read by (`web/clipboard.js`). Ctrl+Shift+V stays plain. In a table cell or a quote, and where the result would not fit, it is pasted as before.
+Alternatives. Asking each time: one more question for something Undo solves.
+Cost. A pasted line that starts with `# ` or `- ` by chance becomes a heading or a list.
+
+## 2026-12-30: releases are normal releases
+
+Context. The "pre-release" label was for the time before 1.0 (see 2026-11-04), but stayed. GitHub showed 1.0.1 as the latest and visitors downloaded that.
+Decision. The label is gone and the newest release is marked as the latest. A release also waits for a check that the AppImage opens on a current Arch Linux.
+Cost. None for the app: its update check works with either.
+
 ## 2026-12-30: the README is for newcomers and holds no progress log
 
 Context. The README opened with a long version history and had no picture, so someone new could not see what ScaleNote is.

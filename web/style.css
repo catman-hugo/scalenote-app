@@ -1258,6 +1258,14 @@ body.block-dragging .float-bar { visibility: hidden; }
 .link-error { color: var(--bad); font-size: var(--text-s); width: 100%; }
 .link-error:empty { display: none; }
 
+/* ---------- the row above the on-screen keyboard ---------- */
+.key-bar { display: flex; flex: none; gap: 2px; padding: 2px var(--space-2); border-top: 1px solid var(--line); background: var(--bg); overflow-x: auto; scrollbar-width: none; order: 11; }
+.key-bar[hidden] { display: none; }
+.key-bar::-webkit-scrollbar { display: none; }
+.key-button { flex: 1 0 40px; max-width: 64px; min-height: 44px; }
+.key-button[aria-pressed="true"] { background: var(--accent-soft); }
+.key-button[aria-disabled="true"] { opacity: 0.4; }
+
 /* ---------- slash menu ---------- */
 
 .slash-menu {
@@ -2138,6 +2146,12 @@ body.is-locked .toast { display: none; }
   .topbar > button { flex: none; }
   /* In pixels, not text units: smaller phone text must not make the title's room smaller too. */
   .title { flex: 1 1 max(5rem, 96px); }
+  /* The words that come and go while saving stand at the end, in room that is always kept for them,
+     so they never ask for a second line and no button moves: the page used to jump down and back
+     at each save. The margin takes back the gap in front of them, or an empty message would still
+     need 8 pixels and start a line of its own. A save that failed is always shown whole. */
+  .topbar > .status { order: 20; margin-left: calc(-1px - var(--space-2)); flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+  .topbar > .status[data-state="failed"] { flex: 1 0 auto; margin-left: 0; }
 }
 
 /* ---------- folder icon menu ---------- */
