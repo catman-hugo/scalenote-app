@@ -154,6 +154,8 @@ export const backend = {
   autostartGet: () => call("autostart_get"),
   autostartSet: (enabled) => call("autostart_set", { enabled }),
   backupMake: () => call("backup_make"),
+  backupZipMake: () => call("backup_zip_make"),
+  backupZipRestore: () => call("backup_zip_restore"),
   backupList: () => call("backup_list"),
   backupRestore: (name) => call("backup_restore", { name }),
   exportPage: (path, drawing = null) => call("export_page", { path, drawing }),

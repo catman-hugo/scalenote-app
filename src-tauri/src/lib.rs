@@ -420,6 +420,34 @@ fn backup_make(state: State<AppState>) -> Result<BackupMadeReply, String> {
     })
 }
 
+/// Android's backup is one .zip file (`scalenote_core::backupzip`). It is made and read in this
+/// folder of the app's cache; BackupBridge.kt copies it to and from the place the person picks.
+fn backup_zip_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    if !cfg!(target_os = "android") {
+        return Err("unsupported".to_string());
+    }
+    let dir = app.path().app_cache_dir().map_err(|_| "io".to_string())?.join("backup");
+    std::fs::create_dir_all(&dir).map_err(|_| "io".to_string())?;
+    Ok(dir)
+}
+
+#[tauri::command(async)]
+fn backup_zip_make(app: tauri::AppHandle, state: State<AppState>) -> Result<BackupMadeReply, String> {
+    let dir = backup_zip_dir(&app)?;
+    let report = with_vault(&state, "backup file", |vault| scalenote_core::backupzip::make(vault, &dir.join("save.zip")))?;
+    Ok(BackupMadeReply { name: String::new(), when: String::new(), files: report.files, skipped: report.skipped })
+}
+
+#[tauri::command(async)]
+fn backup_zip_restore(app: tauri::AppHandle, state: State<AppState>) -> Result<RestoreReply, String> {
+    let dir = backup_zip_dir(&app)?;
+    let zip = dir.join("open.zip");
+    let result = with_vault(&state, "backup file restore", |vault| scalenote_core::backupzip::restore(vault, &zip, &dir.join("unpacked")));
+    let _ = std::fs::remove_file(&zip);
+    let report = result?;
+    Ok(RestoreReply { added: report.added, replaced: report.replaced, unchanged: report.unchanged, skipped: report.skipped })
+}
+
 /// The backups of this vault, newest first.
 #[tauri::command(async)]
 fn backup_list(state: State<AppState>) -> Result<Vec<BackupReply>, String> {
@@ -1934,6 +1962,8 @@ pub fn run() {
             backup_make,
             backup_list,
             backup_restore,
+            backup_zip_make,
+            backup_zip_restore,
             export_page,
             get_sync_settings,
             set_sync_settings,

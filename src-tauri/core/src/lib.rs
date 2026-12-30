@@ -14,6 +14,7 @@ pub mod foldericons;
 pub mod study;
 pub mod applock;
 pub mod backup;
+pub mod backupzip;
 pub mod calsub;
 pub mod capture;
 pub mod base64;

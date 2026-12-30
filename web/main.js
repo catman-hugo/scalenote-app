@@ -121,7 +121,7 @@ const app = {
   calendar: null,
   // The page that was in split view before its Markdown or the pen over its text was opened.
   backToSplit: null,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, assistant: cleanAssistant(), ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, study: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, graphView: false, keepDays: KEEP_DEFAULT, keepSince: 0, reminders: normalizeReminders(null) },
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, assistant: cleanAssistant(), ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, lastBackup: "", dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, study: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, graphView: false, keepDays: KEEP_DEFAULT, keepSince: 0, reminders: normalizeReminders(null) },
   entries: [],
   // Everything in the folder, and what of it belongs to the calendar and is not shown as pages.
   allEntries: [],
@@ -315,6 +315,7 @@ async function loadSettings() {
       lastSeenVersion: typeof parsed.lastSeenVersion === "string" ? parsed.lastSeenVersion.slice(0, 20) : null,
       downloadedInApp: typeof parsed.downloadedInApp === "string" ? parsed.downloadedInApp.slice(0, 20) : "",
       lastUpdateCheck: Number.isFinite(parsed.lastUpdateCheck) ? parsed.lastUpdateCheck : 0,
+      lastBackup: typeof parsed.lastBackup === "string" ? parsed.lastBackup.slice(0, 20) : "",
       dismissedUpdate: typeof parsed.dismissedUpdate === "string" ? parsed.dismissedUpdate.slice(0, 20) : "",
       // Start on the page that was open last (on unless turned off), and which page that was.
       reopenLast: parsed.reopenLast !== false,
@@ -900,7 +901,64 @@ function obsidianRows() {
   return [textElement("h3", s.obsidianHeading, "setting-heading"), textElement("p", s.obsidianHint, "setting-hint"), make, result];
 }
 
-// Backups of the whole vault. Not offered on Android, for the same reason as the Obsidian copy.
+// Android's backup (1.0.6): one .zip that the person keeps outside the app, because removing the app
+// removes the notes. The native side only copies the file (BackupBridge in patch-android.mjs).
+function androidBackupRows() {
+  const s = strings.settings;
+  const bridge = window.ScaleNoteBackup;
+  if (!bridge) return [];
+  const result = textElement("p", "", "setting-hint");
+  const last = textElement("p", "", "setting-hint");
+  last.id = "backupLast";
+  const showLast = () => (last.textContent = app.settings.lastBackup ? fill(s.backupLast, { when: app.settings.lastBackup }) : s.backupNone);
+  showLast();
+  const choose = (start) =>
+    new Promise((done) => {
+      window.__scalenoteBackup = done;
+      start();
+    });
+  const buttons = [];
+  const job = (working, failed, work) => async () => {
+    buttons.forEach((b) => (b.disabled = true));
+    result.textContent = working;
+    try {
+      if (app.autosave) await app.autosave.flush();
+      if (app.canvasSave) await app.canvasSave.flush();
+      result.textContent = await work();
+    } catch (error) {
+      logProblem("backup file failed", error);
+      result.textContent = error instanceof BackendError && error.code === "unsupported_type" ? s.backupWrongFile : failed;
+    } finally {
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  };
+  const stamp = () => new Date().toISOString().slice(0, 16).replace("T", " ");
+  const make = buttonElement(s.backupSaveFile, job(s.backupWorking, s.backupFileFailed, async () => {
+    const report = await backend.backupZipMake();
+    const status = await choose(() => bridge.save(`ScaleNote ${stamp().replace(":", "-")}`));
+    if (status === "cancelled") return "";
+    if (status !== "saved") return s.backupFileFailed;
+    app.settings.lastBackup = stamp();
+    await saveSettings();
+    showLast();
+    return fill(s.backupFileSaved, report) + (report.skipped ? fill(s.backupSkipped, report) : "");
+  }));
+  make.id = "backupSaveFile";
+  const open = buttonElement(s.backupOpenFile, job(s.backupRestoring, s.backupRestoreFailed, async () => {
+    const status = await choose(() => bridge.open());
+    if (status === "cancelled") return "";
+    if (status !== "opened") return s.backupRestoreFailed;
+    const report = await backend.backupZipRestore();
+    await refreshTree();
+    await reloadOpenPage();
+    return fill(s.backupRestoreDone, report) + (report.skipped ? fill(s.backupRestoreSkipped, report) : "");
+  }));
+  open.id = "backupOpenFile";
+  buttons.push(make, open);
+  return [textElement("h3", s.backupHeading, "setting-heading"), textElement("p", s.backupFileHint, "setting-hint"), make, last, open, result];
+}
+
+// Backups of the whole vault as a folder beside it. On Android it is a file instead (above).
 // Restoring takes two presses and never deletes (see core/src/backup.rs).
 // Settings, Files: what this device keeps of the whole notes folder.
 function offlineSettingsRows() {
@@ -917,7 +975,7 @@ function offlineSettingsRows() {
 }
 
 function backupRows() {
-  if (isAndroid) return [];
+  if (isAndroid) return androidBackupRows();
   const s = strings.settings;
   const result = textElement("p", "", "setting-hint");
   const last = textElement("p", "", "setting-hint");
@@ -1749,6 +1807,10 @@ function onInstallStatus(status) {
   } else if (status === "needs-permission") {
     setInstallState(null);
     showToast(s.installAllow);
+  } else if (status === "untrusted") {
+    // Not offered in the browser instead: it would be the same file.
+    setInstallState(null);
+    showBanner(s.installUntrusted);
   } else {
     setInstallState(null);
     showBanner(s.installFailed);

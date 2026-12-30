@@ -39,14 +39,14 @@ export function cleanProgress(done, total) {
 
 /**
  * Starts the install. `onStatus` gets one of: "downloading", "needs-permission", "installing",
- * "error". `onProgress` gets `{ done, total, percent }` while the file comes in. Returns false
+ * "error", "untrusted" (the file is not a newer ScaleNote from the same maker). `onProgress` gets `{ done, total, percent }` while the file comes in. Returns false
  * when it could not even start, so the caller can use the browser.
  */
 export function startInstall(win, url, onStatus, onProgress = () => {}) {
   const bridge = installerOf(win);
   if (!bridge || !isInstallableUrl(url)) return false;
   win.__scalenoteInstallStatus = (status) => {
-    if (["downloading", "needs-permission", "installing", "error"].includes(status)) onStatus(status);
+    if (["downloading", "needs-permission", "installing", "error", "untrusted"].includes(status)) onStatus(status);
   };
   win.__scalenoteInstallProgress = (done, total) => {
     const progress = cleanProgress(done, total);

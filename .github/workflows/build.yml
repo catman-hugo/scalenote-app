@@ -376,6 +376,11 @@ jobs:
 
       - run: npx tauri android build --apk --target aarch64 --ci
 
+      # The line that starts the app again after the web view ended comes from .cargo/config.toml. It
+      # is easy to lose without noticing, so its presence in the generated code is checked.
+      - name: Check that the web view guard is built in
+        run: grep -rq "RendererGuard.restart" src-tauri/gen/android/app/src/main/java || { echo "::error::the web view guard is missing"; exit 1; }
+
       # Shows which key signed the file, and stops if it is not the key of the earlier builds:
       # such a file would not install over the app. The value is the public fingerprint of the
       # key's certificate, not the key itself.

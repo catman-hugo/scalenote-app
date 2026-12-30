@@ -1,0 +1,8 @@
+# Read by cargo when the app is built (the folder it starts in is the top one). wry (the web view library) puts this text into
+# the Android class it generates; see its build.rs. RendererGuard is written by
+# scripts/patch-android.mjs. It has no effect on the other systems.
+[env]
+WRY_RUSTWEBVIEWCLIENT_CLASS_EXTENSION = """
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean =
+        RendererGuard.restart(view.context)
+"""

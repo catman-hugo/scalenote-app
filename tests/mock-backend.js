@@ -395,6 +395,12 @@
       list.unshift(made);
       return { ...made, files: 4, skipped: window.__skippedBackup || 0 };
     },
+    backup_zip_make: () => ({ name: "", when: "", files: files.size, skipped: 0 }),
+    backup_zip_restore: () => {
+      if (window.__wrongBackup) fail("unsupported_type");
+      files.set("Restored.md", "back again\n");
+      return { added: 1, replaced: 0, unchanged: 0, skipped: 0 };
+    },
     backup_list: () => (window.__backups = window.__backups || []).map((b) => ({ ...b })),
     backup_restore: ({ name }) => {
       window.__restored = (window.__restored || []).concat(name);

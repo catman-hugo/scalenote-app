@@ -14354,6 +14354,30 @@ await test("/page makes a page inside the page, links to it, and both move, rena
   await page.waitForFunction(() => window.__mock.trashed.length === 2 && ![...window.__mock.files.keys()].some((p) => p.startsWith("Life")));
 }, { files: { "Biology.md": "About life\n", "Other.md": "See [[Biology/Cells]]\n" } });
 
+await test("Android: a backup file is saved and put back, and cancelling or a wrong file says so", async (page) => {
+  await start(page);
+  await openSettingsTab(page, "files");
+  assert.match(await page.textContent("#settings"), /Removing ScaleNote from this device/);
+  await page.click("#backupSaveFile");
+  await page.waitForSelector("#settings >> text=The backup is saved and checked: 1 files.");
+  assert.match(await page.textContent("#backupLast"), /Last backup: \d{4}-/);
+  assert.match(await page.evaluate(() => window.__saved), /^ScaleNote \d{4}-\d\d-\d\d \d\d-\d\d$/);
+  if (shots) await page.screenshot({ path: `${shots}/v106-backup.png` });
+  await page.evaluate(() => (window.__answer = "cancelled"));
+  await page.click("#backupOpenFile");
+  await page.waitForFunction(() => !document.getElementById("backupOpenFile").disabled);
+  assert.ok(!("Restored.md" in (await files(page))));
+  await page.evaluate(() => { window.__answer = null; window.__wrongBackup = true; });
+  await page.click("#backupOpenFile");
+  await page.waitForSelector("#settings >> text=not a ScaleNote backup");
+  await page.evaluate(() => (window.__wrongBackup = false));
+  await page.click("#backupOpenFile");
+  await page.waitForFunction(() => window.__mock.files.has("Restored.md") && document.querySelector('.tree-button[data-path="Restored.md"]'));
+}, { files: { "Mine.md": "mine\n" }, userAgent: ANDROID_UA, viewport: { width: 412, height: 860 }, hasTouch: true, before: (page) => page.addInitScript(() => {
+  const answer = (usual) => setTimeout(() => window.__scalenoteBackup(window.__answer || usual), 10);
+  window.ScaleNoteBackup = { save: (name) => { window.__saved = name; answer("saved"); }, open: () => answer("opened") };
+}) });
+
 // A stand-in for Android's engine: it answers with data in a code fence, as small models do.
 const phoneEngine = () => {
   window.__ai.phone = true;
