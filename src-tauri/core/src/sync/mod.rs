@@ -22,6 +22,7 @@ pub mod account;
 pub mod basetext;
 pub mod calsync;
 pub mod keep;
+pub mod linked;
 pub mod networks;
 pub mod settings_merge;
 pub mod remotesearch;
@@ -144,3 +145,5 @@ mod tests_conflicts;
 
 #[cfg(test)]
 mod tests_keep;
+#[cfg(test)]
+mod tests_linked;
