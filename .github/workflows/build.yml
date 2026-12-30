@@ -285,6 +285,48 @@ jobs:
           if [ "$code" != "124" ]; then echo "::error::the app stopped by itself on Fedora (exit code $code)"; exit 1; fi
           echo "The app was still running after 20 seconds."
 
+  # Starts the AppImage on a current Arch Linux (1.0.8). Arch always has the newest libraries, and
+  # an AppImage brings some of its own: another note app stopped starting there after a system
+  # update, because one of its own libraries no longer fitted one of the system's. Works like the
+  # Fedora check above. The window is looked for as well, because a program that shows only an
+  # error keeps running too.
+  arch:
+    name: Arch (start the AppImage)
+    needs: desktop
+    runs-on: ubuntu-22.04
+    container: archlinux:latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: scalenote-linux
+          path: built
+      - name: Install a virtual screen and what an Arch desktop has
+        run: pacman -Syu --noconfirm --needed gdk-pixbuf2 glycin gtk3 mesa ttf-dejavu xdotool xorg-server-xvfb xorg-xauth
+      - name: The AppImage opens its window
+        run: |
+          app=$(find "$PWD/built" -name '*.AppImage' | head -n 1)
+          echo "Starting $app"
+          pacman -Q gdk-pixbuf2 glycin mesa
+          chmod +x "$app"
+          mkdir -p /tmp/home /tmp/run && chmod 700 /tmp/run
+          # A container cannot mount the AppImage, so it unpacks itself first.
+          export HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/run APPIMAGE_EXTRACT_AND_RUN=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1
+          Xvfb :7 -screen 0 1280x800x24 > /tmp/xvfb.log 2>&1 &
+          export DISPLAY=:7
+          sleep 2
+          "$app" > /tmp/app.log 2>&1 &
+          pid=$!
+          found=""
+          for i in $(seq 1 45); do
+            sleep 1
+            if xdotool search --onlyvisible --name ScaleNote > /dev/null 2>&1; then found=yes; break; fi
+          done
+          sleep 5
+          tail -n 40 /tmp/app.log
+          if [ -z "$found" ]; then echo "::error::no ScaleNote window on Arch"; exit 1; fi
+          if ! kill -0 "$pid" 2>/dev/null; then echo "::error::the app stopped by itself on Arch"; exit 1; fi
+          echo "The window was there and the app was still running."
+
   # The home server: the sync part of the app as a program with no window, for Linux. Built on
   # the older runner so it runs on older distributions too.
   server:
@@ -424,7 +466,7 @@ jobs:
     name: Publish release
     # On main this only publishes when the version is new (see "Which version" below).
     if: github.event_name == 'push'
-    needs: [test, desktop, android, server, threeds, fedora]
+    needs: [test, desktop, android, server, threeds, fedora, arch]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -518,7 +560,7 @@ jobs:
             gh release create "$TAG" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --prerelease \
+              --latest \
               --title "ScaleNote ${TAG}" \
               --notes-file "$NOTES" \
               "${files[@]}"

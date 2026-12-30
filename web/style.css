@@ -2138,6 +2138,9 @@ body.is-locked .toast { display: none; }
   .topbar > button { flex: none; }
   /* In pixels, not text units: smaller phone text must not make the title's room smaller too. */
   .title { flex: 1 1 max(5rem, 96px); }
+  /* The words that come and go while saving take the room that is left and never ask for a second
+     line: the page used to jump down and back at each save. A save that failed is always shown. */
+  .topbar > .status:not([data-state="failed"]) { flex: 1 1 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* ---------- folder icon menu ---------- */
