@@ -4429,7 +4429,7 @@ async function openStudyDialog() {
   if (!app.settings.study || el("studyBox").open) return;
   try {
     if (app.autosave) await app.autosave.flush();
-    const [{ parseCards, parseStudy, studyText }, { openStudy }] = await Promise.all([import("./cardrules.js"), import("./studybox.js")]);
+    const [{ parseCards, parseStudy, studyText, joinStudy }, { openStudy }] = await Promise.all([import("./cardrules.js"), import("./studybox.js")]);
     const notes = app.allEntries.filter((entry) => entry.kind === "note" && !entry.path.startsWith("Trash/")).slice(0, MAX_PAGES_READ);
     const decks = [];
     for (const entry of notes) {
@@ -4445,7 +4445,13 @@ async function openStudyDialog() {
       today: new Date().toLocaleDateString("sv-SE"),
       loadImage: (path) => backend.readAttachment(pathForVault(path)),
       save: async (study) => {
-        version = await backend.writeStudy(studyText(study), version);
+        try {
+          version = await backend.writeStudy(studyText(study), version);
+        } catch {
+          // A sync changed the file meanwhile: join the two and save that.
+          const now = await backend.readStudy();
+          version = await backend.writeStudy(studyText(joinStudy(study, parseStudy(now ? now.text : null))), now ? now.version : null);
+        }
       },
     });
   } catch (error) {

@@ -399,3 +399,23 @@ fn a_server_that_was_paired_once_is_never_new_again() {
     let second = device(&second_dir, "bob-phone");
     assert_eq!(second.ask_to_join(&address, None).expect("ask"), JoinState::NeedsCode);
 }
+
+#[test]
+fn a_sync_brings_the_flashcard_progress_of_both_devices_together() {
+    let (dir_a, dir_b) = (Dir::new("study-a"), Dir::new("study-b"));
+    let (a, b) = (device(&dir_a, "laptop"), device(&dir_b, "phone"));
+    pair(&a, &b);
+    let notes = [dir_a.0.join("notes"), dir_b.0.join("notes")];
+    for (root, card) in notes.iter().zip([r#""a":{"due":"2026-01-02","at":1}"#, r#""b":{"due":"2026-01-03","at":2}"#]) {
+        std::fs::create_dir_all(root.join(".scalenote")).expect("dir");
+        std::fs::write(root.join(".scalenote/study.json"), format!(r#"{{"format":1,"cards":{{{card}}}}}"#)).expect("study");
+    }
+    a.set_vault(Some(notes[0].clone()));
+    b.set_vault(Some(notes[1].clone()));
+    let id = b.status().peers[0].id.clone();
+    b.sync_peer(&id, true, &mut |_| {}).expect("sync");
+    for root in &notes {
+        let text = std::fs::read_to_string(root.join(".scalenote/study.json")).expect("study");
+        assert!(text.contains("2026-01-02") && text.contains("2026-01-03"), "{text}");
+    }
+}

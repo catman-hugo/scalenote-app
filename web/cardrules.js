@@ -142,19 +142,40 @@ export function parseStudy(text) {
       reps: whole(entry.reps, 0, 10000, 0),
       lapses: whole(entry.lapses, 0, 10000, 0),
     };
+    // When it was answered (1.0.5), so two devices can tell which state is the newer one.
+    if (Number.isSafeInteger(entry.at) && entry.at > 0) out.cards[id].at = entry.at;
   }
   return out;
 }
 
 export const studyText = (study) => JSON.stringify({ format: 1, cards: study.cards });
 
-/** What a card's state becomes after an answer. `state` is null for a card seen the first time. */
-export function grade(state, answer, today) {
+/**
+ * Both study files' cards, the newer state of each (the same rule as sync, studysync.rs). Used
+ * when the file changed on disk while cards were being answered.
+ */
+export function joinStudy(mine, theirs) {
+  const age = (card) => [card.at || 0, card.reps + card.lapses, card.due];
+  const newer = (a, b) => {
+    const [x, y] = [age(a), age(b)];
+    const at = x.findIndex((value, i) => value !== y[i]);
+    return at >= 0 && x[at] > y[at];
+  };
+  const out = { format: 1, cards: { ...mine.cards } };
+  for (const [id, card] of Object.entries(theirs.cards)) if (!out.cards[id] || newer(card, out.cards[id])) out.cards[id] = card;
+  return out;
+}
+
+/**
+ * What a card's state becomes after an answer. `state` is null for a card seen the first time.
+ * `at` is the time of the answer in milliseconds.
+ */
+export function grade(state, answer, today, at = Date.now()) {
   const now = state || { due: today, interval: 0, ease: START_EASE, reps: 0, lapses: 0 };
   let { interval, ease, reps, lapses } = now;
   if (answer === "again") {
     // Back today, and the card is a little harder from now on.
-    return { due: today, interval: 0, ease: Math.max(MIN_EASE, ease - 20), reps: 0, lapses: Math.min(10000, lapses + 1) };
+    return { due: today, interval: 0, ease: Math.max(MIN_EASE, ease - 20), reps: 0, lapses: Math.min(10000, lapses + 1), at };
   }
   if (answer === "hard") {
     interval = Math.max(1, Math.round(Math.max(interval, 1) * 1.2));
@@ -166,7 +187,7 @@ export function grade(state, answer, today) {
     interval = reps < FIRST_STEPS.length ? FIRST_STEPS[reps] : Math.round(interval * (ease / 100));
   }
   interval = Math.max(1, Math.min(MAX_INTERVAL, interval));
-  return { due: addDaysIso(today, interval), interval, ease, reps: Math.min(10000, reps + 1), lapses };
+  return { due: addDaysIso(today, interval), interval, ease, reps: Math.min(10000, reps + 1), lapses, at };
 }
 
 /** New (never studied), due today or before, and later. */
