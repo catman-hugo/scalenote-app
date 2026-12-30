@@ -2959,7 +2959,7 @@ textarea.ev-field { width: 100%; resize: vertical; }
 .ai-ask .setting-actions { flex-direction: row; flex-wrap: wrap; }
 .ai-ask .setting-actions > * { flex: 1; }
 .ai-ask textarea, .ai-proposal textarea { width: 100%; box-sizing: border-box; resize: vertical; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-2); }
-.ai-options { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-s); }
+.ai-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: var(--space-1) var(--space-2); font-size: var(--text-s); }
 .ai-proposal { width: min(36rem, calc(100vw - 2 * var(--space-3))); }
 .ai-proposal .ai-warning { padding-inline: 0; }
 .ai-old { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow-y: auto; margin: 0; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); font: inherit; }
@@ -2988,3 +2988,6 @@ textarea.ev-field { width: 100%; resize: vertical; }
 .study-right { color: var(--kind-ok); }
 .study-wrong { color: var(--bad); }
 .study-score, .study-done { font-size: var(--text-l); }
+
+/* The questions about how someone likes to learn (1.0.5). */
+.ai-habit { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: var(--space-2) 0; }

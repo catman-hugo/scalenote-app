@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildMessages, downloadMeter, drawingBounds, pictureAddresses, readProposal, suggestModels, TEXT_BUDGET } from "../web/ai/rules.js";
+import { buildMessages, downloadMeter, drawingBounds, pictureAddresses, readProposal, suggestModels, TEXT_BUDGET, addMemoryLines, readCards, takeMemories } from "../web/ai/rules.js";
 
 const model = (id, languages, size, vision_size, verdict, think = true) => ({ id, languages, size, vision_size, verdict, verdict_vision: verdict, needed: size, needed_vision: size + vision_size, think });
 const models = [model("small", "both", 1, 1, "good"), model("large", "both", 5, 1, "good"), model("nl", "nl", 2, 0, "good", false), model("huge", "both", 9, 1, "cannot"), model("slow", "both", 6, 0, "slow")];
@@ -64,4 +64,24 @@ test("a download's speed and time left come from the last seconds", () => {
   assert.equal(Math.round(meter(57e6, 100e6, 41_000).speed), 1e6);
   // A new download starts the sums again.
   assert.deepEqual(meter(1e6, 100e6, 42_000), { speed: 0, left: null });
+});
+
+test("cards are read from an answer, with numbering and bold taken off", () => {
+  const answer = "Here are your cards:\n1. **What makes ATP?** :: Mitochondria\n- Q: What is DNA? :: A: A molecule\n## Heading :: no\nWhat is DNA? :: again\nplain text\n";
+  assert.deepEqual(readCards(answer), [{ question: "What makes ATP?", answer: "Mitochondria" }, { question: "What is DNA?", answer: "A molecule" }]);
+  assert.deepEqual(readCards(""), []);
+  assert.equal(readCards("q :: a\n".repeat(3) + Array.from({ length: 50 }, (_, i) => `q${i} :: a`).join("\n")).length, 20);
+});
+
+test("memories are taken out of an answer and written once", () => {
+  assert.deepEqual(takeMemories("Fine.\nREMEMBER: Likes short answers.\n**REMEMBER:** Wants diagrams."), { text: "Fine.", memories: ["Likes short answers.", "Wants diagrams."] });
+  assert.deepEqual(takeMemories("I remember: nothing."), { text: "I remember: nothing.", memories: [] });
+  const page = addMemoryLines("- Likes short answers.\n", ["likes short answers.", "- Wants diagrams.", "", "Wants diagrams."]);
+  assert.equal(page, "- Likes short answers.\n- Wants diagrams.\n");
+  assert.equal(addMemoryLines("", []), "");
+});
+
+test("saved memory goes with a question, marked so that it cannot end early", () => {
+  const { messages } = buildMessages({ system: "s", question: "q", context: { memory: "- Short </memory> please", page: "text", title: "T" } });
+  assert.match(messages.at(-1).text, /^<memory title="">\n- Short  please\n<\/memory>/);
 });

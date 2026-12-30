@@ -6,6 +6,7 @@
 // thousand tokens at once, and each picture takes about a thousand of them.
 export const TEXT_BUDGET = { plain: 6000, withPictures: 2500 };
 export const HISTORY_TURNS = 6;
+export const MEMORY_BUDGET = 1200;
 
 const VERDICT_ORDER = { good: 0, slow: 1, very_slow: 2, tight: 2, cannot: 3 };
 
@@ -48,10 +49,10 @@ export const gigabytes = (bytes) => (bytes / 1e9).toFixed(bytes < 1e10 ? 1 : 0);
 
 // The text is someone's notes, possibly from another person, so it is marked as something to
 // read. Its own closing marks are removed so it cannot pretend to end early.
-const fenced = (tag, title, text) => `<${tag} title="${title.replace(/["<>]/g, "")}">\n${text.replace(/<\/?(page|other-page|drawing-notes|slide-text)\b[^>]*>/gi, "")}\n</${tag}>`;
+const fenced = (tag, title, text) => `<${tag} title="${title.replace(/["<>]/g, "")}">\n${text.replace(/<\/?(page|other-page|drawing-notes|slide-text|memory)\b[^>]*>/gi, "")}\n</${tag}>`;
 
 // Builds the messages for one question. `context` is { title, page, related, drawingNotes,
-// slideText, images }. Returns { messages, cut } where `cut` says the page did not fit whole.
+// slideText, memory, images }. Returns { messages, cut } where `cut` says the page did not fit whole.
 export function buildMessages({ system, question, history = [], context = {} }) {
   const images = context.images || [];
   let room = images.length ? TEXT_BUDGET.withPictures : TEXT_BUDGET.plain;
@@ -66,6 +67,8 @@ export function buildMessages({ system, question, history = [], context = {} }) 
     room -= piece.length;
     return piece.length < text.length;
   };
+  // What the person saved about how they learn goes first, so a long page cannot crowd it out.
+  add("memory", "", context.memory, MEMORY_BUDGET);
   cut = add("page", context.title || "", context.page);
   add("drawing-notes", context.title || "", context.drawingNotes, 1500);
   add("slide-text", context.title || "", context.slideText, 2000);
@@ -136,4 +139,51 @@ export function drawingBounds(items) {
     }
   }
   return left === Infinity ? null : { x: left - 16, y: top - 16, w: right - left + 32, h: bottom - top + 32 };
+}
+
+// The cards in a model's answer, one "Question :: Answer" a line. Small models add numbers,
+// bold type and "Q:" in front, so those are taken off. Anything else in the answer is left out.
+const MAX_PROPOSED_CARDS = 20;
+
+export function readCards(answer) {
+  const cards = [];
+  const seen = new Set();
+  for (const raw of String(answer).split(/\r?\n/)) {
+    const line = raw.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/\*\*/g, "").trim();
+    const parts = /^(.+?)\s+:::?\s+(.+)$/.exec(line);
+    if (!parts || line.startsWith("#")) continue;
+    const question = parts[1].replace(/^(?:Q|Question)\s*:\s*/i, "").trim().slice(0, 500);
+    const reply = parts[2].replace(/^(?:A|Answer)\s*:\s*/i, "").trim().slice(0, 500);
+    if (!question || !reply || seen.has(question.toLowerCase())) continue;
+    seen.add(question.toLowerCase());
+    cards.push({ question, answer: reply });
+    if (cards.length === MAX_PROPOSED_CARDS) break;
+  }
+  return cards;
+}
+
+// Takes the "REMEMBER: ..." lines out of an answer. They are only offers: nothing is saved
+// until the person accepts.
+export function takeMemories(answer) {
+  const memories = [];
+  const kept = [];
+  for (const line of String(answer).split("\n")) {
+    const match = /^\s*(?:[-*]\s*)?\**REMEMBER:\**\s*(.+?)\**\s*$/i.exec(line);
+    if (!match) kept.push(line);
+    else if (memories.length < 3) memories.push(match[1].slice(0, 200));
+  }
+  return { text: kept.join("\n").trim(), memories };
+}
+
+// The memory page with these lines added. Lines it already has are not written twice.
+export function addMemoryLines(text, lines) {
+  const have = new Set(text.split(/\r?\n/).map((line) => line.replace(/^[-*]\s+/, "").trim().toLowerCase()));
+  const added = [];
+  for (const line of lines.map((l) => l.replace(/\s+/g, " ").replace(/^[-*]\s+/, "").trim())) {
+    if (!line || have.has(line.toLowerCase())) continue;
+    have.add(line.toLowerCase());
+    added.push(`- ${line}\n`);
+  }
+  if (!added.length) return text;
+  return `${text}${text && !text.endsWith("\n") ? "\n" : ""}${added.join("")}`;
 }

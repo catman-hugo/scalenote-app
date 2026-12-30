@@ -14234,6 +14234,70 @@ await test("assistant: a model found on Hugging Face can be downloaded and asked
   assert.match(await page.textContent("#aiPanel"), /Using Tiny-Q4_K_M/);
 }, { files: assistantFiles });
 
+async function assistantReady(page) {
+  await start(page);
+  await page.click('.tree-button[data-path="Cells.md"]');
+  await openSettingsTab(page, "assistant");
+  await page.check("#aiEnabled");
+  await page.click('.ai-model[data-model="small"] button');
+  await page.waitForSelector('.ai-model[data-model="small"] >> text=In use');
+  await page.keyboard.press("Escape");
+  await page.click("#aiButton");
+  await page.waitForSelector("#aiQuestion");
+}
+
+await test("assistant: flashcards from a page are shown, editable, and only added on Accept", async (page) => {
+  await assistantReady(page);
+  await page.check("text=Make flashcards");
+  await page.evaluate(() => (window.__ai.answer = "1. What makes energy? :: Mitochondria\n2. What stays? :: The second line"));
+  // Nothing has to be typed.
+  await page.press("#aiQuestion", "Enter");
+  await page.waitForSelector("#aiProposal[open]");
+  assert.equal((await files(page))["Cells.md"], assistantFiles["Cells.md"], "nothing changes before Accept");
+  if (shots) await page.screenshot({ path: `${shots}/v105-cards.png` });
+  await page.fill("#aiNewText", "What makes energy? :: The mitochondrion");
+  await page.click("#aiProposal button.primary");
+  await page.waitForSelector("#aiProposal", { state: "hidden" });
+  const text = (await files(page))["Cells.md"];
+  assert.match(text, /^---\ncards: true\n---\n/);
+  assert.ok(text.includes(assistantFiles["Cells.md"]));
+  assert.ok(text.endsWith("\n\nWhat makes energy? :: The mitochondrion\n"));
+}, { files: assistantFiles });
+
+await test("assistant: the tutor offers a memory, saves it only on Accept and uses it next time", async (page) => {
+  await assistantReady(page);
+  assert.equal(await page.isVisible("#aiPanel >> text=How I like to learn"), false);
+  await page.check("text=Tutor");
+  await page.check("text=Use my memory");
+  await page.evaluate(() => (window.__ai.answer = "Sure.\nREMEMBER: Likes short answers."));
+  await page.fill("#aiQuestion", "I like short answers");
+  await page.press("#aiQuestion", "Enter");
+  await page.waitForSelector("#aiProposal[open]");
+  assert.ok(!Object.keys(await files(page)).some((p) => p.startsWith("Memory/")), "nothing saved before Accept");
+  if (shots) await page.screenshot({ path: `${shots}/v105-memory.png` });
+  await page.click("#aiProposal button.primary");
+  await page.waitForFunction(() => window.__mock.files.get("Memory/Learning.md")?.includes("- Likes short answers."));
+  assert.ok(!(await page.textContent(".ai-message.is-assistant")).includes("REMEMBER"));
+  // The five questions add to the same page.
+  await page.click("#aiPanel >> text=How I like to learn");
+  await page.selectOption("#aiProposal select >> nth=1", { label: "Text" });
+  if (shots) await page.screenshot({ path: `${shots}/v105-habits.png` });
+  await page.click("#aiProposal button.primary");
+  await page.waitForFunction(() => window.__mock.files.get("Memory/Learning.md")?.includes("- Explain in text."));
+  await page.fill("#aiQuestion", "Explain the page");
+  await page.press("#aiQuestion", "Enter");
+  await page.waitForFunction(() => window.__ai.asked.length === 2);
+  const asked = await page.evaluate(() => window.__ai.asked[1]);
+  assert.match(asked.messages[0].text, /patient study tutor/);
+  assert.match(asked.messages.at(-1).text, /<memory[^>]*>\n- Likes short answers/);
+  // With memory off nothing of it is sent.
+  await page.uncheck("text=Use my memory");
+  await page.fill("#aiQuestion", "Again");
+  await page.press("#aiQuestion", "Enter");
+  await page.waitForFunction(() => window.__ai.asked.length === 3);
+  assert.ok(!(await page.evaluate(() => window.__ai.asked[2].messages.at(-1).text)).includes("<memory"));
+}, { files: assistantFiles });
+
 // A stand-in for Android's engine: it answers with data in a code fence, as small models do.
 const phoneEngine = () => {
   window.__ai.phone = true;

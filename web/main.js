@@ -340,6 +340,9 @@ function cleanAssistant(value) {
   const need = value?.need || {};
   return {
     model: typeof value?.model === "string" ? value.model.slice(0, 40) : "",
+    // The tutor and its memory are off until switched on in the assistant's panel.
+    tutor: value?.tutor === true,
+    memory: value?.memory === true,
     need: { language: ["both", "en", "nl"].includes(need.language) ? need.language : "both", vision: need.vision === true, think: need.think === true },
   };
 }
@@ -371,6 +374,10 @@ async function syncAssistant() {
         attachment: (address) => backend.readAttachment(pathForVault(address)),
         slideText: (address) => backend.readPageText(pathForVault(address)),
         reload: reloadOpenPage,
+        changed: async () => {
+          await refreshTree();
+          await reloadOpenPage();
+        },
         pickFile: () => backend.pickAssistantFile(),
         chooseModel: () => {
           openSettingsAt("assistant");
