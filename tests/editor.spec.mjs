@@ -14606,6 +14606,147 @@ await test("typing or pasting with a picture selected goes below it, and Delete 
   assert.equal(await typedPage(page), "pasted\n\nhello\n\nnext\n");
 }, { allow: [/ERR_FAILED/] });
 
+// ---------- the row above the on-screen keyboard, and swiping the calendar (1.0.8) ----------
+
+const PHONE_TYPING = { userAgent: ANDROID_UA, viewport: { width: 412, height: 860 }, hasTouch: true };
+const openKeyboard = (page) => page.setViewportSize({ width: 412, height: 470 });
+
+await test("Android: a row of buttons shows above the keyboard while typing, and nests a list item (1.0.8)", async (page) => {
+  await start(page);
+  await emptyPage(page);
+  assert.equal(await page.isVisible("#keyBar"), false, "not without a keyboard");
+  await openKeyboard(page);
+  await page.waitForSelector("#keyBar:not([hidden])");
+  const box = await page.locator("#keyBar").boundingBox();
+  assert.ok(Math.abs(box.y + box.height - 470) < 2, "at the bottom of what is left of the window");
+  await page.keyboard.type("one");
+  await page.tap("#keyList");
+  assert.equal(await page.getAttribute("#keyList", "aria-pressed"), "true");
+  assert.equal(await page.getAttribute("#keyIndent", "aria-disabled"), "true", "nothing above it to go under");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("two");
+  await page.tap("#keyIndent");
+  await page.tap("#keyBold");
+  await page.keyboard.type(" b");
+  assert.equal(await typedPage(page), "- one\n  - two **b**\n");
+  await page.tap("#keyOutdent");
+  assert.match(await typedPage(page), /^- one\n- two/);
+  await page.tap("#keyTask");
+  assert.match(await typedPage(page), /- \[ \] two/);
+  await page.tap("#keyUndo");
+  assert.match(await typedPage(page), /^- one\n- two/);
+  assert.equal(await page.evaluate(() => document.activeElement.classList.contains("note-body")), true, "the keyboard stays open");
+  await page.setViewportSize({ width: 412, height: 860 });
+  await page.waitForFunction(() => document.querySelector("#keyBar").hidden);
+}, PHONE_TYPING);
+
+await test("Android: the heading button goes through three sizes and back; the plus opens the menu and closes it again (1.0.8)", async (page) => {
+  await start(page);
+  await emptyPage(page);
+  await openKeyboard(page);
+  await page.waitForSelector("#keyBar:not([hidden])");
+  await page.keyboard.type("Leaf");
+  for (const mark of ["# ", "## ", "### ", ""]) {
+    await page.tap("#keyHeading");
+    assert.equal((await typedPage(page)).trim(), `${mark}Leaf`);
+  }
+  await page.tap("#keyBlock");
+  await page.waitForSelector(".slash-menu");
+  assert.equal(await page.locator(".note-body > p").first().textContent(), "Leaf", "on a line of its own");
+  await page.tap("#keyBlock");
+  await page.waitForSelector(".slash-menu", { state: "detached" });
+  assert.equal((await typedPage(page)).trim(), "Leaf");
+}, PHONE_TYPING);
+
+await test("Android: the block menu never covers the line being typed, nor the row (1.0.8)", async (page) => {
+  await openSeeded(page, "Untitled.md", Array.from({ length: 14 }, (_, i) => `line ${i}`).join("\n\n") + "\n");
+  await openKeyboard(page);
+  for (const line of [0, 4, 13]) {
+    await page.evaluate((n) => {
+      const { editor } = document.querySelector("#editor .note-body");
+      let pos = 0;
+      editor.state.doc.forEach((node, at, index) => { if (index === n) pos = at + node.nodeSize - 1; });
+      editor.chain().setTextSelection(pos).focus().scrollIntoView().run();
+    }, line);
+    await page.waitForSelector("#keyBar:not([hidden])");
+    await page.keyboard.type(" /");
+    await page.waitForSelector(".slash-menu");
+    await page.waitForTimeout(100);
+    const [menu, row, top, caret] = await page.evaluate(() => {
+      const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; };
+      const { view } = document.querySelector("#editor .note-body").editor;
+      const c = view.coordsAtPos(view.state.selection.head);
+      return [r(".slash-menu"), r("#keyBar"), 0, { top: c.top, bottom: c.bottom }];
+    });
+    assert.ok(menu.bottom <= row.top && menu.top >= top, `line ${line}: inside the free part`);
+    assert.ok(menu.bottom <= caret.top || menu.top >= caret.bottom, `line ${line}: the line stays in view`);
+    assert.ok(menu.bottom - menu.top >= 100, `line ${line}: room for a few choices`);
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Backspace");
+  }
+}, PHONE_TYPING);
+
+await test("Android: the row can be switched off, and its buttons chosen; computers have neither (1.0.8)", async (page) => {
+  await start(page);
+  await emptyPage(page);
+  await page.click("#toggle");
+  await openSettingsTab(page, "look");
+  await page.locator("#keyRowOn").scrollIntoViewIfNeeded();
+  await page.locator(".layout-item", { hasText: "Redo" }).locator("input").uncheck();
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById("keyRedo")).display), "none");
+  await page.uncheck("#keyRowOn");
+  assert.equal(await page.locator(".layout-item", { hasText: "Undo" }).count(), 0);
+  await page.keyboard.press("Escape");
+  await page.click("#scrim", { position: { x: 400, y: 400 } });
+  await page.click("#editor .note-body p");
+  await openKeyboard(page);
+  await page.waitForTimeout(200);
+  assert.equal(await page.isVisible("#keyBar"), false);
+}, PHONE_TYPING);
+
+const swipeOn = (page, selector, dx, dy = 0) => page.evaluate(([s, x, y]) => {
+  const node = document.querySelector(s);
+  const box = node.getBoundingClientRect();
+  const from = { x: box.left + box.width / 2, y: box.top + Math.min(200, box.height / 2) };
+  const touch = (n) => new Touch({ identifier: 1, target: node, clientX: from.x + x * n, clientY: from.y + y * n });
+  const send = (type, n) => node.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === "touchend" ? [] : [touch(n)], changedTouches: [touch(n)] }));
+  send("touchstart", 0);
+  send("touchmove", 0.5);
+  send("touchend", 1);
+}, [selector, dx, dy]);
+
+await test("calendar: a swipe turns the month and the week, and scrolling or a small move does not (1.0.8)", async (page) => {
+  await page.click("#openCalendar");
+  const heading = () => page.textContent("#calendarPage h2");
+  const first = await heading();
+  await swipeOn(page, "#calendarPage", -150);
+  const next = await heading();
+  assert.notEqual(next, first);
+  await swipeOn(page, "#calendarPage", 150);
+  assert.equal(await heading(), first);
+  await swipeOn(page, "#calendarPage", -30);
+  await swipeOn(page, "#calendarPage", -80, 200);
+  assert.equal(await heading(), first);
+  await page.click("#calendarPage >> text=Week");
+  const week = await heading();
+  await swipeOn(page, "#calendarPage", -150);
+  assert.notEqual(await heading(), week);
+  await swipeOn(page, "#calendarPage", 150);
+  assert.equal(await heading(), week);
+}, { ...PHONE_TYPING, settings: calendarUser() });
+
+await test("the page does not move while the save message comes and goes in a narrow window (1.0.8)", async (page) => {
+  await openSeeded(page, "A.md", "hello\n");
+  for (const width of [412, 560, 640, 680, 700]) {
+    await page.setViewportSize({ width, height: 760 });
+    const heights = await page.evaluate(() => ["", "Not saved yet", "Saving…", "Saved"].map((text) => {
+      document.getElementById("status").textContent = text;
+      return [document.querySelector(".topbar").getBoundingClientRect().height, document.getElementById("viewButton").getBoundingClientRect().left].join();
+    }));
+    assert.equal(new Set(heights).size, 1, `${width}: ${heights.join(" / ")}`);
+  }
+});
+
 // A stand-in for Android's engine: it answers with data in a code fence, as small models do.
 const phoneEngine = () => {
   window.__ai.phone = true;

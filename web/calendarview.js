@@ -9,6 +9,7 @@ import { openSubscribedEvent, openSubscriptions } from "./subsbox.js";
 import { COLOUR_HEX } from "./foldericons.js";
 import { isoDate } from "./daynotes.js";
 import { icon } from "./icons.js";
+import { onSwipe } from "./swipe.js";
 import { strings } from "./strings.js";
 import { clock as clockOf, regionalNow } from "./regionalnow.js";
 import { isoWeekNumber } from "./regionalrules.js";
@@ -777,6 +778,8 @@ export function openCalendar(page, editor, api, state) {
   });
   draw();
   watcher.observe(page);
+  // An event that is being dragged with a finger must not turn the page.
+  const stopSwipe = onSwipe(page, (step) => move(step), () => justDragged || Boolean(page.querySelector(".is-dragging")));
   void reload();
   // Calendars from the internet are read again when their copy is old: now, and while the page stays open.
   const refreshOld = async () => {
@@ -797,6 +800,7 @@ export function openCalendar(page, editor, api, state) {
       closed = true;
       clearInterval(timer);
       watcher.disconnect();
+      stopSwipe();
       page.replaceChildren();
     },
   };

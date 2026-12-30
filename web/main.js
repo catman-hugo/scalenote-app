@@ -2,7 +2,8 @@
 
 import { cleanPenKey, PEN_KEY_ACTIONS, PEN_KEY_SETTINGS, penKeyAction } from "./penkeys.js";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { applyLayout } from "./layoutrules.js";
+import { applyLayout, normalizeLayout } from "./layoutrules.js";
+import { attachKeybar } from "./keybar.js";
 import { DEFAULT_HOME, normalizeHome } from "./homerules.js";
 import { homeSettingsRows } from "./homesettings.js";
 import { reminderSettingsRows } from "./remindersettings.js";
@@ -5159,6 +5160,11 @@ async function start() {
     addToPage: addPicturesToPage,
   });
   app.editor.on("transaction", rememberFolds);
+  // Only Android: elsewhere there is a keyboard with Tab and Ctrl.
+  if (isAndroid) {
+    app.keybar = attachKeybar(app.editor, el("keyBar"), () => normalizeLayout(app.settings.layout).keyRow);
+    applyLayout(document, app.settings.layout);
+  }
   app.ink = createInkLayer({
     scroller: el("editor"),
     panes: el("panes"),

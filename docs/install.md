@@ -28,7 +28,7 @@ Open the `-setup.exe` and follow the installer. Windows may warn about an unknow
 
 ## Linux: AppImage
 
-In the file's Properties, allow running it as a program, then open it. It offers to add itself to the app menu. Some systems first need FUSE 2.
+In the file's Properties, allow running it as a program, then open it. It offers to add itself to the app menu. If it says that `fusermount` is missing, install the package `fuse3`.
 
 ## Linux: `.deb` with updates in the update manager
 

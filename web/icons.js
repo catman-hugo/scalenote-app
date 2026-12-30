@@ -5,6 +5,13 @@ const paths = {
   arrowLeft: "M13 8H3M7 4L3 8l4 4",
   arrowRight: "M3 8h10M9 4l4 4-4 4",
   plus: "M8 3v10M3 8h10",
+  // The row above the on-screen keyboard (1.0.8).
+  heading: "M4 3v10M12 3v10M4 8h8",
+  bold: "M5 3h3.75a2.5 2.5 0 0 1 0 5H5zM5 8h4.5a2.5 2.5 0 0 1 0 5H5z",
+  bullets: "M3 4h.01M3 8h.01M3 12h.01M6 4h7.5M6 8h7.5M6 12h7.5",
+  task: "M2.5 2.5h11v11h-11zM5 8l2 2 4-4",
+  indent: "M2.5 3h11M8 6.5h5.5M8 9.5h5.5M2.5 13h11M2.5 5.75L5 8l-2.5 2.25",
+  outdent: "M2.5 3h11M8 6.5h5.5M8 9.5h5.5M2.5 13h11M5 5.75L2.5 8 5 10.25",
   folder: "M2 4.5h4l1.5 1.5H14v6.5H2z",
   // A book with a spiral binding down the left side.
   notebook: "M5 2.5h8v11H5zM2.5 5h5M2.5 8h5M2.5 11h5",

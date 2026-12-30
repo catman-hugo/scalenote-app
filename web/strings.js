@@ -597,7 +597,18 @@ export const strings = {
         openTags: "Tags",
         openArchive: "Archive",
         openTrash: "Trash",
+        keyUndo: "Undo",
+        keyRedo: "Redo",
+        keyBlock: "Add a block",
+        keyHeading: "Heading",
+        keyBold: "Bold",
+        keyList: "Bulleted list",
+        keyTask: "To-do list",
+        keyIndent: "Move under the item above",
+        keyOutdent: "Move back out",
       },
+      keyRow: "Show a row of buttons above the keyboard",
+      keyRowTitle: "Above the keyboard",
     },
     maker: {
       title: "Make your own theme",
@@ -1093,6 +1104,10 @@ export const strings = {
     whatsNewTitleUpdated: "ScaleNote was updated to {version}",
     fullNotes: "Full notes on GitHub",
     close: "Close",
+  },
+
+  keybar: {
+    label: "Page buttons",
   },
 
   gutter: {

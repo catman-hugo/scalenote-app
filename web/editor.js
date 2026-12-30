@@ -8,6 +8,7 @@ import { Placeholder } from "@tiptap/extensions";
 import Suggestion from "@tiptap/suggestion";
 import { strings } from "./strings.js";
 import { neverCopied } from "./nodeattrs.js";
+import { roomBottom } from "./keybar.js";
 import { Clipboard } from "./clipboard.js";
 import { Callout, Column, Columns, ImageBlock, Toggle, tableExtensions } from "./richnodes.js";
 import { FindMarks } from "./findmarks.js";
@@ -390,6 +391,9 @@ function renderSlashMenu(emptyText = strings.slash.noResults) {
   let items = [];
   let selected = 0;
   let command = null;
+  let lineRect = null;
+  // The window changes size when the on-screen keyboard opens or the phone is turned.
+  const again = () => place(lineRect && lineRect());
 
   function draw() {
     if (!menu) return;
@@ -420,13 +424,20 @@ function renderSlashMenu(emptyText = strings.slash.noResults) {
     if (!menu || !rect) return;
     const margin = 8;
     const width = menu.offsetWidth || 220;
-    const height = menu.offsetHeight || 0;
     let left = Math.min(rect.left, window.innerWidth - width - margin);
     left = Math.max(margin, left);
-    let top = rect.bottom + 4;
-    if (top + height > window.innerHeight - margin) top = Math.max(margin, rect.top - height - 4);
+    // Under the line, or above it when it does not fit there; where neither side has the room (a
+    // phone with its keyboard open) it gets the larger side and scrolls. It never covers the line.
+    menu.style.maxHeight = "";
+    const height = menu.offsetHeight || 0;
+    const below = roomBottom() - margin - (rect.bottom + 4);
+    const above = rect.top - 4 - margin;
+    const under = height <= below || (height > above && below >= above);
+    const room = Math.max(under ? below : above, 64);
+    if (height > room) menu.style.maxHeight = `${room}px`;
     menu.style.left = `${left}px`;
-    menu.style.top = `${top}px`;
+    menu.style.top = `${under ? rect.bottom + 4 : rect.top - 4 - Math.min(height, room)}px`;
+    menu.querySelector(".selected")?.scrollIntoView({ block: "nearest" });
   }
 
   return {
@@ -438,15 +449,18 @@ function renderSlashMenu(emptyText = strings.slash.noResults) {
       items = props.items;
       selected = 0;
       command = props.command;
+      lineRect = props.clientRect;
       draw();
-      place(props.clientRect && props.clientRect());
+      again();
+      window.addEventListener("resize", again);
     },
     onUpdate(props) {
       items = props.items;
       selected = Math.min(selected, Math.max(0, items.length - 1));
       command = props.command;
+      lineRect = props.clientRect;
       draw();
-      place(props.clientRect && props.clientRect());
+      again();
     },
     onKeyDown({ event }) {
       if (!menu) return false;
@@ -455,6 +469,7 @@ function renderSlashMenu(emptyText = strings.slash.noResults) {
         const step = event.key === "ArrowDown" ? 1 : -1;
         selected = (selected + step + items.length) % items.length;
         draw();
+        menu.querySelector(".selected")?.scrollIntoView({ block: "nearest" });
         return true;
       }
       if (event.key === "Enter" || event.key === "Tab") {
@@ -464,6 +479,7 @@ function renderSlashMenu(emptyText = strings.slash.noResults) {
       return false;
     },
     onExit() {
+      window.removeEventListener("resize", again);
       if (menu) menu.remove();
       menu = null;
     },
