@@ -186,7 +186,22 @@ impl Vault {
 
     /// A symlink inside the vault could point anywhere. Resolve the nearest part of the
     /// path that exists and make sure it is still inside the vault.
+    ///
+    /// Windows cannot say where a file is in the instant another thread (a sync, say) replaces it.
+    /// So there a refusal is checked again a few times; it stays a refusal if nothing changes.
     pub(crate) fn ensure_inside(&self, path: &Path) -> Result<()> {
+        let mut result = self.is_inside(path);
+        for _ in 0..if cfg!(windows) { 5 } else { 0 } {
+            if result.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(3));
+            result = self.is_inside(path);
+        }
+        result
+    }
+
+    fn is_inside(&self, path: &Path) -> Result<()> {
         let mut probe = path.to_path_buf();
         loop {
             if probe.exists() {
