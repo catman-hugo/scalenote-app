@@ -9,11 +9,11 @@
 A free note app for students and anyone who thinks with a pen.<br>
 No account, and nothing about you is collected.
 
-[<img src="docs/images/download-windows.svg" height="44" alt="Download for Windows">](../../releases)
-[<img src="docs/images/download-linux.svg" height="44" alt="Download for Linux">](../../releases)
-[<img src="docs/images/download-android.svg" height="44" alt="Download for Android">](../../releases)
+[<img src="docs/images/download-windows.svg" height="44" alt="Download for Windows">](https://github.com/catman-hugo/scalenote-app/releases)
+[<img src="docs/images/download-linux.svg" height="44" alt="Download for Linux">](https://github.com/catman-hugo/scalenote-app/releases)
+[<img src="docs/images/download-android.svg" height="44" alt="Download for Android">](https://github.com/catman-hugo/scalenote-app/releases)
 
-[Which file do I need?](#download) · [Setup guide](docs/setup-guide.md) · [Report a problem](../../issues) · [How AI is used](AI_DISCLOSURE.md)
+[Which file do I need?](#download) · [Setup guide](docs/setup-guide.md) · [Report a problem](https://github.com/catman-hugo/scalenote-app/issues) · [How AI is used](AI_DISCLOSURE.md)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/demo-still.webp">
@@ -48,7 +48,7 @@ No account, and nothing about you is collected.
 
 ## Download
 
-Get the newest version from the [Releases page](../../releases), under **Assets**:
+Get the newest version from the [Releases page](https://github.com/catman-hugo/scalenote-app/releases), under **Assets**:
 
 | Your system | File ending in |
 |---|---|
@@ -123,8 +123,8 @@ What has been built and tested is in [PROGRESS.md](PROGRESS.md), and the reasons
 
 | You have | Go to |
 |---|---|
-| A question, a bug or an idea | [Issues](../../issues). Say which system and version you use, and leave private notes out. |
-| A security problem | [Report it privately](../../security/advisories/new), not in an issue. |
+| A question, a bug or an idea | [Issues](https://github.com/catman-hugo/scalenote-app/issues). Say which system and version you use, and leave private notes out. |
+| A security problem | [Report it privately](https://github.com/catman-hugo/scalenote-app/security/advisories/new), not in an issue. |
 
 <details>
 <summary><b>Building from source</b></summary>

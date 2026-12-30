@@ -2,7 +2,7 @@
 
 Every file of a release, and the steps for each system.
 
-Download from the newest release on the [Releases page](../../../releases), under Assets. If unsure: Windows `-setup.exe`, Linux `.AppImage` (or the `.deb` for the update manager), Android `.apk`. In the names below, `*` stands for the version number.
+Download from the newest release on the [Releases page](https://github.com/catman-hugo/scalenote-app/releases), under Assets. If unsure: Windows `-setup.exe`, Linux `.AppImage` (or the `.deb` for the update manager), Android `.apk`. In the names below, `*` stands for the version number.
 
 ## All the files
 
@@ -36,7 +36,7 @@ For Ubuntu, Linux Mint and Debian on x86_64, from version 0.8.5. Either way belo
 
 ### Option 1: install the downloaded file
 
-1. **Download** the `.deb` from the [Releases page](../../../releases).
+1. **Download** the `.deb` from the [Releases page](https://github.com/catman-hugo/scalenote-app/releases).
 2. **Open a terminal** (Ctrl+Alt+T).
 3. **Install** it. This also adds the update source:
    ```
