@@ -14378,6 +14378,12 @@ await test("Android: a backup file is saved and put back, and cancelling or a wr
   window.ScaleNoteBackup = { save: (name) => { window.__saved = name; answer("saved"); }, open: () => answer("opened") };
 }) });
 
+await test("the Linux app draws its own scrollbars, which a menu can cover; other systems keep theirs", async (page) => {
+  await start(page);
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains("own-scrollbars")), true);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById("tree"), "::-webkit-scrollbar").width), "10px");
+}, { userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15" });
+
 // A stand-in for Android's engine: it answers with data in a code fence, as small models do.
 const phoneEngine = () => {
   window.__ai.phone = true;

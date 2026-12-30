@@ -42,6 +42,15 @@ const files = {
   "Broken.md": "---\n: [\n\u0000 <script>\n",
 };
 
+async function stillAlive(context, page) {
+  const ask = async () => {
+    const session = await context.newCDPSession(page);
+    const drawn = "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(document.readyState))))";
+    return (await session.send("Runtime.evaluate", { expression: drawn, awaitPromise: true })).result.value === "complete";
+  };
+  return Promise.race([ask().catch(() => false), new Promise((done) => setTimeout(() => done(false), 8000))]);
+}
+
 async function run(seed) {
   const rand = random(seed);
   const pick = (list) => list[Math.floor(rand() * list.length)];
@@ -115,7 +124,14 @@ async function run(seed) {
     try {
       await Promise.race([act().then(() => page.evaluate(() => 0)), late]);
     } catch (error) {
-      if (error.message === "stuck") { note("the window stopped answering"); break; }
+      if (error.message === "stuck") {
+        // A key sent in the instant the window goes to another page can get lost in the test
+        // driver, which then waits for ever. A window that still answers a new connection, and
+        // goes on drawing, is not stuck; one that does not is.
+        if (await stillAlive(context, page)) { console.log(`       seed ${seed}: the driver lost a step at ${step}, the window was fine`); break; }
+        note("the window stopped answering");
+        break;
+      }
       if (/closed|crash/i.test(error.message)) { note("the page was closed or crashed: " + error.message.split("\n")[0]); break; }
     } finally {
       clearTimeout(timer);

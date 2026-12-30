@@ -3001,3 +3001,14 @@ textarea.ev-field { width: 100%; resize: vertical; }
 @media (max-width: 700px) { .parent-page { max-width: 5rem; } }
 .wikilink.subpage { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text); font-weight: 600; }
 .wikilink.subpage::before { content: ""; flex: none; width: 1rem; height: 1rem; background: var(--text-soft); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M4 2h5l3 3v9H4zM9 2v3h3%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.5%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M4 2h5l3 3v9H4zM9 2v3h3%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.5%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3C/svg%3E") center / contain no-repeat; }
+
+/* Linux (1.0.6): the system's web view paints its floating scrollbars over everything, also over
+   an open menu or box. Scrollbars the page styles itself are part of the page, so what lies on
+   top of them covers them. Only there: the other systems do this right by themselves. */
+.own-scrollbars *::-webkit-scrollbar { width: 10px; height: 10px; }
+.own-scrollbars *::-webkit-scrollbar-track, .own-scrollbars *::-webkit-scrollbar-corner { background: transparent; }
+.own-scrollbars *::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text-soft) 45%, transparent); background-clip: padding-box; border: 2px solid transparent; border-radius: 5px; min-height: 32px; }
+.own-scrollbars *::-webkit-scrollbar-thumb:hover { background-color: var(--text-soft); }
+/* With this property set, the rules above would not count. */
+.own-scrollbars .tabbar { scrollbar-width: auto; }
+.own-scrollbars .tabbar::-webkit-scrollbar { height: 6px; }

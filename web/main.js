@@ -95,6 +95,8 @@ const SHARE_CHECK_MS = 4000;
 // How often things shared from outside the window are looked for (a short list in Rust).
 const INCOMING_CHECK_MS = 2000;
 const isAndroid = /Android/i.test(navigator.userAgent);
+// The Linux app's web view (WebKitGTK, never Chrome): see "own-scrollbars" in style.css.
+document.documentElement.classList.toggle("own-scrollbars", /Linux/.test(navigator.userAgent) && !/Android|Chrome|Firefox/.test(navigator.userAgent));
 // Whether the Android app offers an engine. Asked here so that no assistant code is loaded to
 // find out.
 const hasPhoneEngine = () => typeof window.ScaleNoteAssistant?.ask === "function";
