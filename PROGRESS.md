@@ -12,6 +12,8 @@ Branch `feature/v1.0.6`; 1.0.5 is merged and released. Asked for by the owner: `
 - Android: backup file (`core/src/backupzip.rs`, `BackupBridge.kt`), update check, backup rules, share check, `RendererGuard.kt`.
 - `snow` 0.10.3.
 - Linux: own scrollbars (`own-scrollbars` in style.css). Reported by the owner with a screenshot; reproduced and checked in WebKitGTK 2.52, which paints its floating scrollbars above menus. The browser tests use Chromium and cannot show this.
+- Linux: the page list keeps its place when it is drawn again (video from the owner; reproduced in WebKitGTK: 900 to 0 before, 900 after).
+- Canvas: paper lines scale down with the drawing below 100% (video from the owner). Not tried on a tablet yet.
 - New stress tests: `core/tests/stress.rs`, `tests_service.rs` (two devices edited hard) and `tests/stress.spec.mjs` (random presses, typing and dragging).
 - **Tested here:** see the pull request.
 - **Not tried:** any of the Android parts on a real device or emulator: saving and restoring a backup file, updating from 1.0.6 to a later version, the restart after the page view ends, sharing from another app. The 3DS with the new encryption library was only checked by the recorded handshake test.

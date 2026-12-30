@@ -2942,6 +2942,9 @@ function drawTree() {
     showTreeNote(strings.sidebar.notRead);
     return;
   }
+  // The list is made anew, and the Linux app's web view then starts it at the top again. The place
+  // it was scrolled to is put back, so opening a page does not move the list.
+  const top = el("tree").scrollTop;
   renderTree(
     el("tree"),
     withMissing(app.entries, app.offline.notHere),
@@ -2977,6 +2980,7 @@ function drawTree() {
       entryMenu: (node, x, y, button) => openEntryMenu(node, x, y, button),
     },
   );
+  el("tree").scrollTop = top;
 }
 
 // The page's own items, in its View menu and its right-click menu: add, change or remove the

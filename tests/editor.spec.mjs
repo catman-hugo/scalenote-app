@@ -6453,6 +6453,46 @@ await test("clicking the paper and page colour choices very fast, zooming far ou
   assert.deepEqual(errors, []);
 }, ctxOpts);
 
+await test("zooming out does not let the paper lines take over the sheet, and they fade before they go", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await menuPick(page, "paper", "Rule lines, widest");
+  await page.click(".canvas-surface", { position: { x: 500, y: 300 }, button: "middle" }).catch(() => {});
+  // How far one column of pixels lies from the sheet's own colour, on average.
+  const strength = () => page.evaluate(() => {
+    const canvas = document.querySelector(".canvas-surface");
+    const column = canvas.getContext("2d").getImageData(Math.round(canvas.width * 0.8), 0, 1, canvas.height).data;
+    const values = [];
+    for (let i = 0; i < column.length; i += 4) values.push(column[i + 3] ? column[i] + column[i + 1] + column[i + 2] : 765);
+    const paper = [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+    return values.reduce((sum, v) => sum + Math.abs(v - paper), 0) / values.length;
+  });
+  const normal = await strength();
+  assert.ok(normal > 0, "there are lines");
+  const box = await sheetBox(page);
+  await page.mouse.move(box.x + 300, box.y + 200);
+  await page.keyboard.down("Control");
+  for (let i = 0; i < 12; i++) {
+    await page.mouse.wheel(0, 120);
+    await page.waitForTimeout(60);
+    const now = await strength();
+    assert.ok(now < normal * 1.35, `step ${i}: ${now} against ${normal}`);
+  }
+  await page.keyboard.up("Control");
+}, ctxOpts);
+
+await test("opening a page leaves the page list where it was scrolled to", async (page) => {
+  await start(page);
+  const top = () => page.evaluate(() => document.getElementById("tree").scrollTop);
+  await page.evaluate(() => (document.getElementById("tree").scrollTop = 500));
+  const before = await top();
+  assert.ok(before > 300);
+  const name = await page.evaluate(() => { const box = document.getElementById("tree").getBoundingClientRect(); return document.elementFromPoint(box.x + 60, box.y + box.height / 2).closest(".tree-button").dataset.path; });
+  await page.click(`.tree-button[data-path="${name}"]`);
+  await page.waitForFunction((n) => document.getElementById("title").value === n, name.slice(0, -3));
+  assert.equal(await top(), before);
+}, { files: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`Page ${String(i).padStart(2, "0")}.md`, "x\n"])) });
+
 // Is there ink at this spot of the sheet? Read from the pixels the canvas really shows.
 const inkAt = (page, x, y) => page.evaluate(([px, py]) => {
   const canvas = document.querySelector(".canvas-surface");
