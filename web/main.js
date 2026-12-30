@@ -3938,7 +3938,8 @@ async function saveCanvas() {
       app.canvasView.lock(strings.canvas.conflict);
       app.canvasSave.cancel();
       if (app.ink && app.ink.visible) {
-        showBanner(strings.canvas.conflict);
+        // Beside the canvas the canvas says it itself.
+        if (!drawingOpen()) showBanner(strings.canvas.conflict);
         app.ink.redraw();
       }
       return;
@@ -3975,6 +3976,7 @@ async function enterCanvas(mode = "canvas") {
     // Already loaded for this page: only the layout changes.
     app.mode = mode;
     applyMode();
+    showInkBesideCanvas();
     repaintCanvasBlocks();
     if (mode === "canvas") app.canvasView.focus();
     return;
@@ -4006,9 +4008,18 @@ async function enterCanvas(mode = "canvas") {
   // The canvas blocks in the text look the drawing up through inkPath. leaveInk cleared it, so
   // without this the split view showed "region could not be found" beside a drawing that has it.
   app.inkPath = path;
+  showInkBesideCanvas();
   repaintCanvasBlocks();
   // In the split view the text keeps the cursor; the drawing is only looked at until it is touched.
   if (mode === "canvas") view.focus();
+}
+
+// With the text beside the canvas, the ink over the text is shown too (looking only; the pen button
+// draws on it). It is in the same drawing the canvas has open. On the canvas alone there is no text.
+function showInkBesideCanvas() {
+  if (!app.ink) return;
+  if (app.mode === "split") app.ink.show();
+  else app.ink.hide();
 }
 
 // Saves what was drawn and goes back to the text. Safe to call when the canvas is not open.
@@ -4022,7 +4033,10 @@ async function leaveCanvas() {
   applyMode();
   // The text shows the drawing again (its regions in canvas blocks, and ink) as it was just saved.
   // Without a drawing for the text to use, the text has nothing to look regions up in.
-  if (app.current && !(await loadInk(app.current.path, false))) app.inkPath = null;
+  if (app.current && !(await loadInk(app.current.path, false))) {
+    app.inkPath = null;
+    if (app.ink) app.ink.hide();
+  }
 }
 
 async function toggleCanvas() {
@@ -4224,6 +4238,11 @@ async function stopInk() {
 // Takes the ink off the screen (another page is opening) after saving it. Safe to call when it is not shown.
 async function leaveInk() {
   if (!app.ink || !app.ink.visible) return;
+  // Beside the canvas the drawing is the canvas's: leaveCanvas saves it and lets it go.
+  if (drawingOpen()) {
+    app.ink.hide();
+    return;
+  }
   app.ink.stop();
   if (app.canvasSave) {
     await app.canvasSave.flush();

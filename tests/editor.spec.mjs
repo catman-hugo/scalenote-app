@@ -7972,6 +7972,63 @@ await test("a pen stroke over a paragraph is saved with the paragraph it belongs
   assert.ok((await inkPixels(page, second)) > 50, "the stroke is on screen");
 }, ctxOpts);
 
+await test("Split shows the ink over the text beside the canvas, and drawing on either keeps the other", async (page) => {
+  await inkVault(page);
+  await startInk(page);
+  await inkPen(page, horizontalLine(await blockBox(page, 1)));
+  await waitInkSaved(page);
+  await page.click("#inkButton");
+  await page.waitForSelector("#inkButton[aria-pressed='false']");
+  const shown = async () => { await page.waitForTimeout(150); return inkPixels(page, await blockBox(page, 1)); };
+  await view(page, "Split");
+  await page.waitForSelector("#canvasHost:not([hidden]) .canvas-surface");
+  assert.ok((await shown()) > 50, "from Text to Split the ink stays, on its own words");
+  assert.equal(await page.locator(".ink-bar").isVisible(), false, "looking only");
+  if (shots) await page.screenshot({ path: `${shots}/v107-split-ink.png` });
+  // The text under the ink can still be used, and the canvas is saved with the ink in it.
+  await page.click(".note-body p >> nth=1");
+  await drawLine(page, [60, 80], [160, 120]);
+  await page.waitForFunction(() => JSON.parse(window.__mock.canvases.get("Sketch.md")).items.length === 1);
+  await waitSaved(page);
+  assert.equal((await savedDrawing(page)).ink.length, 1);
+  await view(page, "Canvas");
+  assert.equal(await page.locator(".ink-layer").isVisible(), false);
+  await view(page, "Split");
+  assert.ok((await shown()) > 50, "from Canvas to Split");
+  await view(page, "Text");
+  assert.ok((await shown()) > 50, "and back to Text");
+  // From Split to the pen and back: the new line is there too.
+  await view(page, "Split");
+  await page.click("#inkButton");
+  await page.waitForSelector("#inkButton[aria-pressed='true']");
+  await inkPen(page, horizontalLine(await blockBox(page, 0)));
+  await page.click("#inkButton");
+  await page.waitForFunction(() => document.getElementById("panes").classList.contains("split"));
+  await waitSaved(page);
+  const saved = await savedDrawing(page);
+  assert.deepEqual([saved.ink.length, saved.items.length], [2, 1]);
+  assert.ok((await inkPixels(page, await blockBox(page, 0))) > 50);
+  // Another page does not get this page's ink.
+  await page.evaluate(() => window.__mock.files.set("Other.md", "Another page\n"));
+  await page.click("#newFolder"); await dismissRename(page);
+  await page.click('.tree-button[data-path="Other.md"]');
+  await page.waitForFunction(() => document.getElementById("title").value === "Other");
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator(".ink-layer").isVisible(), false);
+  assert.deepEqual(await savedDrawing(page), saved, "leaving changes nothing in the drawing");
+}, ctxOpts);
+
+await test("a page that opens in Split shows its ink at once, and one without ink shows none", async (page) => {
+  await canvasVault(page, JSON.stringify({ format: 5, items: [], ink: [{ tool: "pen", color: "red", width: 4, anchor: { block: 0, tag: blockTag("p", "A page to draw on") }, points: [[0.05, 0.5, 0.5], [0.95, 0.5, 0.5]] }] }) + "\n");
+  await page.waitForSelector("#canvasHost:not([hidden]) .canvas-surface");
+  await page.waitForTimeout(200);
+  assert.ok((await inkPixels(page, await blockBox(page, 0))) > 50);
+  await page.click('.tree-button[data-path="Other.md"]');
+  await page.waitForFunction(() => document.getElementById("title").value === "Other");
+  await page.waitForTimeout(200);
+  assert.equal(await inkPixels(page, await blockBox(page, 0)), 0);
+}, { ...ctxOpts, settings: existingUser({ updates: false, openIn: "split" }) });
+
 await test("ink that arrives from another device (only the drawing file changed) shows without reopening the page", async (page) => {
   await inkVault(page);
   const second = await blockBox(page, 1);
