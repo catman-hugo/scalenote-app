@@ -175,7 +175,7 @@ await test("slash menu offers every block and filters", async (page) => {
   await page.click("#editor .note-body");
   await page.keyboard.type("/");
   await page.waitForSelector(".slash-menu");
-  assert.equal(await page.locator(".slash-item").count(), 22, "with Math and Footnote (0.8.0)");
+  assert.equal(await page.locator(".slash-item").count(), 23, "with Math and Footnote (0.8.0) and Page (1.0.6)");
   await page.keyboard.type("to-do");
   assert.deepEqual(await page.locator(".slash-item").allTextContents(), ["To-do list"]);
   await page.keyboard.press("Enter");
@@ -3298,7 +3298,7 @@ await test("on a touch screen, holding still for longer opens the menu, and noth
   await page.waitForSelector(".context-menu", { timeout: 2000 });
   await send("touchEnd");
   await page.waitForTimeout(200);
-  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
+  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["New page inside", "Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
   assert.equal(await page.isVisible("#editor"), false, "lifting the finger did not open the page");
   assert.ok("Plan.md" in (await files(page)));
 }, { userAgent: ANDROID_UA, viewport: { width: 412, height: 860 }, hasTouch: true });
@@ -6950,7 +6950,7 @@ await test("a folder starts with the plain folder icon, and a page offers Colour
   await withFolderAndPage(page);
   assert.equal(await iconFile(page), null, "nothing is written until a choice is made");
   await rightClick(page, "Plan.md");
-  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["Open in new tab", "Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
+  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["Open in new tab", "New page inside", "Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
 }, ctxOpts);
 
 await test("the Icon menu offers three styles and sixteen colours plus none, and a choice is saved to the hidden file", async (page) => {
