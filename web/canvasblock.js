@@ -7,6 +7,7 @@
 import { Node } from "@tiptap/core";
 import { createPainter, itemsInside as near, readEnv } from "./canvaspaint.js";
 import { boundsOf, pageFill } from "./canvasrules.js";
+import { copiedAttributes, regionId } from "./nodeattrs.js";
 import { strings } from "./strings.js";
 
 function make(tag, className, text) {
@@ -100,13 +101,13 @@ export const CanvasBlock = Node.create({
     return { drawing: () => null };
   },
   addAttributes() {
-    return { id: { default: "", rendered: false } };
+    return copiedAttributes({ id: ["data-region", "", regionId] });
   },
   parseHTML() {
     return [{ tag: "figure[data-canvas-block]" }];
   },
-  renderHTML({ node }) {
-    return ["figure", { "data-canvas-block": "" }, node.attrs.id];
+  renderHTML({ HTMLAttributes }) {
+    return ["figure", { ...HTMLAttributes, "data-canvas-block": "" }];
   },
   addNodeView() {
     const { drawing } = this.options;

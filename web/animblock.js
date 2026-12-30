@@ -8,7 +8,8 @@
 import { Node } from "@tiptap/core";
 import { paintRegion } from "./canvasblock.js";
 import { openContextMenu } from "./contextmenu.js";
-import { SPEEDS } from "./animfence.js";
+import { parseFps, SHOWS, SPEEDS } from "./animfence.js";
+import { copiedAttributes, neverCopied, regionId } from "./nodeattrs.js";
 import { strings } from "./strings.js";
 
 function make(tag, className, text) {
@@ -122,14 +123,21 @@ export const AnimationBlock = Node.create({
     return { drawing: () => null, edit: () => {}, askSpeed: async () => null };
   },
   addAttributes() {
-    const keep = (value) => ({ default: value, rendered: false });
-    return { id: keep(""), show: keep("steps"), fps: keep(2), rest: keep("") };
+    return {
+      ...copiedAttributes({
+        id: ["data-region", "", regionId],
+        show: ["data-show", "steps", (text) => (SHOWS.includes(text) ? text : undefined)],
+        fps: ["data-fps", 2, (text) => parseFps(text) ?? undefined],
+      }),
+      // Lines of a later version, which this one does not understand. They stay with the original.
+      rest: neverCopied(""),
+    };
   },
   parseHTML() {
     return [{ tag: "figure[data-animation-block]" }];
   },
-  renderHTML({ node }) {
-    return ["figure", { "data-animation-block": "" }, node.attrs.id];
+  renderHTML({ HTMLAttributes }) {
+    return ["figure", { ...HTMLAttributes, "data-animation-block": "" }];
   },
   addNodeView() {
     const { drawing, edit, askSpeed } = this.options;

@@ -10,6 +10,7 @@
 import { Node } from "@tiptap/core";
 import { bytesOfDataUrl, openPdf, wasCancelled } from "./pdfdoc.js";
 import { findInPages, pdfTitle, pdfWidthAfter } from "./pdfrules.js";
+import { attachmentPath, copiedAttributes, description, side } from "./nodeattrs.js";
 import { strings } from "./strings.js";
 
 function make(tag, className, text) {
@@ -36,18 +37,18 @@ export const PdfBlock = Node.create({
     };
   },
   addAttributes() {
-    return {
-      alt: { default: "", rendered: false },
-      path: { default: "", rendered: false },
+    return copiedAttributes({
+      alt: ["data-alt", "", description],
+      path: ["data-path", "", attachmentPath("pdfBlock")],
       // A width in pixels, or null for the page's full width. Written as `name|width`.
-      width: { default: null, rendered: false },
-    };
+      width: ["data-width", null, side],
+    });
   },
   parseHTML() {
     return [{ tag: "figure[data-pdf-block]" }];
   },
-  renderHTML({ node }) {
-    return ["figure", { "data-pdf-block": "" }, node.attrs.path];
+  renderHTML({ node, HTMLAttributes }) {
+    return ["figure", { ...HTMLAttributes, "data-pdf-block": "" }, node.attrs.alt];
   },
   addNodeView() {
     const { load } = this.options;

@@ -8,6 +8,7 @@ import { liftEmptyBlock } from "@tiptap/pm/commands";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import { MAX_COLUMNS, MIN_COLUMNS } from "./richblocks.js";
 import { icon } from "./icons.js";
+import { attachmentPath, calloutKind, columnAligns, copiedAttributes, description, foldMark, oneLine, side, summaryLine, yes } from "./nodeattrs.js";
 import { strings } from "./strings.js";
 import { flipFold, isFoldedBy } from "./togglefold.js";
 
@@ -35,6 +36,10 @@ function headerGuards(head, dom) {
     ignoreMutation: (mutation) => head.contains(mutation.target) || (dom !== undefined && mutation.type === "attributes" && mutation.target === dom && mutation.attributeName === "class"),
   };
 }
+
+// Copied html of a callout or toggle has its title first and then its blocks; only the blocks are
+// read back as content. Html from before 1.0.8 (a page left open during an update) had no such part.
+const copiedBody = (element) => element.querySelector(":scope > [data-body]") || element;
 
 // What a callout or toggle may hold. It has to match the block kinds that richblocks.js can
 // read back, or the block would turn into a raw block the next time the note is opened.
@@ -101,17 +106,19 @@ export const Callout = Node.create({
     return { Enter: leaveOnEmptyEnter("callout") };
   },
   addAttributes() {
-    return {
-      kind: { default: "note", rendered: false },
-      fold: { default: "", rendered: false },
-      title: { default: "", rendered: false },
-    };
+    return copiedAttributes({
+      kind: ["data-callout", "note", calloutKind],
+      fold: ["data-fold", "", foldMark],
+      title: ["data-title", "", oneLine],
+    });
   },
   parseHTML() {
-    return [{ tag: "div[data-callout]" }];
+    return [{ tag: "div[data-callout]", contentElement: copiedBody }];
   },
-  renderHTML({ node }) {
-    return ["div", { "data-callout": node.attrs.kind, class: "callout" }, 0];
+  // The title is written as text too, so another program shows it.
+  renderHTML({ node, HTMLAttributes }) {
+    const { kind, title } = node.attrs;
+    return ["div", { ...HTMLAttributes, "data-callout": kind, class: "callout" }, ["p", {}, ["strong", {}, title || strings.callout.kinds[kind] || kind]], ["div", { "data-body": "" }, 0]];
   },
   addNodeView() {
     return ({ node, getPos, editor }) => {
@@ -173,16 +180,16 @@ export const Toggle = Node.create({
     return { Enter: leaveOnEmptyEnter("toggle") };
   },
   addAttributes() {
-    return {
-      summary: { default: "", rendered: false },
-      open: { default: false, rendered: false },
-    };
+    return copiedAttributes({
+      summary: ["data-title", "", summaryLine],
+      open: ["data-open", false, yes],
+    });
   },
   parseHTML() {
-    return [{ tag: "div[data-toggle]" }];
+    return [{ tag: "div[data-toggle]", contentElement: copiedBody }];
   },
-  renderHTML() {
-    return ["div", { "data-toggle": "", class: "toggle" }, 0];
+  renderHTML({ node, HTMLAttributes }) {
+    return ["div", { ...HTMLAttributes, "data-toggle": "", class: "toggle" }, ["p", {}, ["strong", {}, node.attrs.summary]], ["div", { "data-body": "" }, 0]];
   },
   addNodeView() {
     return ({ node, getPos, editor, decorations }) => {
@@ -245,19 +252,19 @@ export const ImageBlock = Node.create({
     return { load: async () => { throw new Error("no loader"); }, words: async () => { throw new Error("no words"); } };
   },
   addAttributes() {
-    return {
-      alt: { default: "", rendered: false },
-      path: { default: "", rendered: false },
+    return copiedAttributes({
+      alt: ["data-alt", "", description],
+      path: ["data-path", "", attachmentPath("imageBlock")],
       // A size in pixels, or null for the natural size. Written as `alt|width` or `alt|widthxheight`.
-      width: { default: null, rendered: false },
-      height: { default: null, rendered: false },
-    };
+      width: ["data-width", null, side],
+      height: ["data-height", null, side],
+    });
   },
   parseHTML() {
     return [{ tag: "figure[data-image-block]" }];
   },
-  renderHTML({ node }) {
-    return ["figure", { "data-image-block": "" }, node.attrs.path];
+  renderHTML({ node, HTMLAttributes }) {
+    return ["figure", { ...HTMLAttributes, "data-image-block": "" }, node.attrs.alt];
   },
   addNodeView() {
     const { load, words } = this.options;
@@ -460,7 +467,11 @@ export const ImageBlock = Node.create({
 // paragraph. `aligns` remembers the column alignment written in the divider line.
 const TableWithAlign = Table.configure({ resizable: false }).extend({
   addAttributes() {
-    return { ...this.parent?.(), aligns: { default: null, rendered: false } };
+    return { ...this.parent?.(), ...copiedAttributes({ aligns: ["data-aligns", null, columnAligns] }) };
+  },
+  // The library writes column widths as a style, which the page's security policy refuses.
+  renderHTML({ HTMLAttributes }) {
+    return ["table", HTMLAttributes, ["tbody", 0]];
   },
 });
 const OneLineCell = TableCell.extend({ content: "paragraph" });

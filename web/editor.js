@@ -7,6 +7,8 @@ import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
 import Suggestion from "@tiptap/suggestion";
 import { strings } from "./strings.js";
+import { neverCopied } from "./nodeattrs.js";
+import { Clipboard } from "./clipboard.js";
 import { Callout, Column, Columns, ImageBlock, Toggle, tableExtensions } from "./richnodes.js";
 import { FindMarks } from "./findmarks.js";
 import { PdfBlock } from "./pdfblock.js";
@@ -186,7 +188,8 @@ const LinkShortcut = Extension.create({
 const SourceKeeper = Extension.create({
   name: "sourceKeeper",
   addGlobalAttributes() {
-    const keep = { default: null, rendered: false };
+    // Never read from pasted html: a website could otherwise show one text and have another saved.
+    const keep = neverCopied();
     return [
       {
         types: ["paragraph", "heading", "bulletList", "orderedList", "taskList", "blockquote", "codeBlock", "horizontalRule", "callout", "columns", "toggle", "table", "imageBlock", "pdfBlock", "canvasBlock", "animationBlock", "mathBlock"],
@@ -208,14 +211,15 @@ const RawBlock = Node.create({
   selectable: false,
   addAttributes() {
     return {
-      src: { default: "", rendered: false },
-      base: { default: null, rendered: false },
-      gap: { default: null, rendered: false },
-      idx: { default: null, rendered: false },
+      src: { default: "", rendered: false, parseHTML: (element) => element.textContent || "" },
+      base: neverCopied(),
+      gap: neverCopied(),
+      idx: neverCopied(),
     };
   },
   parseHTML() {
-    return [{ tag: "pre[data-raw-block]" }];
+    // Before the code block, which takes every other <pre>.
+    return [{ tag: "pre[data-raw-block]", priority: 60 }];
   },
   renderHTML({ node }) {
     return ["pre", { "data-raw-block": "" }, node.attrs.src];
@@ -543,6 +547,7 @@ export function createEditor(element, onChange, options = {}) {
       ...tableExtensions,
       TableShow,
       SlashMenu,
+      Clipboard,
       SmartTyping.configure({ enabled: options.smartTyping || (() => true) }),
       LinkShortcut,
       BlockMoveShortcuts,
