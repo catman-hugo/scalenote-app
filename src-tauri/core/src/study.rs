@@ -4,8 +4,8 @@
 //! often it was missed), never the cards themselves: those are written in the notes, so the notes
 //! stay plain markdown that Obsidian opens. Losing this file loses only the progress, never a card.
 //! Like the folder look file it is read and written as text with an exact-version check and an
-//! atomic write; the interface checks what is inside, since the file may come from anywhere. It
-//! stays on this device for now: only the folder look file is synced.
+//! atomic write; the interface checks what is inside, since the file may come from anywhere. After
+//! a sync, your own devices join their files card by card (see sync/studysync.rs).
 
 use crate::vault::{NoteContent, NoteVersion, Result, Vault};
 
