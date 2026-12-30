@@ -2148,9 +2148,10 @@ body.is-locked .toast { display: none; }
   .title { flex: 1 1 max(5rem, 96px); }
   /* The words that come and go while saving stand at the end, in room that is always kept for them,
      so they never ask for a second line and no button moves: the page used to jump down and back
-     at each save. A save that failed is always shown whole. */
-  .topbar > .status { order: 20; flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
-  .topbar > .status[data-state="failed"] { flex: 1 0 auto; }
+     at each save. The margin takes back the gap in front of them, or an empty message would still
+     need 8 pixels and start a line of its own. A save that failed is always shown whole. */
+  .topbar > .status { order: 20; margin-left: calc(-1px - var(--space-2)); flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+  .topbar > .status[data-state="failed"] { flex: 1 0 auto; margin-left: 0; }
 }
 
 /* ---------- folder icon menu ---------- */
