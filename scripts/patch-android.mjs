@@ -13,6 +13,7 @@
 // file does not look as expected, so a changed template fails the build instead of being
 // silently ignored.
 
+import { folderBridgeSource, FOLDER_CALLS } from "./android-folder.mjs";
 import { cp, mkdir, readFile, writeFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -333,11 +334,13 @@ class MainActivity : TauriActivity() {
   fun scalenoteSeal(data: ByteArray): ByteArray = SecretBox.seal(data)
   fun scalenoteOpen(data: ByteArray): ByteArray = SecretBox.open(data)
 
+${FOLDER_CALLS}
   private val network by lazy { NetworkBridge(this) }
   private val share by lazy { ShareBridge(this) }
   private var assistant: AssistantBridge? = null
   // Made with the activity, not later: Android wants to know early who receives a chosen file.
   private val backup = BackupBridge(this)
+  private val folder = FolderBridge(this)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -363,6 +366,8 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(share, "ScaleNoteShare")
     backup.webView = webView
     webView.addJavascriptInterface(backup, "ScaleNoteBackup")
+    folder.webView = webView
+    webView.addJavascriptInterface(folder, "ScaleNoteFolder")
     // Does nothing until the person switches the assistant on and asks something.
     assistant = AssistantBridge(this, webView).also { webView.addJavascriptInterface(it, "ScaleNoteAssistant") }
   }
@@ -1382,6 +1387,7 @@ async function main() {
   await writeFile(path.join(path.dirname(activity), "ApkFileProvider.kt"), apkFileProviderSource(pkg));
   await writeFile(path.join(path.dirname(activity), "NetworkBridge.kt"), networkBridgeSource(pkg));
   await writeFile(path.join(path.dirname(activity), "BackupBridge.kt"), backupBridgeSource(pkg));
+  await writeFile(path.join(path.dirname(activity), "FolderBridge.kt"), folderBridgeSource(pkg));
   await writeFile(path.join(path.dirname(activity), "RendererGuard.kt"), rendererGuardSource(pkg));
   await writeFile(path.join(path.dirname(activity), "ShareBridge.kt"), shareBridgeSource(pkg));
   const gradle = path.join("src-tauri", "gen", "android", "app", "build.gradle.kts");

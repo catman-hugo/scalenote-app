@@ -3688,7 +3688,7 @@ dependencies = [
 
 [[package]]
 name = "scalenote"
-version = "1.0.8"
+version = "1.0.9"
 dependencies = [
  "gtk",
  "jni 0.21.1",
@@ -3713,7 +3713,7 @@ dependencies = [
 
 [[package]]
 name = "scalenote-core"
-version = "1.0.8"
+version = "1.0.9"
 dependencies = [
  "getrandom 0.3.4",
  "hmac 0.12.1",

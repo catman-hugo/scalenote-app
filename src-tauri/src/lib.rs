@@ -10,6 +10,7 @@ mod penbridge;
 mod titlebuttons;
 mod ai;
 mod appmenu;
+mod linked;
 mod lock;
 mod secure;
 mod selfupdate;
@@ -1964,6 +1965,9 @@ pub fn run() {
             backup_restore,
             backup_zip_make,
             backup_zip_restore,
+            linked::linked_preview,
+            linked::linked_look,
+            linked::linked_forget,
             export_page,
             get_sync_settings,
             set_sync_settings,
