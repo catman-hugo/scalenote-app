@@ -13527,6 +13527,67 @@ await test("calendar: dragging an event in the week moves it to another time and
   await page.waitForSelector("#eventBox[open]");
 }, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "08:00"\nend: "09:00"\n---\n` } });
 
+await test("calendar: this and later days of a repeating event, changed and then deleted", async (page) => {
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await page.click("#openCalendar");
+  await page.click("#calendarPage >> text=Week");
+  const next = () => page.click("#calendarPage [aria-label='Next week']");
+  const blocks = page.locator("#calendarPage .wk-event");
+  const saved = () => page.waitForFunction(() => !document.getElementById("eventBox").open && !document.querySelector("#calendarPage [data-preview]"));
+  await next();
+  await blocks.first().click();
+  await page.check("#eventBox [value='after']");
+  await page.fill("#eventTitle", "New room");
+  await page.click("#eventBox >> text=Save");
+  await saved();
+  await page.waitForSelector("#calendarPage .wk-event >> text=New room");
+  const made = await files(page);
+  assert.match(made["Calendar/Lecture.md"], /until: /);
+  assert.match(made["Calendar/New room.md"], /repeat: weekly/);
+  // The week before keeps the old one.
+  await page.click("#calendarPage [aria-label='Previous week']");
+  await page.waitForSelector("#calendarPage .wk-event >> text=Lecture");
+  await next();
+  await next();
+  await blocks.first().click();
+  await page.check("#eventBox [value='after']");
+  await page.click("#eventBox [aria-label='Delete']");
+  await page.waitForFunction(() => !document.querySelector("#calendarPage .wk-event"));
+  await next();
+  assert.equal(await blocks.count(), 0);
+  await page.click("#calendarPage [aria-label='Previous week']");
+  await page.click("#calendarPage [aria-label='Previous week']");
+  await page.waitForSelector("#calendarPage .wk-event >> text=New room");
+}, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "08:00"\nrepeat: weekly\n---\n` } });
+
+await test("calendar: a finger holds an event still and then drags it; a swipe only scrolls", async (page) => {
+  await page.click("#openCalendar");
+  await page.click("#calendarPage >> text=Week");
+  await page.waitForSelector("#calendarPage .wk-event");
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  const box = await page.locator("#calendarPage .wk-event").boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + 10;
+  // A swipe that starts on the event leaves it where it is.
+  await send("touchStart", x, y);
+  for (let step = 1; step <= 6; step++) await send("touchMove", x, y - step * 16);
+  await send("touchEnd");
+  await page.waitForTimeout(500);
+  assert.match((await files(page))["Calendar/Lecture.md"], /start: "08:00"/);
+  assert.equal(await page.locator("#eventBox[open]").count(), 0);
+  // Held still first, it moves two hours down.
+  // The swipe scrolled the grid: bring the event back clear of the day names.
+  await page.locator("#calendarPage .wk-event").evaluate((node) => node.scrollIntoView({ block: "center" }));
+  const at = await page.locator("#calendarPage .wk-event").boundingBox();
+  await send("touchStart", x, at.y + 10);
+  await page.waitForTimeout(500);
+  for (let step = 1; step <= 8; step++) await send("touchMove", x, at.y + 10 + step * 12);
+  await send("touchEnd");
+  await page.waitForFunction(() => window.__mock.files.get("Calendar/Lecture.md")?.includes('start: "10:00"'));
+  assert.equal(await page.locator("#eventBox[open]").count(), 0);
+}, { viewport: { width: 1100, height: 900 }, hasTouch: true, settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "08:00"\nend: "09:00"\n---\n` } });
+
 await test("calendar: dragging the bottom edge of an event in the week changes its end, and Escape cancels", async (page) => {
   await page.waitForSelector("#openCalendar");
   await page.click("#openCalendar");

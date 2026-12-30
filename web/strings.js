@@ -1576,6 +1576,7 @@ export const strings = {
     noUntil: "No end date",
     scope: "Change or delete",
     onlyThis: "Only this day",
+    thisAndLater: "This and later days",
     every: "Every time",
     delete: "Delete",
     cancel: "Cancel",

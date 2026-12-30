@@ -4608,9 +4608,13 @@ function calendarApi(store, subscribed) {
         const { entries } = await backend.tree();
         if (!(await store.saveEvent(backend, entries, event, name, fields, only, rename))) throw new Error("cannot change");
       }),
-    // Deleting one day of a repeating event leaves that day out; otherwise the file goes to the trash.
-    remove: (event, only) =>
-      only ? change(() => store.skipDay(backend, event)) : trashEntry({ path: event.path, name: `${event.title}.md` }),
+    // Deleting one day of a repeating event leaves that day out, "this and later" ends it the day
+    // before (from the first day nothing would be left); otherwise the file goes to the trash.
+    remove: (event, only) => {
+      if (only === true) return change(() => store.skipDay(backend, event));
+      if (only === "after" && event.date > event.series.date) return change(() => store.endSeries(backend, event));
+      return trashEntry({ path: event.path, name: `${event.title}.md` });
+    },
     openPage: (path) => (app.offline.notHere.includes(path) ? openMissing(path) : openNote(path)),
     openFolder: (path) => {
       for (let dir = path; dir; dir = parentOf(dir)) app.expanded.add(dir);

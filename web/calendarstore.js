@@ -1,7 +1,7 @@
 // Reading and writing the calendar's event pages (0.8.3). The rules for what is in a page are in
 // calendarrules.js. Loaded only while the calendar is switched on.
 
-import { applyChange, CALENDAR_FOLDER, CALENDARS_PAGE, isCalendarsText, isEventPath, MAX_EVENTS, parseCalendars, parseEvent, sortEvents, writeCalendars, writeEvent } from "./calendarrules.js";
+import { applyChange, CALENDAR_FOLDER, endedBefore, CALENDARS_PAGE, isCalendarsText, isEventPath, MAX_EVENTS, parseCalendars, parseEvent, sortEvents, writeCalendars, writeEvent } from "./calendarrules.js";
 import { ensureFolder } from "./daynotes.js";
 import { readProperty, withProperty } from "./propertyrules.js";
 import { splitFrontmatter } from "./blocks.js";
@@ -73,7 +73,7 @@ export async function saveEvent(backend, entries, event, title, fields, only, re
   if (series) {
     const note = await backend.readNote(event.path);
     const kept = parseEvent(event.path, note.text);
-    // Only this day changes: the series keeps its own title.
+    // Only some days change: the series keeps its own title.
     const name = single ? kept.title : title;
     const text = writeEvent(note.text, { ...series, title: undefined });
     if (text === null) return false;
@@ -93,6 +93,11 @@ async function setTitle(backend, path, title) {
   const { front, body } = splitFrontmatter(note.text);
   const next = withProperty(front, "title", `"${title.replace(/["\\\r\n]/g, "'")}"`);
   if (next !== null) await backend.writeNote(path, next + body, note.version);
+}
+
+/** Removes this day of a repeating event and every later one. */
+export function endSeries(backend, event) {
+  return updateEvent(backend, event.path, { ...endedBefore(event.series, event.date), title: undefined });
 }
 
 /** Leaves one day out of a repeating event. */

@@ -247,14 +247,23 @@ export function occurrences(events, from, to) {
 /**
  * What a change to an event means for its file or files. `event` is what was opened (null for a
  * new one), `fields` what the box holds, `only` whether just this day of a repeating event is
- * meant. Returns { series, single }: the new fields of the event that is there (or null), and of
+ * meant (true), this day and every later one ("after"), or all of them (false). Returns { series, single }: the new fields of the event that is there (or null), and of
  * a new event to make beside it (or null).
  */
 export function applyChange(event, fields, only) {
   if (!event) return { series: null, single: fields };
   const series = event.series;
   if (!series) return { series: fields, single: null };
-  if (only) {
+  // This day and later: the old series ends the day before, and a new one takes over from here.
+  // From the first day that is the same as every time.
+  if (only === "after" && event.date > series.date) {
+    const shift = daysBetween(event.date, fields.date);
+    return {
+      series: endedBefore(series, event.date),
+      single: { ...fields, skip: series.skip.filter((day) => day >= event.date).map((day) => addDays(day, shift)) },
+    };
+  }
+  if (only === true) {
     return {
       series: { ...series, skip: [...series.skip, event.date] },
       single: { ...fields, repeat: "", until: "", skip: [] },
@@ -263,6 +272,11 @@ export function applyChange(event, fields, only) {
   // Every time: moving this one by some days moves them all by as much.
   const moved = daysBetween(event.date, fields.date);
   return { series: { ...fields, date: addDays(series.date, moved), skip: series.skip.map((day) => addDays(day, moved)) }, single: null };
+}
+
+/** A repeating event that stops before `day`, which must be after its first day. */
+export function endedBefore(series, day) {
+  return { ...series, until: addDays(day, -1), skip: series.skip.filter((left) => left < day) };
 }
 
 // ---- the person's calendars ----

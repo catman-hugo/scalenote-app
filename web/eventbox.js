@@ -551,7 +551,9 @@ export function openEventBox(dialog, api, { event, draft, anchor, calendars, don
   // A day of a repeating event: is the change for this one, or for all of them?
   const scope = make("fieldset", "ev-scope");
   scope.append(make("legend", "", t.scope));
-  for (const [value, label] of [["one", t.onlyThis], ["all", t.every]]) {
+  // On the first day, "this and later" would be the same as every time, so it is not offered.
+  const later = repeating && event.date > event.series.date;
+  for (const [value, label] of [["one", t.onlyThis], ...(later ? [["after", t.thisAndLater]] : []), ["all", t.every]]) {
     const radio = make("input");
     radio.type = "radio";
     radio.name = "eventScope";
@@ -562,11 +564,15 @@ export function openEventBox(dialog, api, { event, draft, anchor, calendars, don
     scope.append(line);
   }
   scope.hidden = !repeating;
-  const only = () => repeating && scope.querySelector("input:checked").value === "one";
+  // true: this day; "after": this day and later; false: every time (see applyChange).
+  const only = () => {
+    const chosen = repeating ? scope.querySelector("input:checked").value : "all";
+    return chosen === "one" ? true : chosen === "after" ? "after" : false;
+  };
   scope.addEventListener("change", () => show());
   repeat.addEventListener("change", () => {
     // How it repeats can only be changed for every time.
-    if (repeating) scope.querySelector("[value='all']").checked = true;
+    if (repeating && only() === true) scope.querySelector("[value='all']").checked = true;
     showUntil();
     show();
   });
