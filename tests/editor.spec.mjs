@@ -14737,7 +14737,8 @@ await test("calendar: a swipe turns the month and the week, and scrolling or a s
 
 await test("the page does not move while the save message comes and goes in a narrow window (1.0.8)", async (page) => {
   await openSeeded(page, "A.md", "hello\n");
-  for (const width of [412, 560, 640, 680, 700]) {
+  // Every width: which ones go wrong depends on the letters this computer has.
+  for (let width = 340; width <= 700; width += 1) {
     await page.setViewportSize({ width, height: 760 });
     const heights = await page.evaluate(() => ["", "Not saved yet", "Saving…", "Saved"].map((text) => {
       document.getElementById("status").textContent = text;
