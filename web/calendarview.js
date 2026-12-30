@@ -32,7 +32,7 @@ const timeText = (event) => (event.start ? (event.end ? `${clockOf(event.start)}
  * Shows the calendar in `page`, the part of the window where a note is shown, and returns
  * `{ reload(), close() }`; `editor` is the dialog for one event. `api`:
  * load() -> { events, truncated, calendars }, saveCalendars(list), pages() and folders() -> paths, colourOf(path) -> name or "",
- * save(event, title, fields, only), remove(event, only), openPage(path), openFolder(path),
+ * save(event, title, fields, only), remove(event, only) (`only` as in applyChange), openPage(path), openFolder(path),
  * openDaily(date) or null when daily notes are off, failed(error) -> sentence.
  * Calendars from the internet (0.8.5): subs() -> list, subAdd(name, colour, address), subRefresh(id),
  * subRemove(id), refreshStale() -> whether any was read again. Their events come in load() with
@@ -47,6 +47,10 @@ const eventKey = (event) => `${event.calendar}|${event.uid || ""}|${event.title}
  * The keys of the all-day events that run over more than one day among `days` (in order): they
  * are on a day and on the day before it. The month shows these as bars (0.8.9).
  */
+// How long a finger rests on an event before it can be dragged, and how far it may slip meanwhile.
+const HOLD_MS = 350;
+const HOLD_SLIP = 8;
+
 export function multiDayKeys(days, byDate) {
   const keys = new Set();
   let before = new Set();
@@ -262,8 +266,8 @@ export function openCalendar(page, editor, api, state) {
 
   // ---- moving an event by dragging it (0.8.9) ----
   // Only the person's own events move; an event from a calendar on the internet is only shown. A
-  // finger scrolls the page, so a drag is for the mouse and the pen; the box does the rest. A
-  // repeating event moves only the day that was dragged, like "only this day" in the box.
+  // finger scrolls the page, so with a finger the event is held still for a moment first (1.0.5);
+  // the mouse and the pen drag at once. A repeating event moves only the day that was dragged, like "only this day" in the box.
 
   async function moveEvent(event, { date, start, end }) {
     const base = { date, start, end, folder: event.folder, color: event.color, links: [...event.links] };
@@ -282,8 +286,16 @@ export function openCalendar(page, editor, api, state) {
   // gives back what to do on let-go (or null when nothing changes); `reset()` takes the marks off.
   function dragging(node, event, follow, reset) {
     node.classList.add("is-movable");
+    // True once a finger has been held long enough: from then the page must not scroll under it.
+    // These two listeners have to be there before the finger touches, or the browser ignores them.
+    let held = false;
+    node.addEventListener("touchmove", (m) => held && m.preventDefault(), { passive: false });
+    node.addEventListener("contextmenu", (m) => held && m.preventDefault());
     node.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || e.pointerType === "touch" || closed) return;
+      if (e.button !== 0 || closed) return;
+      const finger = e.pointerType === "touch";
+      held = false;
+      let wait = 0;
       const from = { x: e.clientX, y: e.clientY };
       let started = false;
       let land = null;
@@ -296,6 +308,8 @@ export function openCalendar(page, editor, api, state) {
         return;
       }
       const end = () => {
+        clearTimeout(wait);
+        held = false;
         node.removeEventListener("pointermove", move);
         node.removeEventListener("pointerup", up);
         node.removeEventListener("pointercancel", cancel);
@@ -305,6 +319,11 @@ export function openCalendar(page, editor, api, state) {
       };
       const move = (m) => {
         if (cancelled) return;
+        if (finger && !held) {
+          // Moved before the hold was over: that is scrolling, not dragging.
+          if (Math.hypot(m.clientX - from.x, m.clientY - from.y) > HOLD_SLIP) end();
+          return;
+        }
         if (!started && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 5) return;
         if (!started) node.classList.add("is-dragging");
         started = true;
@@ -327,6 +346,12 @@ export function openCalendar(page, editor, api, state) {
           reset();
         }
       };
+      if (finger) {
+        wait = setTimeout(() => {
+          held = true;
+          node.classList.add("is-dragging");
+        }, HOLD_MS);
+      }
       node.addEventListener("pointermove", move);
       node.addEventListener("pointerup", up);
       node.addEventListener("pointercancel", cancel);

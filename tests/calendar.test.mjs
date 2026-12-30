@@ -170,3 +170,16 @@ test("moving an event by minutes snaps to the grid, keeps its length and stays i
   assert.deepEqual(movedTimes("23:00", "01:00", 60), { start: "23:59", end: "01:00" }, "a night keeps its end");
   assert.deepEqual(movedTimes("08:00", "09:00", 0), { start: "08:00", end: "09:00" });
 });
+
+test("this and later days: the old series ends and a new one takes over", () => {
+  const series = { path: "Calendar/Run.md", title: "Run", date: "2026-03-02", repeat: "weekly", until: "2026-05-04", skip: ["2026-03-09", "2026-03-30"], start: "09:00", end: "10:00" };
+  const third = occurrences([series], "2026-03-16", "2026-03-16")[0];
+  const fields = { ...series, date: "2026-03-17", start: "11:00", end: "12:00" };
+  const { series: before, single: after } = applyChange(third, fields, "after");
+  assert.deepEqual([before.date, before.until, before.skip, before.start], ["2026-03-02", "2026-03-15", ["2026-03-09"], "09:00"]);
+  // The new one starts on the chosen day, keeps its end, and its left-out days move with it.
+  assert.deepEqual([after.date, after.until, after.repeat, after.skip, after.start], ["2026-03-17", "2026-05-04", "weekly", ["2026-03-31"], "11:00"]);
+  // From the first day it is the same as every time.
+  const first = occurrences([series], "2026-03-02", "2026-03-02")[0];
+  assert.equal(applyChange(first, { ...fields, date: "2026-03-02" }, "after").single, null);
+});

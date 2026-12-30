@@ -1037,12 +1037,27 @@ impl Service {
                 live.synced_at = Some(Instant::now());
                 drop(state);
                 self.exchange_version(&peer);
+                self.exchange_study(&peer, &root);
                 return result;
             }
             Ok(Outcome::NeedsApproval(_)) => {}
             Err(_) => record(&mut state, EventKind::SyncFailed, &peer.name),
         }
         result
+    }
+
+    /// Brings the flashcard progress of both sides together after a sync (studysync.rs). Best
+    /// effort: nothing is lost when it does not work, and the next sync tries again.
+    fn exchange_study(&self, peer: &Peer, root: &Path) {
+        use super::studysync;
+        let Some(message) = studysync::encode(studysync::KIND_STUDY, &studysync::read(root)) else { return };
+        let Ok(mut channel) = self.reach(peer) else { return };
+        if channel.stream().set_read_timeout(Some(Duration::from_secs(8))).is_err() || channel.send(&message).is_err() {
+            return;
+        }
+        if let Some(joined) = channel.recv().ok().as_deref().and_then(|answer| studysync::decode(studysync::KIND_STUDY_JOINED, answer)) {
+            studysync::take(root, joined);
+        }
     }
 
     /// Whether that device said it knows the list of shares (see `Live::shares`).
@@ -1357,6 +1372,22 @@ fn serve_calendars(shared: &Shared, channel: &mut Channel<TcpStream>) -> Result<
     }
 }
 
+/// Takes another of this person's devices' flashcard progress and answers with both joined.
+/// Refused while sync is off or paused, and for a device that is tied to another notes folder.
+fn serve_study(shared: &Shared, channel: &mut Channel<TcpStream>, first: &[u8], remote: &[u8; KEY_LEN]) -> Result<()> {
+    use super::studysync;
+    let root = {
+        let state = lock(&shared.state);
+        state.vault.clone().filter(|root| state.enabled && !state.paused && state.folders.allows(remote, root))
+    };
+    let joined = root.zip(studysync::decode(studysync::KIND_STUDY, first)).and_then(|(root, theirs)| studysync::take(&root, theirs));
+    // Nothing on either side is an empty answer, not a refusal.
+    match studysync::encode(studysync::KIND_STUDY_JOINED, joined.as_deref().unwrap_or("")) {
+        Some(message) => channel.send(&message),
+        None => channel.send(&[KIND_REFUSED]),
+    }
+}
+
 /// Answers a search from one of this person's own devices: a search of this notes folder for
 /// at most `ANSWER_TIME`, sent back as one checked message.
 fn serve_search(shared: &Shared, channel: &mut Channel<TcpStream>, query: &[u8]) -> Result<()> {
@@ -1524,6 +1555,8 @@ fn handle_connection(shared: &Shared, stream: TcpStream) -> Result<()> {
         Some(super::remotesearch::KIND_SEARCH) if trusted => serve_search(shared, &mut channel, &first[1..]),
         // Internet calendars for one of this person's own devices (0.8.9); no sync session.
         Some(super::calsync::KIND_CALENDARS) if trusted => serve_calendars(shared, &mut channel),
+        // Flashcard progress between this person's own devices (1.0.5); a reader was refused above.
+        Some(super::studysync::KIND_STUDY) if trusted => serve_study(shared, &mut channel, &first, &remote),
         // Anyone may send an invitation or an answer; sharing.rs decides whether it is taken.
         Some(super::invite::KIND_INVITE) => sharing::take_invitation(shared, &mut channel, &first[1..], from_ip),
         Some(super::invite::KIND_INVITE_ANSWER) => sharing::take_answer(shared, &mut channel, &first[1..]),

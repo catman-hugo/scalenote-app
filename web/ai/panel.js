@@ -12,8 +12,9 @@ import { createModels } from "./models.js";
 import { showMarkdown } from "./markdown.js";
 import { askPhone, cancelPhone, phoneOff } from "./phone.js";
 import { button, check, fill, make, sentence } from "./parts.js";
-import { buildMessages, pictureAddresses, readProposal } from "./rules.js";
+import { buildMessages, pictureAddresses, readCards, readProposal, takeMemories } from "./rules.js";
 import { seeDrawing, shrinkPicture } from "./see.js";
+import { addCards, readMemory, saveMemory } from "./tutor.js";
 
 const t = strings.assistant;
 
@@ -27,7 +28,7 @@ export function createAssistant(deps) {
   let busy = false;
   let answering = null; // the message being written
   let closed = false;
-  const options = { page: true, others: false, pictures: false, think: false, change: false };
+  const options = { page: true, others: false, pictures: false, think: false, change: false, cards: false };
 
   const open = make("button", "icon-button");
   open.id = "aiButton";
@@ -137,7 +138,18 @@ export function createAssistant(deps) {
     choices.append(check(t.withPage, options.page, (v) => (options.page = v)), check(t.withOthers, options.others, (v) => (options.others = v)));
     if (sees) choices.append(check(t.withPictures, options.pictures, (v) => (options.pictures = v)));
     if (model.think) choices.append(check(t.think, options.think, (v) => (options.think = v)));
-    choices.append(check(t.suggestChange, options.change, (v) => (options.change = v)));
+    // A change and cards are two different shapes of answer, so only one can be asked for.
+    const pickOnly = (key, other) => (v) => {
+      options[key] = v;
+      if (v && options[other]) {
+        options[other] = false;
+        drawChat();
+      }
+    };
+    choices.append(check(t.suggestChange, options.change, pickOnly("change", "cards")), check(t.makeCards, options.cards, pickOnly("cards", "change")));
+    choices.append(check(t.tutor, choice().tutor, (v) => remember("tutor", v)), check(t.useMemory, choice().memory, (v) => remember("memory", v)));
+    const habits = button(t.learnHow, askHabits);
+    habits.hidden = !(choice().tutor && choice().memory);
     const send = make("button", "primary", t.send);
     send.type = "submit";
     const stop = button(t.stop, cancel);
@@ -148,10 +160,11 @@ export function createAssistant(deps) {
       history = [];
       drawChat();
     }));
-    form.append(choices, input, actions);
+    form.append(choices, habits, input, actions);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      const question = input.value.trim();
+      // With "Make flashcards" ticked there is nothing that has to be typed.
+      const question = input.value.trim() || (options.cards ? t.cardsAsk : "");
       if (question && !busy) ask(question, model, log, { send, stop, input });
     });
     input.addEventListener("keydown", (event) => {
@@ -162,6 +175,13 @@ export function createAssistant(deps) {
     });
     body.append(make("p", "setting-hint", fill(t.using, { name: model.label })), log, form);
     log.scrollTop = log.scrollHeight;
+  }
+
+  // The tutor and memory switches stay as they were left.
+  function remember(key, on) {
+    choice()[key] = on;
+    deps.save();
+    drawChat();
   }
 
   function messageNode(role, text) {
@@ -181,7 +201,7 @@ export function createAssistant(deps) {
     await deps.flush();
     const page = deps.page();
     const context = { images: [] };
-    if (page && (options.page || options.change)) {
+    if (page && (options.page || options.change || options.cards)) {
       context.title = page.title;
       context.page = page.markdown;
       const slides = [];
@@ -215,6 +235,7 @@ export function createAssistant(deps) {
         }
       }
     }
+    if (choice().memory) context.memory = await readMemory();
     if (options.others) context.related = await backend.aiRelated(question, page?.path || "");
     return { page, context };
   }
@@ -231,12 +252,15 @@ export function createAssistant(deps) {
     reply.note.textContent = t.reading;
     log.scrollTop = log.scrollHeight;
     const change = options.change;
+    const cards = options.cards;
     try {
       const { page, context } = await gather(question, model);
-      if (change && !page) throw new BackendError("ai_no_page");
+      if ((change || cards) && !page) throw new BackendError("ai_no_page");
       // A computer's engine holds the answer to the shape of a change; a phone's has to be told it.
       const changing = status.phone ? `${t.system} ${t.systemChange} ${t.systemShape}` : `${t.system} ${t.systemChange}`;
-      const { messages, cut } = buildMessages({ system: change ? changing : t.system, question, history, context });
+      const memory = choice().memory;
+      const system = [change ? changing : t.system, choice().tutor && t.systemTutor, cards && t.systemCards, memory && t.systemMemory].filter(Boolean).join("\n\n");
+      const { messages, cut } = buildMessages({ system, question, history, context });
       reply.note.textContent = t.waiting;
       reply.change = change;
       answering = reply;
@@ -244,6 +268,14 @@ export function createAssistant(deps) {
         ? await askPhone({ path: model.path, gpu: model.gpu_file, messages }, (words) => onPiece({ text: words }))
         : await backend.aiAsk({ model: model.id, vision: context.images.length > 0, think: options.think, propose: change, messages });
       const read = change ? readProposal(answer.text) : { reply: answer.text, change: null };
+      // Only what is asked for is read out of an answer: with memory off nothing is offered.
+      let offered = [];
+      if (memory) {
+        const taken = takeMemories(read.reply);
+        const known = (context.memory || "").toLowerCase();
+        read.reply = taken.text;
+        offered = taken.memories.filter((line) => !known.includes(line.toLowerCase()));
+      }
       // A picture still to be drawn from the pieces would undo the finished answer.
       cancelAnimationFrame(reply.waiting);
       const notes = [];
@@ -259,6 +291,12 @@ export function createAssistant(deps) {
       history.push({ role: "user", text: question }, { role: "assistant", text: read.reply });
       if (read.change) await propose(page, read.change, reply);
       else if (change) reply.note.textContent = `${t.noChange} ${reply.note.textContent}`;
+      if (cards) proposeCards(page, readCards(read.reply), reply);
+      if (offered.length) {
+        // One box at a time: this one waits until the other has been answered.
+        if (proposal.open) await new Promise((done) => proposal.addEventListener("close", done, { once: true }));
+        if (!closed) proposeMemory(offered, reply);
+      }
     } catch (error) {
       reply.note.textContent = sentence(error);
       reply.note.classList.add("ai-problem");
@@ -314,6 +352,103 @@ export function createAssistant(deps) {
     proposal.oncancel = () => {
       reply.note.textContent = t.rejected;
     };
+    proposal.showModal();
+  }
+
+  // A box with text that can be edited, saved only on Accept. `save` returns false to say no.
+  function review({ title, hint, text, acceptLabel, saved = t.accepted, save, done }) {
+    const words = make("textarea");
+    words.id = "aiNewText";
+    words.value = text;
+    words.rows = 8;
+    words.maxLength = 20000;
+    const problem = make("p", "ai-problem");
+    const finish = (said) => {
+      done(said);
+      proposal.close();
+    };
+    const accept = button(acceptLabel, async () => {
+      accept.disabled = true;
+      try {
+        if ((await save(words.value)) === false) throw new BackendError("ai_cannot_change");
+        finish(saved);
+      } catch (error) {
+        problem.textContent = sentence(error);
+        accept.disabled = false;
+      }
+    }, "primary");
+    const actions = make("div", "dialog-actions");
+    actions.append(button(t.reject, () => finish(t.rejected)), accept);
+    proposal.replaceChildren(make("h2", "", title), make("p", "ai-warning", hint), words, problem, actions);
+    proposal.oncancel = () => done(t.rejected);
+    proposal.showModal();
+  }
+
+  function proposeCards(page, cards, reply) {
+    if (!cards.length) {
+      reply.note.textContent = `${t.noCards} ${reply.note.textContent}`;
+      return;
+    }
+    if (closed) return;
+    review({
+      title: fill(t.cardsTitle, { page: page.title }),
+      hint: t.cardsHint,
+      text: cards.map((card) => `${card.question} :: ${card.answer}`).join("\n"),
+      acceptLabel: t.accept,
+      save: async (words) => {
+        const kept = readCards(words);
+        if (!kept.length) return false;
+        await deps.flush();
+        if (!(await addCards(page.path, kept))) return false;
+        await deps.reload();
+        return true;
+      },
+      done: (said) => (reply.note.textContent = said),
+    });
+  }
+
+  function proposeMemory(lines, reply) {
+    review({
+      title: t.memoryTitle,
+      saved: t.memorySaved,
+      hint: t.memoryHint,
+      text: lines.join("\n"),
+      acceptLabel: t.accept,
+      save: async (words) => {
+        await deps.flush();
+        await saveMemory(words.split("\n"));
+        await deps.changed();
+      },
+      done: (said) => (reply.note.textContent = said),
+    });
+  }
+
+  // The five optional questions about how someone likes to learn.
+  function askHabits() {
+    const picks = t.habits.map(({ question, answers }) => {
+      const select = make("select");
+      select.append(new Option(t.noAnswer, ""), ...answers.map(([label, line]) => new Option(label, line)));
+      const row = make("label", "ai-habit");
+      row.append(make("span", "", question), select);
+      return { row, select };
+    });
+    const problem = make("p", "ai-problem");
+    const save = button(t.saveHabits, async () => {
+      save.disabled = true;
+      try {
+        await deps.flush();
+        await saveMemory(picks.map((p) => p.select.value));
+        await deps.changed();
+        proposal.close();
+      } catch (error) {
+        problem.textContent = sentence(error);
+        save.disabled = false;
+      }
+    }, "primary");
+    const actions = make("div", "dialog-actions");
+    actions.append(button(t.close, () => proposal.close()), save);
+    proposal.replaceChildren(make("h2", "", t.learnHow), make("p", "setting-hint", t.habitsHint), ...picks.map((p) => p.row), problem, actions);
+    proposal.oncancel = null;
     proposal.showModal();
   }
 

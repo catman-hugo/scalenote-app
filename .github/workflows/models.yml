@@ -1,11 +1,11 @@
 # Copies the assistant's models and engine into this project's own release, so the app depends
-# on no model site. Runs when the list changes on main, or by hand.
+# on no model site. Runs when the list or the copy script changes on main, or by hand.
 name: Assistant models
 
 on:
   push:
     branches: [main]
-    paths: [models/catalog.json]
+    paths: [models/catalog.json, scripts/mirror-models.py]
   workflow_dispatch:
 
 permissions:

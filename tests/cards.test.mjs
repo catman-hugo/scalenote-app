@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addDaysIso, afterQuiz, buildQuiz, counts, grade, holdsCards, parseCards, parseStudy, quizScore, sessionCards, shuffled, studyText } from "../web/cardrules.js";
+import { addDaysIso, afterQuiz, buildQuiz, counts, grade, holdsCards, parseCards, parseStudy, quizScore, sessionCards, shuffled, studyText, joinStudy } from "../web/cardrules.js";
 
 const page = (body, front = "cards: true") => `---\n${front}\n---\n\n${body}`;
 const TODAY = "2026-12-17";
@@ -118,4 +118,13 @@ test("a quiz: choices when there are enough short answers, otherwise self-marked
   const next = afterQuiz({ format: 1, cards: {} }, results, TODAY);
   assert.deepEqual(Object.keys(next.cards).sort(), [cards[1].id, cards[2].id].sort());
   assert.equal(next.cards[cards[1].id].due, TODAY);
+});
+
+test("two study files join card by card, the newest answer of each", () => {
+  const state = (due, at, reps = 1) => ({ due, interval: 1, ease: 250, reps, lapses: 0, at });
+  const mine = { format: 1, cards: { a: state("2026-01-02", 100), b: state("2026-01-05", 500) } };
+  const theirs = { format: 1, cards: { a: state("2026-01-09", 200), b: state("2026-01-03", 400), c: state("2026-01-04", 1) } };
+  const joined = joinStudy(mine, theirs);
+  assert.deepEqual(Object.fromEntries(Object.entries(joined.cards).map(([id, card]) => [id, card.due])), { a: "2026-01-09", b: "2026-01-05", c: "2026-01-04" });
+  assert.equal(parseStudy(studyText(joined)).cards.a.at, 200);
 });

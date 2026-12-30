@@ -35,7 +35,7 @@ def files(catalog):
         item = engine[system]
         yield item["name"], engine["upstream"] + item["name"], item["size"], item["sha256"]
     for model in catalog.get("phoneModels", []) + catalog["models"]:
-        for item in (model["file"], model["vision"]):
+        for item in (model["file"], model.get("vision")):
             if item:
                 url = f"https://huggingface.co/{model['repo']}/resolve/{model['revision']}/{item['name']}"
                 yield f"{model['id']}--{item['name']}", url, item["size"], item["sha256"]

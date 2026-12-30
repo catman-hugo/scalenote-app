@@ -13527,6 +13527,67 @@ await test("calendar: dragging an event in the week moves it to another time and
   await page.waitForSelector("#eventBox[open]");
 }, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "08:00"\nend: "09:00"\n---\n` } });
 
+await test("calendar: this and later days of a repeating event, changed and then deleted", async (page) => {
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await page.click("#openCalendar");
+  await page.click("#calendarPage >> text=Week");
+  const next = () => page.click("#calendarPage [aria-label='Next week']");
+  const blocks = page.locator("#calendarPage .wk-event");
+  const saved = () => page.waitForFunction(() => !document.getElementById("eventBox").open && !document.querySelector("#calendarPage [data-preview]"));
+  await next();
+  await blocks.first().click();
+  await page.check("#eventBox [value='after']");
+  await page.fill("#eventTitle", "New room");
+  await page.click("#eventBox >> text=Save");
+  await saved();
+  await page.waitForSelector("#calendarPage .wk-event >> text=New room");
+  const made = await files(page);
+  assert.match(made["Calendar/Lecture.md"], /until: /);
+  assert.match(made["Calendar/New room.md"], /repeat: weekly/);
+  // The week before keeps the old one.
+  await page.click("#calendarPage [aria-label='Previous week']");
+  await page.waitForSelector("#calendarPage .wk-event >> text=Lecture");
+  await next();
+  await next();
+  await blocks.first().click();
+  await page.check("#eventBox [value='after']");
+  await page.click("#eventBox [aria-label='Delete']");
+  await page.waitForFunction(() => !document.querySelector("#calendarPage .wk-event"));
+  await next();
+  assert.equal(await blocks.count(), 0);
+  await page.click("#calendarPage [aria-label='Previous week']");
+  await page.click("#calendarPage [aria-label='Previous week']");
+  await page.waitForSelector("#calendarPage .wk-event >> text=New room");
+}, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "08:00"\nrepeat: weekly\n---\n` } });
+
+await test("calendar: a finger holds an event still and then drags it; a swipe only scrolls", async (page) => {
+  await page.click("#openCalendar");
+  await page.click("#calendarPage >> text=Week");
+  await page.waitForSelector("#calendarPage .wk-event");
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  const box = await page.locator("#calendarPage .wk-event").boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + 10;
+  // A swipe that starts on the event leaves it where it is.
+  await send("touchStart", x, y);
+  for (let step = 1; step <= 6; step++) await send("touchMove", x, y - step * 16);
+  await send("touchEnd");
+  await page.waitForTimeout(500);
+  assert.match((await files(page))["Calendar/Lecture.md"], /start: "08:00"/);
+  assert.equal(await page.locator("#eventBox[open]").count(), 0);
+  // Held still first, it moves two hours down.
+  // The swipe scrolled the grid: bring the event back clear of the day names.
+  await page.locator("#calendarPage .wk-event").evaluate((node) => node.scrollIntoView({ block: "center" }));
+  const at = await page.locator("#calendarPage .wk-event").boundingBox();
+  await send("touchStart", x, at.y + 10);
+  await page.waitForTimeout(500);
+  for (let step = 1; step <= 8; step++) await send("touchMove", x, at.y + 10 + step * 12);
+  await send("touchEnd");
+  await page.waitForFunction(() => window.__mock.files.get("Calendar/Lecture.md")?.includes('start: "10:00"'));
+  assert.equal(await page.locator("#eventBox[open]").count(), 0);
+}, { viewport: { width: 1100, height: 900 }, hasTouch: true, settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "08:00"\nend: "09:00"\n---\n` } });
+
 await test("calendar: dragging the bottom edge of an event in the week changes its end, and Escape cancels", async (page) => {
   await page.waitForSelector("#openCalendar");
   await page.click("#openCalendar");
@@ -14171,6 +14232,70 @@ await test("assistant: a model found on Hugging Face can be downloaded and asked
   await page.click("#aiButton");
   await page.waitForSelector("#aiQuestion");
   assert.match(await page.textContent("#aiPanel"), /Using Tiny-Q4_K_M/);
+}, { files: assistantFiles });
+
+async function assistantReady(page) {
+  await start(page);
+  await page.click('.tree-button[data-path="Cells.md"]');
+  await openSettingsTab(page, "assistant");
+  await page.check("#aiEnabled");
+  await page.click('.ai-model[data-model="small"] button');
+  await page.waitForSelector('.ai-model[data-model="small"] >> text=In use');
+  await page.keyboard.press("Escape");
+  await page.click("#aiButton");
+  await page.waitForSelector("#aiQuestion");
+}
+
+await test("assistant: flashcards from a page are shown, editable, and only added on Accept", async (page) => {
+  await assistantReady(page);
+  await page.check("text=Make flashcards");
+  await page.evaluate(() => (window.__ai.answer = "1. What makes energy? :: Mitochondria\n2. What stays? :: The second line"));
+  // Nothing has to be typed.
+  await page.press("#aiQuestion", "Enter");
+  await page.waitForSelector("#aiProposal[open]");
+  assert.equal((await files(page))["Cells.md"], assistantFiles["Cells.md"], "nothing changes before Accept");
+  if (shots) await page.screenshot({ path: `${shots}/v105-cards.png` });
+  await page.fill("#aiNewText", "What makes energy? :: The mitochondrion");
+  await page.click("#aiProposal button.primary");
+  await page.waitForSelector("#aiProposal", { state: "hidden" });
+  const text = (await files(page))["Cells.md"];
+  assert.match(text, /^---\ncards: true\n---\n/);
+  assert.ok(text.includes(assistantFiles["Cells.md"]));
+  assert.ok(text.endsWith("\n\nWhat makes energy? :: The mitochondrion\n"));
+}, { files: assistantFiles });
+
+await test("assistant: the tutor offers a memory, saves it only on Accept and uses it next time", async (page) => {
+  await assistantReady(page);
+  assert.equal(await page.isVisible("#aiPanel >> text=How I like to learn"), false);
+  await page.check("text=Tutor");
+  await page.check("text=Use my memory");
+  await page.evaluate(() => (window.__ai.answer = "Sure.\nREMEMBER: Likes short answers."));
+  await page.fill("#aiQuestion", "I like short answers");
+  await page.press("#aiQuestion", "Enter");
+  await page.waitForSelector("#aiProposal[open]");
+  assert.ok(!Object.keys(await files(page)).some((p) => p.startsWith("Memory/")), "nothing saved before Accept");
+  if (shots) await page.screenshot({ path: `${shots}/v105-memory.png` });
+  await page.click("#aiProposal button.primary");
+  await page.waitForFunction(() => window.__mock.files.get("Memory/Learning.md")?.includes("- Likes short answers."));
+  assert.ok(!(await page.textContent(".ai-message.is-assistant")).includes("REMEMBER"));
+  // The five questions add to the same page.
+  await page.click("#aiPanel >> text=How I like to learn");
+  await page.selectOption("#aiProposal select >> nth=1", { label: "Text" });
+  if (shots) await page.screenshot({ path: `${shots}/v105-habits.png` });
+  await page.click("#aiProposal button.primary");
+  await page.waitForFunction(() => window.__mock.files.get("Memory/Learning.md")?.includes("- Explain in text."));
+  await page.fill("#aiQuestion", "Explain the page");
+  await page.press("#aiQuestion", "Enter");
+  await page.waitForFunction(() => window.__ai.asked.length === 2);
+  const asked = await page.evaluate(() => window.__ai.asked[1]);
+  assert.match(asked.messages[0].text, /patient study tutor/);
+  assert.match(asked.messages.at(-1).text, /<memory[^>]*>\n- Likes short answers/);
+  // With memory off nothing of it is sent.
+  await page.uncheck("text=Use my memory");
+  await page.fill("#aiQuestion", "Again");
+  await page.press("#aiQuestion", "Enter");
+  await page.waitForFunction(() => window.__ai.asked.length === 3);
+  assert.ok(!(await page.evaluate(() => window.__ai.asked[2].messages.at(-1).text)).includes("<memory"));
 }, { files: assistantFiles });
 
 // A stand-in for Android's engine: it answers with data in a code fence, as small models do.

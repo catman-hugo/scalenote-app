@@ -340,6 +340,9 @@ function cleanAssistant(value) {
   const need = value?.need || {};
   return {
     model: typeof value?.model === "string" ? value.model.slice(0, 40) : "",
+    // The tutor and its memory are off until switched on in the assistant's panel.
+    tutor: value?.tutor === true,
+    memory: value?.memory === true,
     need: { language: ["both", "en", "nl"].includes(need.language) ? need.language : "both", vision: need.vision === true, think: need.think === true },
   };
 }
@@ -371,6 +374,10 @@ async function syncAssistant() {
         attachment: (address) => backend.readAttachment(pathForVault(address)),
         slideText: (address) => backend.readPageText(pathForVault(address)),
         reload: reloadOpenPage,
+        changed: async () => {
+          await refreshTree();
+          await reloadOpenPage();
+        },
         pickFile: () => backend.pickAssistantFile(),
         chooseModel: () => {
           openSettingsAt("assistant");
@@ -4429,7 +4436,7 @@ async function openStudyDialog() {
   if (!app.settings.study || el("studyBox").open) return;
   try {
     if (app.autosave) await app.autosave.flush();
-    const [{ parseCards, parseStudy, studyText }, { openStudy }] = await Promise.all([import("./cardrules.js"), import("./studybox.js")]);
+    const [{ parseCards, parseStudy, studyText, joinStudy }, { openStudy }] = await Promise.all([import("./cardrules.js"), import("./studybox.js")]);
     const notes = app.allEntries.filter((entry) => entry.kind === "note" && !entry.path.startsWith("Trash/")).slice(0, MAX_PAGES_READ);
     const decks = [];
     for (const entry of notes) {
@@ -4445,7 +4452,13 @@ async function openStudyDialog() {
       today: new Date().toLocaleDateString("sv-SE"),
       loadImage: (path) => backend.readAttachment(pathForVault(path)),
       save: async (study) => {
-        version = await backend.writeStudy(studyText(study), version);
+        try {
+          version = await backend.writeStudy(studyText(study), version);
+        } catch {
+          // A sync changed the file meanwhile: join the two and save that.
+          const now = await backend.readStudy();
+          version = await backend.writeStudy(studyText(joinStudy(study, parseStudy(now ? now.text : null))), now ? now.version : null);
+        }
       },
     });
   } catch (error) {
@@ -4602,9 +4615,13 @@ function calendarApi(store, subscribed) {
         const { entries } = await backend.tree();
         if (!(await store.saveEvent(backend, entries, event, name, fields, only, rename))) throw new Error("cannot change");
       }),
-    // Deleting one day of a repeating event leaves that day out; otherwise the file goes to the trash.
-    remove: (event, only) =>
-      only ? change(() => store.skipDay(backend, event)) : trashEntry({ path: event.path, name: `${event.title}.md` }),
+    // Deleting one day of a repeating event leaves that day out, "this and later" ends it the day
+    // before (from the first day nothing would be left); otherwise the file goes to the trash.
+    remove: (event, only) => {
+      if (only === true) return change(() => store.skipDay(backend, event));
+      if (only === "after" && event.date > event.series.date) return change(() => store.endSeries(backend, event));
+      return trashEntry({ path: event.path, name: `${event.title}.md` });
+    },
     openPage: (path) => (app.offline.notHere.includes(path) ? openMissing(path) : openNote(path)),
     openFolder: (path) => {
       for (let dir = path; dir; dir = parentOf(dir)) app.expanded.add(dir);
