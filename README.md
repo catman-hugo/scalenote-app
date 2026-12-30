@@ -85,7 +85,7 @@ I'm a student and a visual learner. I tried a lot of note apps, but for me they 
 
 ## On a Nintendo 3DS
 
-There is also a small ScaleNote for the 3DS, to read your notes on two screens. It needs a 3DS with homebrew. Syncing with it is still being tested, but you can copy notes to the SD card yourself. [How it works](clients/3ds/README.md).
+There is also a small ScaleNote for the 3DS, to read your notes on two screens. It needs a 3DS with homebrew, and is tried on a New 2DS XL, which is faster and has more memory than the older models. Syncing with it is still being tested, but you can copy notes to the SD card yourself. [How it works](clients/3ds/README.md).
 
 <details>
 <summary><b>Everything else it can do</b></summary>
