@@ -14298,6 +14298,62 @@ await test("assistant: the tutor offers a memory, saves it only on Accept and us
   assert.ok(!(await page.evaluate(() => window.__ai.asked[2].messages.at(-1).text)).includes("<memory"));
 }, { files: assistantFiles });
 
+await test("Enter at the end of a box that only has a title keeps the box, and a checkbox of another app keeps its form", async (page) => {
+  await start(page);
+  for (const [name, typed, kept] of [["Box.md", "below", "> [!warning] Careful\n"], ["Fold.md", "under", "<summary>More</summary>"], ["Odd.md", "next", "- [-] cancelled\n"]]) {
+    await page.click(`.tree-button[data-path="${name}"]`);
+    await page.waitForFunction((n) => document.getElementById("title").value === n, name.slice(0, -3));
+    await page.evaluate(() => document.querySelector("#editor .ProseMirror").focus());
+    await page.keyboard.press("Control+End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText(typed);
+    await page.waitForFunction(([n, t]) => window.__mock.files.get(n).includes(t), [name, typed]);
+    const saved = (await files(page))[name];
+    assert.ok(saved.includes(kept), saved);
+  }
+}, { files: { "Box.md": "> [!warning] Careful\n", "Fold.md": "<details open>\n<summary>More</summary>\n\n</details>\n", "Odd.md": "- [-] cancelled\n" } });
+
+await test("/page makes a page inside the page, links to it, and both move, rename and go to the trash together", async (page) => {
+  await start(page);
+  await page.click('.tree-button[data-path="Biology.md"]');
+  await page.waitForFunction(() => document.getElementById("title").value === "Biology");
+  await page.evaluate(() => document.querySelector("#editor .ProseMirror").focus());
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/page");
+  await page.waitForSelector(".slash-item >> text=Page");
+  if (shots) await page.screenshot({ path: `${shots}/v106-menu.png` });
+  await page.keyboard.press("Enter");
+  // The new page is open with its name ready to type.
+  await page.waitForFunction(() => document.getElementById("title").value === "Untitled" && document.activeElement.id === "title");
+  assert.ok("Biology/Untitled.md" in (await files(page)));
+  await page.keyboard.type("Cells");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__mock.files.get("Biology.md")?.includes("[[Cells]]"));
+  assert.ok("Biology/Cells.md" in (await files(page)));
+  // One entry in the list, with the page inside it; the way back up is before the title.
+  assert.equal(await page.locator('.tree-button[data-kind="folder"]').count(), 0);
+  await page.waitForSelector('[role="treeitem"] [role="treeitem"] .tree-button[data-path="Biology/Cells.md"]');
+  await page.click("#parentPage");
+  await page.waitForFunction(() => document.getElementById("title").value === "Biology");
+  await page.waitForSelector(".wikilink.subpage >> text=Cells");
+  if (shots) await page.screenshot({ path: `${shots}/v106-parent.png` });
+  await page.click('.tree-button[data-path="Biology.md"] .tree-arrow');
+  assert.equal(await page.locator('.tree-button[data-path="Biology/Cells.md"]').count(), 0);
+  await page.click('.tree-button[data-path="Biology.md"] .tree-arrow');
+  // Links that name the folder follow when the page above gets another name.
+  await page.fill("#title", "Life");
+  await page.press("#title", "Enter");
+  await page.waitForFunction(() => window.__mock.files.get("Other.md") === "See [[Life/Cells]]\n");
+  assert.ok("Life/Cells.md" in (await files(page)) && !Object.keys(await files(page)).some((p) => p.startsWith("Biology")));
+  await page.click(".wikilink.subpage");
+  await page.waitForFunction(() => document.getElementById("title").value === "Cells");
+  // Deleting the page above takes the open page inside it along; the trash gives both back.
+  await page.focus('.tree-button[data-path="Life.md"]');
+  await page.keyboard.press("Delete");
+  await page.waitForFunction(() => window.__mock.trashed.length === 2 && ![...window.__mock.files.keys()].some((p) => p.startsWith("Life")));
+}, { files: { "Biology.md": "About life\n", "Other.md": "See [[Biology/Cells]]\n" } });
+
 // A stand-in for Android's engine: it answers with data in a code fence, as small models do.
 const phoneEngine = () => {
   window.__ai.phone = true;

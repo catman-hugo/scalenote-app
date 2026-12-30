@@ -419,3 +419,53 @@ fn a_sync_brings_the_flashcard_progress_of_both_devices_together() {
         assert!(text.contains("2026-01-02") && text.contains("2026-01-03"), "{text}");
     }
 }
+
+#[test]
+fn two_devices_edited_hard_end_up_the_same_and_no_line_is_lost() {
+    let (dir_a, dir_b) = (Dir::new("stress-a"), Dir::new("stress-b"));
+    let (a, b) = (device(&dir_a, "laptop"), device(&dir_b, "phone"));
+    pair(&a, &b);
+    let roots = [dir_a.0.join("notes"), dir_b.0.join("notes")];
+    for root in &roots {
+        std::fs::create_dir_all(root).expect("dir");
+    }
+    a.set_vault(Some(roots[0].clone()));
+    b.set_vault(Some(roots[1].clone()));
+    let id = b.status().peers[0].id.clone();
+    let mut seed = 99u64;
+    let mut next = move |below: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % below
+    };
+    let mut written = Vec::new();
+    for round in 0..25 {
+        for edit in 0..6 {
+            let side = next(2) as usize;
+            let page = roots[side].join(format!("page{}.md", next(5)));
+            let line = format!("line-{round}-{edit}");
+            let old = std::fs::read_to_string(&page).unwrap_or_default();
+            std::fs::write(&page, format!("{old}{line}\n")).expect("edit");
+            written.push(line);
+        }
+        b.sync_peer(&id, true, &mut |_| {}).unwrap_or_else(|e| panic!("sync {round}: {e:?}"));
+    }
+    for _ in 0..2 {
+        b.sync_peer(&id, true, &mut |_| {}).expect("settle");
+    }
+    let read = |root: &std::path::Path| {
+        let mut pages: Vec<(String, String)> = std::fs::read_dir(root).expect("list")
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().extension().is_some_and(|x| x == "md"))
+            .map(|e| (e.file_name().to_string_lossy().into_owned(), std::fs::read_to_string(e.path()).expect("read")))
+            .collect();
+        pages.sort();
+        pages
+    };
+    let (one, two) = (read(&roots[0]), read(&roots[1]));
+    assert_eq!(one, two, "the two devices differ");
+    let all: String = one.iter().map(|p| p.1.as_str()).collect();
+    let lost: Vec<&String> = written.iter().filter(|line| !all.lines().any(|l| l == line.as_str())).collect();
+    assert!(lost.is_empty(), "lost: {lost:?}");
+}

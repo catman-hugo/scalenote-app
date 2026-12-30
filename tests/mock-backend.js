@@ -727,7 +727,8 @@
     },
     create_note: ({ parent, title }) => { const p = unique(parent, title, ".md", (x) => files.has(x)); files.set(p, ""); return p; },
     create_folder: ({ parent, name }) => { const p = unique(parent, name, "", (x) => folders.has(x)); folders.add(p); return p; },
-    move_entry: ({ path, newParent }) => {
+    move_entry: ({ path, newParent, subpages }) => {
+      if (subpages) handlers.move_entry({ path: path.replace(/\.md$/, ""), newParent });
       const isNote = files.has(path);
       const name = path.split("/").pop();
       if (!isNote && !folders.has(path)) fail("not_found");
@@ -744,12 +745,13 @@
       }
       return target;
     },
-    rename_entry: ({ path, newName }) => {
+    rename_entry: ({ path, newName, subpages }) => {
+      if (subpages) handlers.rename_entry({ path: path.replace(/\.md$/, ""), newName });
       const isNote = files.has(path); const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : "";
       const target = dir + newName.replace(/[\/\\:*?"<>|]/g, "") + (isNote ? ".md" : "");
       if (target !== path && (files.has(target) || folders.has(target))) fail("already_exists");
       if (isNote) { files.set(target, files.get(path)); files.delete(path); }
-      else { folders.delete(path); folders.add(target); for (const [k, v] of [...files]) if (k.startsWith(path + "/")) { files.delete(k); files.set(target + k.slice(path.length), v); } }
+      else { folders.delete(path); folders.add(target); for (const f of [...folders]) if (f.startsWith(path + "/")) { folders.delete(f); folders.add(target + f.slice(path.length)); } for (const [k, v] of [...files]) if (k.startsWith(path + "/")) { files.delete(k); files.set(target + k.slice(path.length), v); } }
       return target;
     },
   };

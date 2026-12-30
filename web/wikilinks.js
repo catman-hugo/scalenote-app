@@ -119,7 +119,12 @@ export const Wikilink = Node.create({
       doc.descendants((node, pos) => {
         if (node.type.name !== "wikilink") return node.isBlock || node.childCount > 0;
         const { page } = infoOf(node.attrs.raw);
-        if (page && !storage.resolver.resolve(page, storage.from)) {
+        const target = page ? storage.resolver.resolve(page, storage.from) : null;
+        // A link alone on its line to a page inside this one looks like a page, not like a word.
+        if (target && storage.from && target.startsWith(`${stemOf(storage.from)}/`) && doc.resolve(pos).parent.childCount === 1) {
+          marks.push(Decoration.node(pos, pos + node.nodeSize, { class: "subpage" }));
+        }
+        if (page && !target) {
           marks.push(Decoration.node(pos, pos + node.nodeSize, { class: "unresolved", title: strings.wikilinks.unresolved }));
         }
         return false;

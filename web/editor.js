@@ -274,6 +274,15 @@ function slashItems() {
   const s = strings.slash;
   const clear = (editor, range) => editor.chain().focus().deleteRange(range);
   return [
+    {
+      id: "page",
+      title: s.page,
+      words: "page subpage new page inside nested child",
+      run: (e, r) => {
+        clear(e, r).run();
+        canvasOptions.createSubpage((name) => e.chain().focus().insertContent({ type: "wikilink", attrs: { raw: `[[${name}]]` } }).run());
+      },
+    },
     { title: s.text, words: "text paragraph", run: (e, r) => clear(e, r).setParagraph().run() },
     { title: s.heading1, words: "heading h1 title", run: (e, r) => clear(e, r).setHeading({ level: 1 }).run() },
     { title: s.heading2, words: "heading h2", run: (e, r) => clear(e, r).setHeading({ level: 2 }).run() },
@@ -476,7 +485,7 @@ const SlashMenu = Extension.create({
 
 // `options.loadImage(path)` gives the picture for an image block as a data: address.
 export function createEditor(element, onChange, options = {}) {
-  canvasOptions = { create: options.createCanvasRegion || (async () => null), createAnimation: options.createAnimation || (async () => null) };
+  canvasOptions = { create: options.createCanvasRegion || (async () => null), createAnimation: options.createAnimation || (async () => null), createSubpage: options.createSubpage || (() => {}) };
   pictureOptions = {
     onProblem: options.onProblem || (() => {}),
     noteKey: options.noteKey || (() => null),

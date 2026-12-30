@@ -281,10 +281,19 @@ fn create_folder(parent: String, name: String, state: State<AppState>) -> Result
 }
 
 #[tauri::command]
-fn rename_entry(path: String, new_name: String, state: State<AppState>) -> Result<String, String> {
-    let moved = with_vault(&state, "rename", |vault| vault.rename(&path, &new_name))?;
+fn rename_entry(path: String, new_name: String, subpages: Option<bool>, state: State<AppState>) -> Result<String, String> {
+    let subpages = subpages.unwrap_or(false);
+    let moved = with_vault(&state, "rename", |vault| if subpages { vault.rename_with_subpages(&path, &new_name) } else { vault.rename(&path, &new_name) })?;
     follow_share(&state, &path, &moved);
+    if subpages {
+        follow_share(&state, without_md(&path), without_md(&moved));
+    }
     Ok(moved)
+}
+
+/// The folder of a page's subpages has the page's name without its ending.
+fn without_md(path: &str) -> &str {
+    path.get(..path.len().saturating_sub(3)).unwrap_or(path)
 }
 
 /// A shared page or folder that was renamed or moved keeps being shared (0.6.4). Best effort:
@@ -299,9 +308,13 @@ fn follow_share(state: &State<AppState>, from: &str, to: &str) {
 
 /// Moves a note or folder into another folder. `new_parent` is "" for the top of the vault.
 #[tauri::command]
-fn move_entry(path: String, new_parent: String, state: State<AppState>) -> Result<String, String> {
-    let moved = with_vault(&state, "move", |vault| vault.move_entry(&path, &new_parent))?;
+fn move_entry(path: String, new_parent: String, subpages: Option<bool>, state: State<AppState>) -> Result<String, String> {
+    let subpages = subpages.unwrap_or(false);
+    let moved = with_vault(&state, "move", |vault| if subpages { vault.move_with_subpages(&path, &new_parent) } else { vault.move_entry(&path, &new_parent) })?;
     follow_share(&state, &path, &moved);
+    if subpages {
+        follow_share(&state, without_md(&path), without_md(&moved));
+    }
     Ok(moved)
 }
 

@@ -82,6 +82,12 @@ export const strings = {
   // The row of tabs above a page (tabs.js).
   tabs: { close: "Close the tab of {name}", closeTitle: "Close tab" },
 
+  subpages: {
+    add: "New page inside",
+    folder: "Pages inside…",
+    up: "Go to {name}, the page this one is in",
+    trashed: "Moved to the trash: {name} and the pages inside it",
+  },
   contextMenu: {
     label: "Actions for this entry",
     newTab: "Open in new tab",
@@ -1144,6 +1150,7 @@ export const strings = {
   },
 
   slash: {
+    page: "Page",
     text: "Text",
     heading1: "Heading 1",
     heading2: "Heading 2",

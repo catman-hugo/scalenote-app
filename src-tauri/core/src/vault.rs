@@ -397,6 +397,38 @@ impl Vault {
         self.relative_for_new(&target)
     }
 
+    /// Renames a page together with the folder that holds its subpages (web/subpages.js): both or
+    /// neither. Nothing is replaced: a folder that already has the new name refuses the rename.
+    pub fn rename_with_subpages(&self, page: &str, new_name: &str) -> Result<String> {
+        self.with_subpages(page, |vault, path| vault.rename(path, new_name))
+    }
+
+    /// Moves a page together with the folder that holds its subpages, both or neither.
+    pub fn move_with_subpages(&self, page: &str, new_parent: &str) -> Result<String> {
+        self.with_subpages(page, |vault, path| vault.move_entry(path, new_parent))
+    }
+
+    // The folder goes first: it is the one that can be refused (a name that is taken, a page moved
+    // into its own subpages), and then nothing has happened yet.
+    fn with_subpages(&self, page: &str, change: impl Fn(&Vault, &str) -> Result<String>) -> Result<String> {
+        self.note_path(page)?;
+        let folder = &page[..page.len() - ".md".len()];
+        let old = self.resolve(folder)?;
+        if !old.is_dir() {
+            return change(self, page);
+        }
+        let moved = change(self, folder)?;
+        match change(self, page) {
+            Ok(path) => Ok(path),
+            Err(error) => {
+                if moved != folder {
+                    fs::rename(self.resolve(&moved)?, &old)?;
+                }
+                Err(error)
+            }
+        }
+    }
+
     /// Refuses to rename, move or delete a folder or page that has files this device does not
     /// keep (see sync/keep.rs): the files elsewhere would be left under the old name.
     pub(crate) fn check_all_here(&self, relative: &str) -> Result<()> {

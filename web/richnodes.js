@@ -48,7 +48,15 @@ function leaveOnEmptyEnter(name) {
     const { $from } = selection;
     if (!selection.empty || $from.parent.type.name !== "paragraph" || $from.parent.content.size !== 0) return false;
     const parent = $from.node(-1);
-    if (!parent || parent.type.name !== name || $from.index(-1) !== parent.childCount - 1 || parent.childCount < 2) return false;
+    if (!parent || parent.type.name !== name || $from.index(-1) !== parent.childCount - 1) return false;
+    if (parent.childCount < 2) {
+      // The only line. The editor's own Enter would lift it out and take the box away with its
+      // title and kind, so a box that says anything of its own stays and the line goes below it.
+      const { title, summary, kind, fold } = parent.attrs;
+      if (!(title || summary || fold || (kind && kind !== "note"))) return false;
+      const after = $from.after(-1);
+      return editor.chain().insertContentAt(after, { type: "paragraph" }).setTextSelection(after + 1).scrollIntoView().run();
+    }
     return editor.commands.command(({ state, dispatch }) => liftEmptyBlock(state, dispatch));
   };
 }
