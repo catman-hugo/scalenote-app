@@ -14748,6 +14748,107 @@ await test("the page does not move while the save message comes and goes in a na
   }
 });
 
+// ---------- a folder outside the app on Android (1.0.9) ----------
+
+// Stands in for FolderBridge.kt: Android's own folder screen answers with window.__pick.
+const folderPhone = (linked) => ({ settings: linked ? { vaultPath: "/v", disclosureAccepted: true, showWhatsNew: false, linkedFolder: true } : undefined, files: { "Mine.md": "mine\n" }, userAgent: ANDROID_UA, viewport: { width: 412, height: 860 }, hasTouch: true, before: (page) => page.addInitScript(() => {
+  window.__scalenoteFolderMs = 200;
+  window.ScaleNoteFolder = {
+    pick: () => setTimeout(() => window.__scalenoteFolder(window.__pick || "chosen"), 10),
+    label: () => "Documents / Notes",
+    forget: () => { window.__released = (window.__released || 0) + 1; },
+  };
+}) });
+const openFolderSettings = async (page) => {
+  if (!(await page.isVisible("#openSettings"))) await page.click("#toggle");
+  await page.click("#openSettings");
+  await page.click("#settingsTab-files");
+};
+
+await test("Android: a folder can be chosen, is explained first, and brings its pages in (1.0.9)", async (page) => {
+  await start(page);
+  await openFolderSettings(page);
+  assert.equal(await page.evaluate(() => window.__looks), undefined);
+  // Backing out of Android's screen, and saying no to the question, both leave everything as it was.
+  await page.evaluate(() => { window.__pick = "cancelled"; });
+  await page.click("#folderChoose");
+  await page.waitForTimeout(100);
+  assert.equal(await page.isVisible("#folderBox"), false);
+  await page.evaluate(() => { window.__pick = "chosen"; window.__linkedPreview = { pagesThere: 12, pagesHere: 1, sameName: 2 }; });
+  await page.click("#folderChoose");
+  await page.waitForSelector("#folderUse");
+  const question = await page.textContent("#folderBox");
+  assert.ok(question.includes("Documents / Notes") && question.includes("(12)") && question.includes("both: 2") && question.includes("Nothing is deleted"), question);
+  await page.click("#folderCancel");
+  await page.waitForFunction(() => window.__released === 1);
+  assert.equal(await page.evaluate(() => window.__looks), undefined);
+  await page.evaluate(() => { window.__linked = [{ files: { "Theirs.md": "theirs\n" }, report: { fromFolder: 1 } }]; });
+  await page.click("#folderChoose");
+  await page.click("#folderUse");
+  await page.waitForSelector('.tree-button[data-path="Theirs.md"]', { state: "attached" });
+  assert.ok((await page.textContent("#linkedFolder")).includes("Folder: Documents / Notes"));
+  assert.ok((await page.textContent("#linkedFolder")).includes("Last compared"));
+  assert.deepEqual(await page.evaluate(() => window.__looks), ["ask"]);
+  await page.click("#folderStop");
+  await page.waitForSelector("#folderChoose");
+  assert.equal(await page.evaluate(() => window.__released), 2);
+}, folderPhone());
+
+await test("Android: files that are gone from the folder are asked about, and nothing is copied before (1.0.9)", async (page) => {
+  await page.waitForFunction(() => (window.__looks || []).length === 1);
+  await page.evaluate(() => { window.__linked = [{ status: "missing", missing: 14 }]; });
+  await openFolderSettings(page);
+  await page.click("#folderNow");
+  await page.waitForSelector("#folderNotNow");
+  assert.ok((await page.textContent("#folderBox")).includes("14"));
+  await page.click("#folderNotNow");
+  assert.ok((await page.textContent("#linkedFolder")).includes("Nothing is copied until you choose"));
+  // Coming back to the app does not look again by itself while the question is open.
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => window.__looks.length), 2);
+  await page.evaluate(() => { window.__linked = [{ status: "missing", missing: 14 }]; });
+  await page.click("#folderNow");
+  await page.click("#folderPutBack");
+  await page.waitForFunction(() => window.__looks.at(-1) === "put_back");
+  await page.waitForFunction(() => !document.querySelector("#linkedFolder").textContent.includes("Nothing is copied"));
+}, folderPhone(true));
+
+await test("Android: a folder that cannot be reached says so and the notes stay usable (1.0.9)", async (page) => {
+  await page.waitForFunction(() => (window.__looks || []).length === 1);
+  await openFolderSettings(page);
+  await page.evaluate(() => { window.__linked = [{ fail: "folder_gone" }]; });
+  await page.click("#folderNow");
+  await page.waitForFunction(() => document.querySelector("#linkedFolder").textContent.includes("cannot reach the folder"));
+  assert.equal(await page.isEnabled("#folderNow"), true);
+}, folderPhone(true));
+
+await test("Android: what is typed goes to the folder shortly after, and nothing happens without a change (1.0.9)", async (page) => {
+  await page.waitForFunction(() => (window.__looks || []).length === 1);
+  await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(() => window.__looks.length), 1);
+  await page.evaluate(() => window.__mock.files.set("Mine.md", "changed\n"));
+  await page.waitForFunction(() => window.__looks.length === 2);
+}, folderPhone(true));
+
+await test("Android: the first start asks where the notes go, with ScaleNote itself chosen (1.0.9)", async (page) => {
+  await page.click("#disclosure button");
+  await page.waitForSelector("#welcome[open]");
+  assert.equal(await page.isChecked("#placeInside"), true);
+  await page.check("#placeFolder");
+  await page.click("#placeGo");
+  await page.waitForSelector("#folderUse");
+  await page.click("#folderUse");
+  await page.waitForFunction(() => (window.__looks || []).length === 1);
+  assert.equal(await page.isVisible("#welcome"), false);
+}, folderPhone());
+
+await test("computers have no folder outside the app in Settings (1.0.9)", async (page) => {
+  await start(page);
+  await openFolderSettings(page);
+  assert.equal(await page.locator("#linkedFolder").count(), 0);
+});
+
 // A stand-in for Android's engine: it answers with data in a code fence, as small models do.
 const phoneEngine = () => {
   window.__ai.phone = true;

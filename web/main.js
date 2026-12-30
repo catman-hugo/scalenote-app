@@ -84,6 +84,7 @@ import { canTellNetwork, cleanWifiOnly, watchNetwork, withWifiOnly } from "./net
 import { startSyncLine } from "./syncline.js";
 import { openConflictReview } from "./conflictreview.js";
 import { inkAction, pageAction, sameEntries } from "./syncrules.js";
+import { askPlace, createLinkedFolder } from "./linkedfolder.js";
 import { watchVault } from "./vaultwatch.js";
 import { cleanTabs, closeTab, dropTabs, newTab, noTabs, remapTabs, showTab, tabAlong } from "./tabrules.js";
 import { drawTabs } from "./tabs.js";
@@ -124,7 +125,7 @@ const app = {
   calendar: null,
   // The page that was in split view before its Markdown or the pen over its text was opened.
   backToSplit: null,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, assistant: cleanAssistant(), ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, lastBackup: "", dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, study: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, graphView: false, keepDays: KEEP_DEFAULT, keepSince: 0, reminders: normalizeReminders(null) },
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, assistant: cleanAssistant(), ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, lastBackup: "", linkedFolder: false, linkedLast: "", dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, study: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, graphView: false, keepDays: KEEP_DEFAULT, keepSince: 0, reminders: normalizeReminders(null) },
   entries: [],
   // Everything in the folder, and what of it belongs to the calendar and is not shown as pages.
   allEntries: [],
@@ -319,6 +320,8 @@ async function loadSettings() {
       downloadedInApp: typeof parsed.downloadedInApp === "string" ? parsed.downloadedInApp.slice(0, 20) : "",
       lastUpdateCheck: Number.isFinite(parsed.lastUpdateCheck) ? parsed.lastUpdateCheck : 0,
       lastBackup: typeof parsed.lastBackup === "string" ? parsed.lastBackup.slice(0, 20) : "",
+      linkedFolder: parsed.linkedFolder === true,
+      linkedLast: typeof parsed.linkedLast === "string" && !Number.isNaN(Date.parse(parsed.linkedLast)) ? parsed.linkedLast.slice(0, 30) : "",
       dismissedUpdate: typeof parsed.dismissedUpdate === "string" ? parsed.dismissedUpdate.slice(0, 20) : "",
       // Start on the page that was open last (on unless turned off), and which page that was.
       reopenLast: parsed.reopenLast !== false,
@@ -1972,19 +1975,17 @@ function showWelcome() {
     const w = strings.welcome;
     const actions = document.createElement("div");
     actions.className = "dialog-actions";
-    if (!isAndroid) {
-      actions.append(
-        buttonElement(w.chooseFolder, async () => {
-          try {
-            const chosen = await backend.pickFolder();
-            if (chosen) done(chosen);
-          } catch (error) {
-            logProblem("folder picker failed", error);
-          }
-        }, true),
-      );
-    }
-    actions.append(buttonElement(w.useDefault, () => done("default"), isAndroid));
+    actions.append(
+      buttonElement(w.chooseFolder, async () => {
+        try {
+          const chosen = await backend.pickFolder();
+          if (chosen) done(chosen);
+        } catch (error) {
+          logProblem("folder picker failed", error);
+        }
+      }, true),
+      buttonElement(w.useDefault, () => done("default")),
+    );
     dialog.append(
       textElement("img", "", "logo-large"),
       textElement("h2", w.title),
@@ -1996,7 +1997,6 @@ function showWelcome() {
     const where = textElement("p", "", "hint default-path");
     where.hidden = true;
     dialog.append(where, textElement("p", w.defaultHint, "hint"));
-    if (isAndroid) dialog.append(textElement("p", w.defaultPrivate, "hint"));
     backend.defaultVaultPath().then(
       (path) => {
         if (typeof path !== "string" || !path) return;
@@ -2096,9 +2096,13 @@ function showFolderMenu() {
 
 async function chooseVault() {
   while (true) {
-    const choice = await showWelcome();
+    // On Android the notes are always in ScaleNote itself; the choice is whether a folder of the
+    // person's own holds them too.
+    const alsoFolder = isAndroid && (await askPlace(el("welcome"), { withFolder: Boolean(app.linked) }));
+    const choice = isAndroid ? "default" : await showWelcome();
     try {
       await openVaultFrom(choice);
+      if (alsoFolder) await app.linked.link();
       return;
     } catch (error) {
       logProblem("open folder failed", error);
@@ -4936,7 +4940,7 @@ function fillStaticText() {
         updates: updateSettingsRows(),
         sync: syncSettingsRows(),
         privacy: privacySettingsRows(),
-        files: [...offlineSettingsRows(), ...captureSettingsRows(), ...keepRow(), ...historySettingsRows(), ...importRows(), ...obsidianRows(), ...backupRows()],
+        files: [...offlineSettingsRows(), ...captureSettingsRows(), ...keepRow(), ...historySettingsRows(), ...importRows(), ...obsidianRows(), ...(app.linked ? app.linked.rows() : []), ...backupRows()],
         assistant: assistantSettingsRows(),
         storage: storageRows({
           backend,
@@ -5198,6 +5202,24 @@ async function start() {
     if ([...(event.dataTransfer?.types || [])].includes("Files")) event.preventDefault();
   });
   el("sidebar").addEventListener("drop", dropOnPageList);
+  if (isAndroid && window.ScaleNoteFolder) {
+    app.linked = createLinkedFolder({
+      bridge: window.ScaleNoteFolder,
+      backend,
+      dialog: el("folderBox"),
+      settings: () => app.settings,
+      save: saveSettings,
+      flush: async () => {
+        if (app.autosave) await app.autosave.flush();
+        if (app.canvasSave) await app.canvasSave.flush();
+      },
+      changed: () => refreshAfterOutsideChange(true),
+      usable: () => Boolean(app.settings.vaultPath) && !app.locked,
+      toast: showToast,
+      logProblem,
+    });
+    app.linked.start();
+  }
   app.watcher = watchVault({
     signature: () => backend.vaultSignature(),
     onChange: () => refreshAfterOutsideChange(false),
@@ -5252,6 +5274,7 @@ async function start() {
       await openVaultFrom(app.settings.vaultPath);
       await reopenLastPage();
       sendWifiOnly();
+      if (app.linked) void app.linked.look();
       return;
     } catch (error) {
       logProblem("saved folder missing", error);

@@ -395,6 +395,16 @@
       list.unshift(made);
       return { ...made, files: 4, skipped: window.__skippedBackup || 0 };
     },
+    // The folder outside the app on Android. A test says in window.__linked what the next look finds.
+    linked_preview: () => window.__linkedPreview || { pagesThere: 0, pagesHere: files.size, sameName: 0 },
+    linked_look: ({ missing }) => {
+      (window.__looks = window.__looks || []).push(missing);
+      const next = (window.__linked || []).shift();
+      if (next && next.fail) fail(next.fail);
+      if (next && next.files) for (const [path, text] of Object.entries(next.files)) files.set(path, text);
+      return { status: "done", missing: 0, ...next, report: { toFolder: 0, fromFolder: 0, removedHere: 0, removedThere: 0, copies: 0, later: 0, skipped: 0, ...(next && next.report) } };
+    },
+    linked_forget: () => { window.__forgets = (window.__forgets || 0) + 1; return null; },
     backup_zip_make: () => ({ name: "", when: "", files: files.size, skipped: 0 }),
     backup_zip_restore: () => {
       if (window.__wrongBackup) fail("unsupported_type");

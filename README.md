@@ -60,7 +60,7 @@ Windows may warn about an unknown publisher, because the file is not signed. [Al
 
 **Then:**
 
-1. Choose a folder for your notes. On Android they stay inside the app.
+1. Choose a folder for your notes. On Android they are inside the app.
 2. Make a page and type `/` to see what you can add.
 3. Press the pen at the top and draw.
 

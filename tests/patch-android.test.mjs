@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { patchManifest, patchActivity, patchGradle, keepRules, networkBridgeSource, apkInstallerSource, apkFileProviderSource, shareBridgeSource, APK_PATHS_XML, patchEngineDependency, patchRootGradle, patchBuildSrc, assistantBridgeSource, assistantServiceSource, secretBoxSource, backupBridgeSource, rendererGuardSource, EXTRACTION_RULES_XML, BACKUP_RULES_XML, LITERTLM, KOTLIN } from "../scripts/patch-android.mjs";
+import { folderBridgeSource } from "../scripts/android-folder.mjs";
 
 const MANIFEST = `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -348,4 +349,19 @@ test("the backup is read back before it counts as saved, and a dead web view sta
   const config = readFileSync(new URL("../.cargo/config.toml", import.meta.url), "utf8");
   assert.match(config, /WRY_RUSTWEBVIEWCLIENT_CLASS_EXTENSION[\s\S]*onRenderProcessGone[\s\S]*RendererGuard\.restart/);
   assert.match(rendererGuardSource("org.example.app"), /object RendererGuard/);
+});
+
+test("the folder of one's own asks for no storage permission and never removes a folder", () => {
+  const manifest = patchManifest(MANIFEST);
+  assert.ok(!/EXTERNAL_STORAGE/.test(manifest));
+  const activity = patchActivity(ACTIVITY);
+  const kotlin = folderBridgeSource("org.example.app");
+  // Rust calls these by name (src/linked.rs); a changed name would only show on a phone.
+  const rust = readFileSync(new URL("../src-tauri/src/linked.rs", import.meta.url), "utf8");
+  for (const name of ["folderKey", "folderList", "folderRead", "folderWrite", "folderRemove"]) {
+    assert.ok(rust.includes(`"${name}"`) && activity.includes(`fun ${name}(`), name);
+  }
+  assert.match(activity, /addJavascriptInterface\(folder, "ScaleNoteFolder"\)/);
+  // What is removed comes from the list of files, which holds no folders.
+  assert.match(kotlin, /fun remove\(path: String\): Boolean \{\s+val gone = DocumentsContract\.deleteDocument\(resolver, place\(files\[path\]/);
 });

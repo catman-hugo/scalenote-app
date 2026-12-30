@@ -12,6 +12,13 @@ Alternatives. What was not done, and why.
 Cost. What this gives up, and what it would take to undo it.
 ```
 
+## 2026-12-30: on Android a folder of the person's own is a second copy, not the place ScaleNote works in
+
+Context. On Android the notes are in the app's private storage: other apps cannot use them, and removing the app removes them. The owner wants a folder of one's own, without ever asking for access to all files.
+Decision. The person picks a folder on Android's screen (`ACTION_OPEN_DOCUMENT_TREE`), and ScaleNote keeps it the same as its private storage, in both directions, with the rules sync has (`sync/linked.rs`). Private storage stays the working copy. A look happens at the start, on coming back, on leaving, and shortly after a change. When most files are gone from the folder, it stops and asks. Hidden files stay on their own side. Off by default and called a test version until it has been used on real devices.
+Alternatives. Working in the picked folder directly: slow, and without "write, then rename" a closed app could leave half a page. Asking for access to all files: refused by the owner. This is a different reason than the signing key entry, which rejected outside storage as a way to survive a new installation.
+Cost. The notes take twice the space. Colours of folders and empty folders are not copied, and a folder that is emptied by renaming stays behind, empty, in the other place. Other apps' changes come in when ScaleNote is open, not before.
+
 ## 2026-12-30: a page made on two devices before they synced is joined from the two texts alone
 
 Context. Today's daily note, made on a phone and a computer from one template, always gave a conflict copy: every page has its own hidden id and there is no earlier text both had.

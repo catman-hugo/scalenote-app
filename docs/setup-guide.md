@@ -28,7 +28,7 @@ The first time ScaleNote starts it asks where to keep your pages:
 
 You can have several notes folders and switch between them with the folder name at the top of the page list (or Ctrl Shift O). Each folder can have its own colour.
 
-On Android the notes folder is inside the app. Keep it synced with another device, or make backups (see 6), so your pages are never only on the phone.
+On Android the notes folder is inside the app. Keep it synced with another device, or make backups (see 6), so your pages are never only on the phone. Since 1.0.9 there is also a test version of a folder of your own: Settings, Files, **Notes folder on this device**. Other apps can use the notes there. If a sync app keeps that folder, do not also use ScaleNote's own sync for the same notes.
 
 ## 3. Sync two devices on your home network
 
