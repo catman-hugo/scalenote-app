@@ -188,11 +188,19 @@ pub fn restore(vault: &Vault, name: &str) -> Result<RestoreReport> {
 
 pub(crate) fn restore_at(vault: &Vault, name: &str, seconds: u64) -> Result<RestoreReport> {
     let chosen = list(vault)?.into_iter().find(|b| b.name == name).ok_or(VaultError::NotFound)?;
-    let source = backups_dir(vault)?.join(&chosen.name);
+    restore_dir(vault, &backups_dir(vault)?.join(&chosen.name), seconds)
+}
+
+/// Puts back a backup that was unpacked into `source` (backupzip.rs).
+pub(crate) fn restore_from(vault: &Vault, source: &Path) -> Result<RestoreReport> {
+    restore_dir(vault, source, now_seconds())
+}
+
+fn restore_dir(vault: &Vault, source: &Path, seconds: u64) -> Result<RestoreReport> {
     let kept = vault.root().join(BEFORE_RESTORE_DIR).join(stamp_name(seconds));
     let mut report = RestoreReport::default();
     let mut entries = 0;
-    restore_tree(&source, vault.root(), &kept, Path::new(""), 0, &mut report, &mut entries)?;
+    restore_tree(source, vault.root(), &kept, Path::new(""), 0, &mut report, &mut entries)?;
     Ok(report)
 }
 

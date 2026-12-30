@@ -1,6 +1,6 @@
 [package]
 name = "scalenote-core"
-version = "1.0.5"
+version = "1.0.6"
 license = "AGPL-3.0-or-later"
 description = "Vault logic with no window or web view in it, so it can be tested anywhere."
 edition = "2021"
@@ -19,7 +19,9 @@ getrandom = "=0.3.4"
 # snow: the Noise protocol (an encrypted, mutually authenticated connection with fixed keys).
 # spake2: lets two devices prove they know the same short code without sending it.
 # hmac: the confirmation tags that tie the code to both devices' keys.
-snow = { version = "=0.10.0", default-features = false, features = ["default-resolver", "use-chacha20poly1305", "use-sha2", "use-curve25519", "use-getrandom", "std"] }
+# 0.10.3: 0.10.0 did not undo a failed handshake step completely (RUSTSEC-2026-0626). Same recipe on
+# the wire, so devices with an older ScaleNote still connect.
+snow = { version = "=0.10.3", default-features = false, features = ["default-resolver", "use-chacha20poly1305", "use-sha2", "use-curve25519", "use-getrandom", "std"] }
 spake2 = "=0.4.0"
 hmac = "=0.12.1"
 zeroize = "=1.8.2"
@@ -39,6 +41,10 @@ serde_json = "=1.0.154"
 # certificate roots are bundled (rustls with webpki-roots), so it behaves the same on every
 # system, Android included, with no system glue. ring is already in the lock file.
 ureq = { version = "=3.2.1", default-features = false, features = ["rustls"] }
+
+# The backup of an Android device is one .zip file (backupzip.rs). Already in the lock file through
+# Tauri. Only plain "deflate", which every zip program opens.
+zip = { version = "=9.4.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [[bin]]
 # Used only by the tests. It writes a note over and over so a test can kill it

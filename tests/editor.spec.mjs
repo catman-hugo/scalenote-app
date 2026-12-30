@@ -175,7 +175,7 @@ await test("slash menu offers every block and filters", async (page) => {
   await page.click("#editor .note-body");
   await page.keyboard.type("/");
   await page.waitForSelector(".slash-menu");
-  assert.equal(await page.locator(".slash-item").count(), 22, "with Math and Footnote (0.8.0)");
+  assert.equal(await page.locator(".slash-item").count(), 23, "with Math and Footnote (0.8.0) and Page (1.0.6)");
   await page.keyboard.type("to-do");
   assert.deepEqual(await page.locator(".slash-item").allTextContents(), ["To-do list"]);
   await page.keyboard.press("Enter");
@@ -3298,7 +3298,7 @@ await test("on a touch screen, holding still for longer opens the menu, and noth
   await page.waitForSelector(".context-menu", { timeout: 2000 });
   await send("touchEnd");
   await page.waitForTimeout(200);
-  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
+  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["New page inside", "Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
   assert.equal(await page.isVisible("#editor"), false, "lifting the finger did not open the page");
   assert.ok("Plan.md" in (await files(page)));
 }, { userAgent: ANDROID_UA, viewport: { width: 412, height: 860 }, hasTouch: true });
@@ -6453,6 +6453,46 @@ await test("clicking the paper and page colour choices very fast, zooming far ou
   assert.deepEqual(errors, []);
 }, ctxOpts);
 
+await test("zooming out does not let the paper lines take over the sheet, and they fade before they go", async (page) => {
+  await canvasVault(page);
+  await openCanvas(page);
+  await menuPick(page, "paper", "Rule lines, widest");
+  await page.click(".canvas-surface", { position: { x: 500, y: 300 }, button: "middle" }).catch(() => {});
+  // How far one column of pixels lies from the sheet's own colour, on average.
+  const strength = () => page.evaluate(() => {
+    const canvas = document.querySelector(".canvas-surface");
+    const column = canvas.getContext("2d").getImageData(Math.round(canvas.width * 0.8), 0, 1, canvas.height).data;
+    const values = [];
+    for (let i = 0; i < column.length; i += 4) values.push(column[i + 3] ? column[i] + column[i + 1] + column[i + 2] : 765);
+    const paper = [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+    return values.reduce((sum, v) => sum + Math.abs(v - paper), 0) / values.length;
+  });
+  const normal = await strength();
+  assert.ok(normal > 0, "there are lines");
+  const box = await sheetBox(page);
+  await page.mouse.move(box.x + 300, box.y + 200);
+  await page.keyboard.down("Control");
+  for (let i = 0; i < 12; i++) {
+    await page.mouse.wheel(0, 120);
+    await page.waitForTimeout(60);
+    const now = await strength();
+    assert.ok(now < normal * 1.35, `step ${i}: ${now} against ${normal}`);
+  }
+  await page.keyboard.up("Control");
+}, ctxOpts);
+
+await test("opening a page leaves the page list where it was scrolled to", async (page) => {
+  await start(page);
+  const top = () => page.evaluate(() => document.getElementById("tree").scrollTop);
+  await page.evaluate(() => (document.getElementById("tree").scrollTop = 500));
+  const before = await top();
+  assert.ok(before > 300);
+  const name = await page.evaluate(() => { const box = document.getElementById("tree").getBoundingClientRect(); return document.elementFromPoint(box.x + 60, box.y + box.height / 2).closest(".tree-button").dataset.path; });
+  await page.click(`.tree-button[data-path="${name}"]`);
+  await page.waitForFunction((n) => document.getElementById("title").value === n, name.slice(0, -3));
+  assert.equal(await top(), before);
+}, { files: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`Page ${String(i).padStart(2, "0")}.md`, "x\n"])) });
+
 // Is there ink at this spot of the sheet? Read from the pixels the canvas really shows.
 const inkAt = (page, x, y) => page.evaluate(([px, py]) => {
   const canvas = document.querySelector(".canvas-surface");
@@ -6950,7 +6990,7 @@ await test("a folder starts with the plain folder icon, and a page offers Colour
   await withFolderAndPage(page);
   assert.equal(await iconFile(page), null, "nothing is written until a choice is made");
   await rightClick(page, "Plan.md");
-  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["Open in new tab", "Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
+  assert.deepEqual((await page.locator(".context-menu .menu-item").allTextContents()).filter((name) => !/^Move (up|down)$/.test(name)), ["Open in new tab", "New page inside", "Rename", "Add cover", "Show “Linked from”", "Archive", "Icon", "Move to", "Keep on this device…", "Share…", "Delete"]);
 }, ctxOpts);
 
 await test("the Icon menu offers three styles and sixteen colours plus none, and a choice is saved to the hidden file", async (page) => {
@@ -14297,6 +14337,92 @@ await test("assistant: the tutor offers a memory, saves it only on Accept and us
   await page.waitForFunction(() => window.__ai.asked.length === 3);
   assert.ok(!(await page.evaluate(() => window.__ai.asked[2].messages.at(-1).text)).includes("<memory"));
 }, { files: assistantFiles });
+
+await test("Enter at the end of a box that only has a title keeps the box, and a checkbox of another app keeps its form", async (page) => {
+  await start(page);
+  for (const [name, typed, kept] of [["Box.md", "below", "> [!warning] Careful\n"], ["Fold.md", "under", "<summary>More</summary>"], ["Odd.md", "next", "- [-] cancelled\n"]]) {
+    await page.click(`.tree-button[data-path="${name}"]`);
+    await page.waitForFunction((n) => document.getElementById("title").value === n, name.slice(0, -3));
+    await page.evaluate(() => document.querySelector("#editor .ProseMirror").focus());
+    await page.keyboard.press("Control+End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText(typed);
+    await page.waitForFunction(([n, t]) => window.__mock.files.get(n).includes(t), [name, typed]);
+    const saved = (await files(page))[name];
+    assert.ok(saved.includes(kept), saved);
+  }
+}, { files: { "Box.md": "> [!warning] Careful\n", "Fold.md": "<details open>\n<summary>More</summary>\n\n</details>\n", "Odd.md": "- [-] cancelled\n" } });
+
+await test("/page makes a page inside the page, links to it, and both move, rename and go to the trash together", async (page) => {
+  await start(page);
+  await page.click('.tree-button[data-path="Biology.md"]');
+  await page.waitForFunction(() => document.getElementById("title").value === "Biology");
+  await page.evaluate(() => document.querySelector("#editor .ProseMirror").focus());
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/page");
+  await page.waitForSelector(".slash-item >> text=Page");
+  if (shots) await page.screenshot({ path: `${shots}/v106-menu.png` });
+  await page.keyboard.press("Enter");
+  // The new page is open with its name ready to type.
+  await page.waitForFunction(() => document.getElementById("title").value === "Untitled" && document.activeElement.id === "title");
+  assert.ok("Biology/Untitled.md" in (await files(page)));
+  await page.keyboard.type("Cells");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__mock.files.get("Biology.md")?.includes("[[Cells]]"));
+  assert.ok("Biology/Cells.md" in (await files(page)));
+  // One entry in the list, with the page inside it; the way back up is before the title.
+  assert.equal(await page.locator('.tree-button[data-kind="folder"]').count(), 0);
+  await page.waitForSelector('[role="treeitem"] [role="treeitem"] .tree-button[data-path="Biology/Cells.md"]');
+  await page.click("#parentPage");
+  await page.waitForFunction(() => document.getElementById("title").value === "Biology");
+  await page.waitForSelector(".wikilink.subpage >> text=Cells");
+  if (shots) await page.screenshot({ path: `${shots}/v106-parent.png` });
+  await page.click('.tree-button[data-path="Biology.md"] .tree-arrow');
+  assert.equal(await page.locator('.tree-button[data-path="Biology/Cells.md"]').count(), 0);
+  await page.click('.tree-button[data-path="Biology.md"] .tree-arrow');
+  // Links that name the folder follow when the page above gets another name.
+  await page.fill("#title", "Life");
+  await page.press("#title", "Enter");
+  await page.waitForFunction(() => window.__mock.files.get("Other.md") === "See [[Life/Cells]]\n");
+  assert.ok("Life/Cells.md" in (await files(page)) && !Object.keys(await files(page)).some((p) => p.startsWith("Biology")));
+  await page.click(".wikilink.subpage");
+  await page.waitForFunction(() => document.getElementById("title").value === "Cells");
+  // Deleting the page above takes the open page inside it along; the trash gives both back.
+  await page.focus('.tree-button[data-path="Life.md"]');
+  await page.keyboard.press("Delete");
+  await page.waitForFunction(() => window.__mock.trashed.length === 2 && ![...window.__mock.files.keys()].some((p) => p.startsWith("Life")));
+}, { files: { "Biology.md": "About life\n", "Other.md": "See [[Biology/Cells]]\n" } });
+
+await test("Android: a backup file is saved and put back, and cancelling or a wrong file says so", async (page) => {
+  await start(page);
+  await openSettingsTab(page, "files");
+  assert.match(await page.textContent("#settings"), /Removing ScaleNote from this device/);
+  await page.click("#backupSaveFile");
+  await page.waitForSelector("#settings >> text=The backup is saved and checked: 1 files.");
+  assert.match(await page.textContent("#backupLast"), /Last backup: \d{4}-/);
+  assert.match(await page.evaluate(() => window.__saved), /^ScaleNote \d{4}-\d\d-\d\d \d\d-\d\d$/);
+  if (shots) await page.screenshot({ path: `${shots}/v106-backup.png` });
+  await page.evaluate(() => (window.__answer = "cancelled"));
+  await page.click("#backupOpenFile");
+  await page.waitForFunction(() => !document.getElementById("backupOpenFile").disabled);
+  assert.ok(!("Restored.md" in (await files(page))));
+  await page.evaluate(() => { window.__answer = null; window.__wrongBackup = true; });
+  await page.click("#backupOpenFile");
+  await page.waitForSelector("#settings >> text=not a ScaleNote backup");
+  await page.evaluate(() => (window.__wrongBackup = false));
+  await page.click("#backupOpenFile");
+  await page.waitForFunction(() => window.__mock.files.has("Restored.md") && document.querySelector('.tree-button[data-path="Restored.md"]'));
+}, { files: { "Mine.md": "mine\n" }, userAgent: ANDROID_UA, viewport: { width: 412, height: 860 }, hasTouch: true, before: (page) => page.addInitScript(() => {
+  const answer = (usual) => setTimeout(() => window.__scalenoteBackup(window.__answer || usual), 10);
+  window.ScaleNoteBackup = { save: (name) => { window.__saved = name; answer("saved"); }, open: () => answer("opened") };
+}) });
+
+await test("the Linux app draws its own scrollbars, which a menu can cover; other systems keep theirs", async (page) => {
+  await start(page);
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains("own-scrollbars")), true);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById("tree"), "::-webkit-scrollbar").width), "10px");
+}, { userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15" });
 
 // A stand-in for Android's engine: it answers with data in a code fence, as small models do.
 const phoneEngine = () => {

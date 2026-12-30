@@ -190,12 +190,25 @@ export function createPainter(ctx, env) {
 
   // The lines of the paper, in drawing space, only the part that is on the screen. Lines closer
   // together than a few pixels would only turn the sheet into a smear, so they are left out when
-  // zoomed far out. A line has the same width at any zoom.
+  // zoomed far out.
   const MIN_PAPER_PIXELS = 6;
+  const FADE_PAPER_PIXELS = 12;
+  // How thick a line is, in screen pixels, and how strongly it is painted. Zoomed in it stays a
+  // thin line. Zoomed out it gets thinner along with the drawing: with one width at any zoom the
+  // lines, being closer together, took over the sheet and looked thicker (1.0.6). Thinner than a
+  // pixel cannot be drawn, so from there a line gets paler instead, and it fades away before the
+  // lines are too close together, where it used to vanish at once.
+  function paperLine(step, scale, ratio) {
+    const full = Math.max(1, Math.round(1.3 * ratio));
+    const wanted = full * Math.min(1, scale);
+    const thick = Math.max(1, Math.ceil(wanted - 0.001));
+    const fade = Math.min(1, (step * scale - MIN_PAPER_PIXELS) / (FADE_PAPER_PIXELS - MIN_PAPER_PIXELS));
+    return { thick, alpha: Math.min(1, wanted / thick) * fade };
+  }
   function paper(name, view, screen, lines = {}) {
     const layout = paperLayout(name);
     const { x, y, scale } = view;
-    if (!layout || layout.step * scale < MIN_PAPER_PIXELS) return;
+    if (!layout || layout.step * scale <= MIN_PAPER_PIXELS) return;
     const left = -x / scale;
     const right = (screen.width - x) / scale;
     const top = -y / scale;
@@ -208,12 +221,13 @@ export function createPainter(ctx, env) {
     // between two pixels on screens scaled to 125% or so, and each came out as a faint smear.
     const matrix = ctx.getTransform();
     const ratio = matrix.a / scale;
-    const thick = Math.max(1, Math.round(1.3 * ratio));
+    const { thick, alpha } = paperLine(layout.step, scale, ratio);
     const size = { width: ctx.canvas.width, height: ctx.canvas.height };
     const across = (at) => ctx.fillRect(0, Math.round(at * matrix.d + matrix.f - thick / 2), size.width, thick);
     const down = (at) => ctx.fillRect(Math.round(at * matrix.a + matrix.e - thick / 2), 0, thick, size.height);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha *= alpha;
     ctx.fillStyle = inks.across;
     for (let at = Math.ceil(top / layout.step) * layout.step; at <= bottom; at += layout.step) across(at);
     if (layout.kind === "grid") {

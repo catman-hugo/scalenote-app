@@ -3,6 +3,7 @@
 import { icon } from "./icons.js";
 import { COLOUR_HEX, has } from "./foldericons.js";
 import { strings } from "./strings.js";
+import { nestSubpages } from "./subpages.js";
 import { applyOrder } from "./treeorder.js";
 
 // Turns the flat, sorted list from Rust into nested folders.
@@ -49,7 +50,7 @@ export function renderTree(container, entries, state, actions) {
     container.append(empty);
     return;
   }
-  container.append(renderList(pinFirst(root.children, state.pinned || []), state, actions));
+  container.append(renderList(pinFirst(nestSubpages(root.children, state.pinned || []), state.pinned || []), state, actions));
 }
 
 /** The top entries with the pinned folders first, in the order given; the rest keep their order. */
@@ -122,12 +123,29 @@ function renderNode(node, state, actions) {
   } else {
     // A page has an icon in the same icon file as the folders, keyed by its path.
     const look = state.icons && has(state.icons, node.path) ? state.icons[node.path] : null;
-    button.append(arrowSpace(), pageGlyph(look), label(node.name.replace(/\.md$/i, "")));
+    // A page with pages inside it opens and closes like a folder, by its arrow only: pressing the
+    // name opens the page.
+    const inside = node.folder && node.children.length ? node.folder.path : null;
+    const open = inside !== null && state.expanded.has(inside);
+    const arrow = inside === null ? arrowSpace() : document.createElement("span");
+    if (inside !== null) {
+      arrow.className = "tree-arrow";
+      arrow.title = open ? strings.sidebar.collapse : strings.sidebar.expand;
+      arrow.append(icon(open ? "chevronDown" : "chevronRight"));
+      item.setAttribute("aria-expanded", String(open));
+      button.addEventListener("keydown", (event) => {
+        if (event.key !== (open ? "ArrowLeft" : "ArrowRight")) return;
+        event.preventDefault();
+        actions.toggleSubpages(inside, node.path);
+      });
+    }
+    button.append(arrow, pageGlyph(look), label(node.name.replace(/\.md$/i, "")));
     if (state.currentPath === node.path) {
       row.classList.add("current");
       button.setAttribute("aria-current", "page");
     }
     button.addEventListener("click", (event) => {
+      if (inside !== null && arrow.contains(event.target)) return actions.toggleSubpages(inside, node.path);
       if (node.missing && actions.openMissing) return actions.openMissing(node.path, button);
       // Ctrl+click (or the middle button, below) opens a page in a tab of its own.
       if ((event.ctrlKey || event.metaKey) && actions.openInNewTab) return actions.openInNewTab(node.path);
@@ -145,6 +163,7 @@ function renderNode(node, state, actions) {
     markMissing(node, button, row);
     row.append(button);
     item.append(row);
+    if (open) item.append(renderList(node.children, state, actions));
   }
   wireEntryMenu(button, node, actions);
   return item;

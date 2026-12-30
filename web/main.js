@@ -42,7 +42,8 @@ import { createBacklinks } from "./backlinks.js";
 import { createCover } from "./cover.js";
 import { readCover, withCover, withoutCover } from "./coverrules.js";
 import { updateWikilinks } from "./wikilinks.js";
-import { createResolver } from "./wikilinkrules.js";
+import { createResolver, linkNameFor } from "./wikilinkrules.js";
+import { movedPages, nestSubpages, parentPage, subpageFolder } from "./subpages.js";
 import { icon } from "./icons.js";
 import { buildTree, renderTree } from "./sidebar.js";
 import { openIconMenu } from "./iconmenu.js";
@@ -94,6 +95,8 @@ const SHARE_CHECK_MS = 4000;
 // How often things shared from outside the window are looked for (a short list in Rust).
 const INCOMING_CHECK_MS = 2000;
 const isAndroid = /Android/i.test(navigator.userAgent);
+// The Linux app's web view (WebKitGTK, never Chrome): see "own-scrollbars" in style.css.
+document.documentElement.classList.toggle("own-scrollbars", /Linux/.test(navigator.userAgent) && !/Android|Chrome|Firefox/.test(navigator.userAgent));
 // Whether the Android app offers an engine. Asked here so that no assistant code is loaded to
 // find out.
 const hasPhoneEngine = () => typeof window.ScaleNoteAssistant?.ask === "function";
@@ -120,7 +123,7 @@ const app = {
   calendar: null,
   // The page that was in split view before its Markdown or the pen over its text was opened.
   backToSplit: null,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, assistant: cleanAssistant(), ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, study: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, graphView: false, keepDays: KEEP_DEFAULT, keepSince: 0, reminders: normalizeReminders(null) },
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, assistant: cleanAssistant(), ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, lastBackup: "", dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, study: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, graphView: false, keepDays: KEEP_DEFAULT, keepSince: 0, reminders: normalizeReminders(null) },
   entries: [],
   // Everything in the folder, and what of it belongs to the calendar and is not shown as pages.
   allEntries: [],
@@ -314,6 +317,7 @@ async function loadSettings() {
       lastSeenVersion: typeof parsed.lastSeenVersion === "string" ? parsed.lastSeenVersion.slice(0, 20) : null,
       downloadedInApp: typeof parsed.downloadedInApp === "string" ? parsed.downloadedInApp.slice(0, 20) : "",
       lastUpdateCheck: Number.isFinite(parsed.lastUpdateCheck) ? parsed.lastUpdateCheck : 0,
+      lastBackup: typeof parsed.lastBackup === "string" ? parsed.lastBackup.slice(0, 20) : "",
       dismissedUpdate: typeof parsed.dismissedUpdate === "string" ? parsed.dismissedUpdate.slice(0, 20) : "",
       // Start on the page that was open last (on unless turned off), and which page that was.
       reopenLast: parsed.reopenLast !== false,
@@ -899,7 +903,64 @@ function obsidianRows() {
   return [textElement("h3", s.obsidianHeading, "setting-heading"), textElement("p", s.obsidianHint, "setting-hint"), make, result];
 }
 
-// Backups of the whole vault. Not offered on Android, for the same reason as the Obsidian copy.
+// Android's backup (1.0.6): one .zip that the person keeps outside the app, because removing the app
+// removes the notes. The native side only copies the file (BackupBridge in patch-android.mjs).
+function androidBackupRows() {
+  const s = strings.settings;
+  const bridge = window.ScaleNoteBackup;
+  if (!bridge) return [];
+  const result = textElement("p", "", "setting-hint");
+  const last = textElement("p", "", "setting-hint");
+  last.id = "backupLast";
+  const showLast = () => (last.textContent = app.settings.lastBackup ? fill(s.backupLast, { when: app.settings.lastBackup }) : s.backupNone);
+  showLast();
+  const choose = (start) =>
+    new Promise((done) => {
+      window.__scalenoteBackup = done;
+      start();
+    });
+  const buttons = [];
+  const job = (working, failed, work) => async () => {
+    buttons.forEach((b) => (b.disabled = true));
+    result.textContent = working;
+    try {
+      if (app.autosave) await app.autosave.flush();
+      if (app.canvasSave) await app.canvasSave.flush();
+      result.textContent = await work();
+    } catch (error) {
+      logProblem("backup file failed", error);
+      result.textContent = error instanceof BackendError && error.code === "unsupported_type" ? s.backupWrongFile : failed;
+    } finally {
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  };
+  const stamp = () => new Date().toISOString().slice(0, 16).replace("T", " ");
+  const make = buttonElement(s.backupSaveFile, job(s.backupWorking, s.backupFileFailed, async () => {
+    const report = await backend.backupZipMake();
+    const status = await choose(() => bridge.save(`ScaleNote ${stamp().replace(":", "-")}`));
+    if (status === "cancelled") return "";
+    if (status !== "saved") return s.backupFileFailed;
+    app.settings.lastBackup = stamp();
+    await saveSettings();
+    showLast();
+    return fill(s.backupFileSaved, report) + (report.skipped ? fill(s.backupSkipped, report) : "");
+  }));
+  make.id = "backupSaveFile";
+  const open = buttonElement(s.backupOpenFile, job(s.backupRestoring, s.backupRestoreFailed, async () => {
+    const status = await choose(() => bridge.open());
+    if (status === "cancelled") return "";
+    if (status !== "opened") return s.backupRestoreFailed;
+    const report = await backend.backupZipRestore();
+    await refreshTree();
+    await reloadOpenPage();
+    return fill(s.backupRestoreDone, report) + (report.skipped ? fill(s.backupRestoreSkipped, report) : "");
+  }));
+  open.id = "backupOpenFile";
+  buttons.push(make, open);
+  return [textElement("h3", s.backupHeading, "setting-heading"), textElement("p", s.backupFileHint, "setting-hint"), make, last, open, result];
+}
+
+// Backups of the whole vault as a folder beside it. On Android it is a file instead (above).
 // Restoring takes two presses and never deletes (see core/src/backup.rs).
 // Settings, Files: what this device keeps of the whole notes folder.
 function offlineSettingsRows() {
@@ -916,7 +977,7 @@ function offlineSettingsRows() {
 }
 
 function backupRows() {
-  if (isAndroid) return [];
+  if (isAndroid) return androidBackupRows();
   const s = strings.settings;
   const result = textElement("p", "", "setting-hint");
   const last = textElement("p", "", "setting-hint");
@@ -1748,6 +1809,10 @@ function onInstallStatus(status) {
   } else if (status === "needs-permission") {
     setInstallState(null);
     showToast(s.installAllow);
+  } else if (status === "untrusted") {
+    // Not offered in the browser instead: it would be the same file.
+    setInstallState(null);
+    showBanner(s.installUntrusted);
   } else {
     setInstallState(null);
     showBanner(s.installFailed);
@@ -2761,6 +2826,7 @@ const notePaths = () => app.noCalendar.filter((entry) => entry.kind === "note").
 
 // Tells the editor which pages exist, so it can mark links to pages that do not.
 function syncLinks() {
+  showParentPage();
   if (app.editor) updateWikilinks(app.editor, { pages: notePaths(), from: app.current ? app.current.path : "" });
 }
 
@@ -2876,6 +2942,9 @@ function drawTree() {
     showTreeNote(strings.sidebar.notRead);
     return;
   }
+  // The list is made anew, and the Linux app's web view then starts it at the top again. The place
+  // it was scrolled to is put back, so opening a page does not move the list.
+  const top = el("tree").scrollTop;
   renderTree(
     el("tree"),
     withMissing(app.entries, app.offline.notHere),
@@ -2899,11 +2968,19 @@ function drawTree() {
         else app.expanded.add(path);
         drawTree();
       },
+      toggleSubpages(folder, page) {
+        if (app.expanded.has(folder)) app.expanded.delete(folder);
+        else app.expanded.add(folder);
+        const focused = el("tree").contains(document.activeElement);
+        drawTree();
+        if (focused) [...el("tree").querySelectorAll(".tree-button")].find((b) => b.dataset.path === page)?.focus();
+      },
       renameEntry: (node, button) => renameEntryInline(node, button),
       trashEntry: (node, button) => trashEntry(node, button),
       entryMenu: (node, x, y, button) => openEntryMenu(node, x, y, button),
     },
   );
+  el("tree").scrollTop = top;
 }
 
 // The page's own items, in its View menu and its right-click menu: add, change or remove the
@@ -2940,6 +3017,10 @@ function openEntryMenu(node, x, y, button) {
   const items = [];
   const page = node.kind !== "folder" && /\.md$/i.test(node.path);
   if (page && roomForTabs()) items.push({ label: c.newTab, run: () => openInNewTab(node.path) });
+  if (page) items.push({ label: strings.subpages.add, run: () => void createSubpage(node.path) });
+  // The folder itself is not in the list, so what can be done with a folder (sharing it, keeping
+  // it on this device) is one step further.
+  if (node.folder) items.push({ label: strings.subpages.folder, run: () => openEntryMenu(node.folder, x, y, button) });
   items.push({ label: c.rename, run: () => renameEntryInline(node, button) });
   if (node.kind !== "folder" && /\.md$/i.test(node.path)) items.push(...pageItems(node.path));
   items.push({ label: c.icon, run: () => openFolderIconMenu(node, x, y, button) });
@@ -2972,10 +3053,11 @@ function openEntryMenu(node, x, y, button) {
 
 // Every folder `path` could be moved into, the top of the vault first, in list order.
 function moveTargets(path) {
+  const inside = /\.md$/i.test(path) ? subpagesOf(path) : null;
   const list = [];
   if (canMoveInto(path, "")) list.push({ folder: "", label: strings.contextMenu.moveTop, depth: 0 });
   for (const entry of app.entries) {
-    if (entry.kind === "folder" && canMoveInto(path, entry.path)) list.push({ folder: entry.path, label: entry.name, depth: entry.path.split("/").length });
+    if (entry.kind === "folder" && canMoveInto(path, entry.path) && !(inside && isInside(entry.path, inside))) list.push({ folder: entry.path, label: entry.name, depth: entry.path.split("/").length });
   }
   return list;
 }
@@ -2984,15 +3066,18 @@ function moveTargets(path) {
 // `position` ({ place: "before" | "after", ref: path }) puts the entry next to another one, in
 // the folder `folder`, and keeps that order (0.8.6). Without it the entry is only moved.
 async function moveEntry(path, folder, position = null) {
+  const inside = /\.md$/i.test(path) ? subpagesOf(path) : null;
+  // A page cannot go into its own subpages.
+  if (inside && isInside(folder, inside)) return;
   try {
     // An open page is saved first, so nothing typed so far is written to the old place.
     if (app.autosave) await app.autosave.flush();
     let newPath = path;
     if (parentOf(path) !== folder) {
-      newPath = await backend.move(path, folder);
-      remapPaths(path, newPath);
-      await carryFolderIcons(path, newPath);
-      await carryEventFolders(path, newPath);
+      const plan = inside ? await planLinkUpdates(path, inside) : null;
+      newPath = await backend.move(path, folder, Boolean(inside));
+      await followMove(path, newPath, inside);
+      if (plan) await applyLinkUpdates(plan, path, newPath);
     }
     if (position) await placeEntry(newPath, folder, position);
     if (folder) app.expanded.add(folder); // so the result can be seen
@@ -3016,8 +3101,9 @@ async function placeEntry(path, folder, { place, ref }) {
 function renderedChildren(folder) {
   const root = buildTree(withMissing(app.entries, app.offline.notHere), ordersOf(app.folderIcons));
   let node = root;
-  for (const part of folder ? folder.split("/") : []) node = node.children.find((child) => child.kind === "folder" && child.name === part);
-  return node ? node.children.map((child) => child.name) : null;
+  for (const part of folder ? folder.split("/") : []) node = node?.children.find((child) => child.kind === "folder" && child.name === part);
+  // A folder that is drawn inside its page has no place of its own in the list.
+  return node ? nestSubpages(node.children, fixedFolders()).map((child) => child.name) : null;
 }
 
 // The top folders that always go first (the inbox, Shared with me): they cannot be moved up or
@@ -3073,11 +3159,10 @@ function renameEntryInline(node, button) {
       try {
         // An open page is saved first, so nothing typed so far is written to the old name.
         if (app.autosave) await app.autosave.flush();
-        const plan = await planLinkUpdates(path);
-        const newPath = await backend.rename(path, wanted);
-        remapPaths(path, newPath);
-        await carryFolderIcons(path, newPath);
-        await carryEventFolders(path, newPath);
+        const inside = isFolder ? null : subpagesOf(path);
+        const plan = await planLinkUpdates(path, inside);
+        const newPath = await backend.rename(path, wanted, Boolean(inside));
+        await followMove(path, newPath, inside);
         if (app.current) el("title").value = noteTitle(app.current.path);
         await applyLinkUpdates(plan, path, newPath);
       } catch (error) {
@@ -3115,14 +3200,25 @@ function remapPaths(oldPath, newPath) {
 
 // ---------- links after a rename ----------
 
-// Before a page is renamed: which pages link to it, found by the same search as "Linked from".
+// Before a page is renamed: which pages link to it, found by the same search as "Linked from",
+// and the same for the pages inside it (a link such as [[Biology/Cells]] names the page above).
 // Nothing is changed yet. Returns null for a folder (renaming a folder keeps every page name, so
 // links by name still work) or when the search fails; the rename goes on either way.
-async function planLinkUpdates(path) {
+const MAX_SUBPAGE_PLANS = 200;
+
+async function planLinkUpdates(path, folder = null) {
   if (!/\.md$/i.test(path)) return null;
   try {
-    const result = await backend.backlinks(path);
-    return { pages: notePaths(), holders: result.items.map((item) => item.path), truncated: Boolean(result.truncated) };
+    const pages = notePaths();
+    const moving = movedPages(pages, path, path, folder);
+    const holders = new Map();
+    let truncated = moving.length > MAX_SUBPAGE_PLANS;
+    for (const { oldPath } of moving.slice(0, MAX_SUBPAGE_PLANS)) {
+      const result = await backend.backlinks(oldPath);
+      holders.set(oldPath, result.items.map((item) => item.path));
+      truncated ||= Boolean(result.truncated);
+    }
+    return { pages, folder, holders, truncated };
   } catch (error) {
     logProblem("links before rename failed", error);
     return null;
@@ -3157,32 +3253,112 @@ async function addPicturesToPage(path, pages) {
 // rename itself is never undone. The open page is reloaded if it was one of the changed ones.
 async function applyLinkUpdates(plan, oldPath, newPath) {
   if (!plan) return;
-  let changed = 0;
+  const moved = movedPages(plan.pages, oldPath, newPath, plan.folder);
+  const placeNow = new Map(moved.map((m) => [m.oldPath, m.newPath]));
+  const changed = new Set();
   let failed = 0;
   let reopen = false;
-  // The renamed page may link to itself; it is not in the list of pages linking to it.
-  for (const holder of new Set([...plan.holders, oldPath])) {
-    const now = holder === oldPath ? newPath : holder;
-    try {
-      const note = await backend.readNote(now);
-      const text = rewriteLinks(note.text, { pages: plan.pages, oldPath, newPath, from: holder, fromAfter: now });
-      if (text === null) continue;
-      await backend.writeNote(now, text, note.version);
-      changed++;
-      if (app.current && app.current.path === now) reopen = true;
-    } catch (error) {
-      failed++;
-      logProblem("link update failed", error);
+  // One page after the other: `pages` is the list as if only the ones before had moved.
+  let pages = plan.pages;
+  const done = new Map();
+  for (const step of moved) {
+    const found = plan.holders.get(step.oldPath);
+    if (!found) continue;
+    // The renamed page may link to itself; it is not in the list of pages linking to it.
+    for (const holder of new Set([...found, step.oldPath])) {
+      const now = placeNow.get(holder) || holder;
+      const from = done.get(holder) || holder;
+      try {
+        const note = await backend.readNote(now);
+        const text = rewriteLinks(note.text, { pages, oldPath: step.oldPath, newPath: step.newPath, from, fromAfter: holder === step.oldPath ? step.newPath : from });
+        if (text === null) continue;
+        await backend.writeNote(now, text, note.version);
+        changed.add(now);
+        if (app.current && app.current.path === now) reopen = true;
+      } catch (error) {
+        failed++;
+        logProblem("link update failed", error);
+      }
     }
+    pages = pages.map((p) => (p === step.oldPath ? step.newPath : p));
+    done.set(step.oldPath, step.newPath);
   }
   if (reopen) {
+    const open = app.current.path;
     if (app.autosave) app.autosave.cancel();
     app.current = null;
     app.lastSavedText = null;
-    await openNote(newPath);
+    await openNote(open);
   }
   if (failed || plan.truncated) showBanner(strings.links.someNotUpdated);
-  else if (changed) showToast(changed === 1 ? strings.links.updatedOne : fill(strings.links.updated, { count: changed }));
+  else if (changed.size) showToast(changed.size === 1 ? strings.links.updatedOne : fill(strings.links.updated, { count: changed.size }));
+}
+
+// ---------- pages inside a page (1.0.6, see subpages.js) ----------
+
+// The top folders that are never drawn inside a page of the same name.
+const fixedFolders = () => pinnedNames("");
+// The folder with a page's subpages, or null when it has none.
+const subpagesOf = (path) => (fixedFolders().includes(path.replace(/\.md$/i, "")) ? null : subpageFolder(app.entries, path));
+
+// A page (with its subpages) or a folder has a new path: everything the app remembers follows.
+async function followMove(oldPath, newPath, folder) {
+  remapPaths(oldPath, newPath);
+  await carryFolderIcons(oldPath, newPath);
+  await carryEventFolders(oldPath, newPath);
+  if (folder) await followMove(folder, newPath.replace(/\.md$/i, ""), null);
+}
+
+let makingSubpage = false;
+
+// Makes a page inside `parent` and opens it. `link(name)` is called once the page exists, to write
+// the link to it where the person was typing (the "/page" menu item).
+async function createSubpage(parent, link = null) {
+  // Two quick presses must not make two pages.
+  if (makingSubpage || !parent) return;
+  makingSubpage = true;
+  try {
+    if (app.autosave) await app.autosave.flush();
+    const wanted = parent.replace(/\.md$/i, "");
+    const { entries } = await backend.tree();
+    let folder = entries.find((e) => e.kind === "folder" && e.path === wanted)?.path;
+    if (!folder) {
+      folder = await backend.createFolder(parentOf(parent), noteTitle(parent));
+      // Another folder already has this name in other capitals: the page would not be found there.
+      if (folder !== wanted) {
+        await backend.trash(folder);
+        throw new BackendError("already_exists");
+      }
+    }
+    const path = await backend.createNote(folder, strings.newNoteTitle);
+    for (let dir = folder; dir; dir = parentOf(dir)) app.expanded.add(dir);
+    await refreshTree();
+    // Only while the page the person was typing in is still the one on screen.
+    if (link && app.current && app.current.path === parent) {
+      link(linkNameFor(path, parent, createResolver(notePaths())));
+      await app.autosave.flush();
+    }
+    await openNote(path);
+    closeSidebarOnPhone();
+    el("title").focus();
+    el("title").select();
+  } catch (error) {
+    logProblem("create subpage failed", error);
+    showBanner(errorText(error));
+  } finally {
+    makingSubpage = false;
+  }
+}
+
+// The way back up, before the title of a page that lies in another page.
+function showParentPage() {
+  const button = el("parentPage");
+  const parent = app.current ? parentPage(notePaths(), app.current.path, fixedFolders()) : null;
+  button.hidden = !parent;
+  if (!parent) return;
+  button.textContent = `${noteTitle(parent)} /`;
+  button.title = fill(strings.subpages.up, { name: noteTitle(parent) });
+  button.onclick = () => void openNote(parent);
 }
 
 // ---------- trash ----------
@@ -3194,18 +3370,25 @@ const isInside = (path, folder) => path === folder || path.startsWith(folder + "
 async function trashEntry(node, button) {
   try {
     if (app.autosave) await app.autosave.flush();
+    // The pages inside a page go with it. They are an item of their own in the trash, and go first:
+    // if that fails, the page is still there to hold them.
+    const inside = node.kind === "folder" ? null : subpagesOf(node.path);
+    if (inside) await backend.trash(inside);
+    const isGone = (path) => isInside(path, node.path) || Boolean(inside && isInside(path, inside));
+    if (inside && app.current && isGone(app.current.path) && app.current.path !== node.path) app.autosave.cancel();
     await backend.trash(node.path);
-    const closing = app.current && isInside(app.current.path, node.path);
+    const closing = app.current && isGone(app.current.path);
     // The page is gone from its place, so a save must not be tried for it again.
     if (closing) {
       app.autosave.cancel();
       app.current = null;
     }
-    app.recent = app.recent.filter((p) => !isInside(p, node.path));
-    setTabs(dropTabs(app.tabs, (p) => isInside(p, node.path)));
-    app.expanded = new Set([...app.expanded].filter((p) => !isInside(p, node.path)));
-    if (isInside(app.selectedFolder, node.path)) app.selectedFolder = parentOf(node.path);
-    showToast(fill(strings.trash.movedToTrash, { name: node.name.replace(/\.md$/i, "") }));
+    app.recent = app.recent.filter((p) => !isGone(p));
+    setTabs(dropTabs(app.tabs, (p) => isGone(p)));
+    app.expanded = new Set([...app.expanded].filter((p) => !isGone(p)));
+    if (isGone(app.selectedFolder)) app.selectedFolder = parentOf(node.path);
+    if (inside) showToast(fill(strings.subpages.trashed, { name: node.name.replace(/\.md$/i, "") }));
+    else showToast(fill(strings.trash.movedToTrash, { name: node.name.replace(/\.md$/i, "") }));
     // With other tabs open, the next one takes the deleted page's place.
     if (closing) await (app.tabs.list.length ? openNote(app.tabs.list[app.tabs.active]) : showNoNote());
   } catch (error) {
@@ -4360,12 +4543,14 @@ async function renameCurrent() {
   try {
     await app.autosave.flush();
     const oldPath = current.path;
-    const plan = await planLinkUpdates(oldPath);
-    current.path = await backend.rename(oldPath, wanted);
-    remapPaths(oldPath, current.path);
-    input.value = noteTitle(current.path);
+    const inside = subpagesOf(oldPath);
+    const plan = await planLinkUpdates(oldPath, inside);
+    const newPath = await backend.rename(oldPath, wanted, Boolean(inside));
+    await followMove(oldPath, newPath, inside);
+    // Another page may have been opened while the file was renamed.
+    if (app.current) input.value = noteTitle(app.current.path);
     await refreshTree();
-    await applyLinkUpdates(plan, oldPath, current.path);
+    await applyLinkUpdates(plan, oldPath, newPath);
   } catch (error) {
     logProblem("rename failed", error);
     showBanner(errorText(error));
@@ -4939,6 +5124,7 @@ async function start() {
     canvasDrawing: inkDrawing,
     createCanvasRegion,
     createAnimation,
+    createSubpage: (link) => void createSubpage(app.current ? app.current.path : null, link),
     editAnimation: (id) => void openAnimation(id),
     askSpeed,
     noteKey: () => (app.current ? app.current.path : null),

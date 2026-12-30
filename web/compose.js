@@ -160,6 +160,16 @@ function withEmptyLines(content, blocks, front, lead) {
   return out;
 }
 
+// Other apps have checkboxes of their own, such as "- [-]" for cancelled. The editor shows them
+// as text and would write them back with backslashes, which those apps no longer read. The ones
+// the block already had are written as they were.
+function keepOwnCheckboxes(markdown, src) {
+  if (!src) return markdown; // a block that was just typed
+  const had = new Set([...src.matchAll(/^[ \t]*[-*+] \[([^ xX\]\\])\](?=[ \t]|\r?$)/gm)].map((match) => match[1]));
+  if (!had.size) return markdown;
+  return markdown.replace(/^([ \t]*[-*+] )\\\[(.)\\\](?=[ \t]|$)/gm, (all, marker, mark) => (had.has(mark) ? `${marker}[${mark}]` : all));
+}
+
 /**
  * Builds the note text from the editor document.
  *
@@ -193,7 +203,7 @@ export function composeNote(parts, doc, { serialize, assignId = true, makeId = n
     }
     const markdown = writeBlock(node, serialize);
     const unchanged = typeof attrs.src === "string" && markdown === attrs.base;
-    return { type: node.type, text: unchanged ? attrs.src : markdown, unchanged: unchanged && attrs.gap != null, gap: attrs.gap, idx: attrs.idx };
+    return { type: node.type, text: unchanged ? attrs.src : keepOwnCheckboxes(markdown, attrs.src), unchanged: unchanged && attrs.gap != null, gap: attrs.gap, idx: attrs.idx };
   });
 
   let body = "";

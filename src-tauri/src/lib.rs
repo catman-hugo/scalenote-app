@@ -281,10 +281,19 @@ fn create_folder(parent: String, name: String, state: State<AppState>) -> Result
 }
 
 #[tauri::command]
-fn rename_entry(path: String, new_name: String, state: State<AppState>) -> Result<String, String> {
-    let moved = with_vault(&state, "rename", |vault| vault.rename(&path, &new_name))?;
+fn rename_entry(path: String, new_name: String, subpages: Option<bool>, state: State<AppState>) -> Result<String, String> {
+    let subpages = subpages.unwrap_or(false);
+    let moved = with_vault(&state, "rename", |vault| if subpages { vault.rename_with_subpages(&path, &new_name) } else { vault.rename(&path, &new_name) })?;
     follow_share(&state, &path, &moved);
+    if subpages {
+        follow_share(&state, without_md(&path), without_md(&moved));
+    }
     Ok(moved)
+}
+
+/// The folder of a page's subpages has the page's name without its ending.
+fn without_md(path: &str) -> &str {
+    path.get(..path.len().saturating_sub(3)).unwrap_or(path)
 }
 
 /// A shared page or folder that was renamed or moved keeps being shared (0.6.4). Best effort:
@@ -299,9 +308,13 @@ fn follow_share(state: &State<AppState>, from: &str, to: &str) {
 
 /// Moves a note or folder into another folder. `new_parent` is "" for the top of the vault.
 #[tauri::command]
-fn move_entry(path: String, new_parent: String, state: State<AppState>) -> Result<String, String> {
-    let moved = with_vault(&state, "move", |vault| vault.move_entry(&path, &new_parent))?;
+fn move_entry(path: String, new_parent: String, subpages: Option<bool>, state: State<AppState>) -> Result<String, String> {
+    let subpages = subpages.unwrap_or(false);
+    let moved = with_vault(&state, "move", |vault| if subpages { vault.move_with_subpages(&path, &new_parent) } else { vault.move_entry(&path, &new_parent) })?;
     follow_share(&state, &path, &moved);
+    if subpages {
+        follow_share(&state, without_md(&path), without_md(&moved));
+    }
     Ok(moved)
 }
 
@@ -405,6 +418,34 @@ fn backup_make(state: State<AppState>) -> Result<BackupMadeReply, String> {
         let report = scalenote_core::backup::make(vault)?;
         Ok(BackupMadeReply { name: report.info.name, when: report.info.when, files: report.files, skipped: report.skipped })
     })
+}
+
+/// Android's backup is one .zip file (`scalenote_core::backupzip`). It is made and read in this
+/// folder of the app's cache; BackupBridge.kt copies it to and from the place the person picks.
+fn backup_zip_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    if !cfg!(target_os = "android") {
+        return Err("unsupported".to_string());
+    }
+    let dir = app.path().app_cache_dir().map_err(|_| "io".to_string())?.join("backup");
+    std::fs::create_dir_all(&dir).map_err(|_| "io".to_string())?;
+    Ok(dir)
+}
+
+#[tauri::command(async)]
+fn backup_zip_make(app: tauri::AppHandle, state: State<AppState>) -> Result<BackupMadeReply, String> {
+    let dir = backup_zip_dir(&app)?;
+    let report = with_vault(&state, "backup file", |vault| scalenote_core::backupzip::make(vault, &dir.join("save.zip")))?;
+    Ok(BackupMadeReply { name: String::new(), when: String::new(), files: report.files, skipped: report.skipped })
+}
+
+#[tauri::command(async)]
+fn backup_zip_restore(app: tauri::AppHandle, state: State<AppState>) -> Result<RestoreReply, String> {
+    let dir = backup_zip_dir(&app)?;
+    let zip = dir.join("open.zip");
+    let result = with_vault(&state, "backup file restore", |vault| scalenote_core::backupzip::restore(vault, &zip, &dir.join("unpacked")));
+    let _ = std::fs::remove_file(&zip);
+    let report = result?;
+    Ok(RestoreReply { added: report.added, replaced: report.replaced, unchanged: report.unchanged, skipped: report.skipped })
 }
 
 /// The backups of this vault, newest first.
@@ -1921,6 +1962,8 @@ pub fn run() {
             backup_make,
             backup_list,
             backup_restore,
+            backup_zip_make,
+            backup_zip_restore,
             export_page,
             get_sync_settings,
             set_sync_settings,

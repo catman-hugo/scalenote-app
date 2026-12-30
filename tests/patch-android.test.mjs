@@ -1,8 +1,9 @@
+import { readFileSync } from "node:fs";
 // Calls the real patch functions on text shaped like the files `tauri android init` writes
 // (the Tauri 2.12.4 template, with the example identifier used everywhere in this repository).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { patchManifest, patchActivity, patchGradle, keepRules, networkBridgeSource, apkInstallerSource, apkFileProviderSource, shareBridgeSource, APK_PATHS_XML, patchEngineDependency, patchRootGradle, patchBuildSrc, assistantBridgeSource, assistantServiceSource, secretBoxSource, LITERTLM, KOTLIN } from "../scripts/patch-android.mjs";
+import { patchManifest, patchActivity, patchGradle, keepRules, networkBridgeSource, apkInstallerSource, apkFileProviderSource, shareBridgeSource, APK_PATHS_XML, patchEngineDependency, patchRootGradle, patchBuildSrc, assistantBridgeSource, assistantServiceSource, secretBoxSource, backupBridgeSource, rendererGuardSource, EXTRACTION_RULES_XML, BACKUP_RULES_XML, LITERTLM, KOTLIN } from "../scripts/patch-android.mjs";
 
 const MANIFEST = `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -34,7 +35,7 @@ class MainActivity : TauriActivity() {
 test("the manifest asks Android to shorten the window for the keyboard", () => {
   const out = patchManifest(MANIFEST);
   assert.match(out, /android:windowSoftInputMode="adjustResize"/);
-  assert.match(out, /android:name="\.MainActivity"\s+android:windowSoftInputMode/);
+  assert.match(out, /android:name="\.MainActivity"\s+android:taskAffinity=""\s+android:windowSoftInputMode/);
   assert.match(out, /<activity[\s\S]*<\/activity>\s*<provider/, "the provider sits inside the application, after the activity");
 });
 
@@ -317,4 +318,34 @@ test("buildSrc names the same Kotlin compiler", () => {
   assert.ok(out.includes(`    implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:${KOTLIN}")`));
   assert.equal(patchBuildSrc(out), out);
   assert.throws(() => patchBuildSrc("dependencies {}"));
+});
+
+test("Android's own backup never takes the keys, the pairings or the models", () => {
+  const out = patchManifest(MANIFEST);
+  assert.match(out, /<application\s+android:dataExtractionRules="@xml\/extraction_rules"\s+android:fullBackupContent="@xml\/backup_rules"/);
+  for (const path of ["keys/", "ai/", "sync-peers.txt", "sync-device.txt"]) {
+    assert.equal(EXTRACTION_RULES_XML.split(`path="${path}"`).length, 3, "for the cloud and for a new phone");
+    assert.ok(BACKUP_RULES_XML.includes(`path="${path}"`));
+  }
+  assert.ok(!/path="(vault|\.)"/.test(EXTRACTION_RULES_XML), "the notes are not left out");
+});
+
+test("an update is compared with the installed app before Android's installer opens", () => {
+  const code = apkInstallerSource("org.example.app");
+  assert.ok(code.indexOf("if (!isGenuine(file))") < code.indexOf("openInstaller(file)"));
+  assert.match(code, /theirs\.packageName != context\.packageName/);
+});
+
+test("a share cannot hand ScaleNote its own private files", () => {
+  const code = shareBridgeSource("org.example.app");
+  assert.match(code, /val source = notOurs\(uri\) \?: return null/);
+  assert.match(code, /openInputStream\(source\)/);
+  assert.ok(!code.includes("openInputStream(uri)"));
+});
+
+test("the backup is read back before it counts as saved, and a dead web view starts the app again", () => {
+  assert.match(backupBridgeSource("org.example.app"), /written\.contentEquals\(kept\)/);
+  const config = readFileSync(new URL("../.cargo/config.toml", import.meta.url), "utf8");
+  assert.match(config, /WRY_RUSTWEBVIEWCLIENT_CLASS_EXTENSION[\s\S]*onRenderProcessGone[\s\S]*RendererGuard\.restart/);
+  assert.match(rendererGuardSource("org.example.app"), /object RendererGuard/);
 });

@@ -231,3 +231,30 @@ fn rapid_repeated_saves_and_odd_input_do_not_fail() {
     }
     assert!(v.write_note(&path, "", Some(version)).is_ok());
 }
+
+#[test]
+fn a_page_and_the_pages_inside_it_move_together_or_not_at_all() {
+    let root = std::env::temp_dir().join(format!("sn-subpages-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let vault = scalenote_core::Vault::open_or_create(&root).expect("vault");
+    let here = |path: &str| root.join(path).exists();
+    for dir in ["Bio", "School", "Taken"] {
+        std::fs::create_dir_all(root.join(dir)).expect("dir");
+    }
+    for page in ["Bio.md", "Bio/Cells.md", "Used.md"] {
+        std::fs::write(root.join(page), page).expect("page");
+    }
+    assert_eq!(vault.rename_with_subpages("Bio.md", "Life").expect("rename"), "Life.md");
+    assert!(here("Life/Cells.md") && !here("Bio") && !here("Bio.md"));
+    // A folder or a page with the new name is in the way: nothing at all moves.
+    assert!(vault.rename_with_subpages("Life.md", "Taken").is_err());
+    assert!(vault.rename_with_subpages("Life.md", "Used").is_err());
+    assert!(here("Life.md") && here("Life/Cells.md") && !here("Used"));
+    // Not into its own pages.
+    assert!(vault.move_with_subpages("Life.md", "Life").is_err());
+    assert_eq!(vault.move_with_subpages("Life.md", "School").expect("move"), "School/Life.md");
+    assert!(here("School/Life/Cells.md") && here("School/Life.md") && !here("Life"));
+    // A page with nothing inside is just renamed.
+    assert_eq!(vault.rename_with_subpages("Used.md", "Free").expect("rename"), "Free.md");
+    std::fs::remove_dir_all(&root).expect("clean up");
+}

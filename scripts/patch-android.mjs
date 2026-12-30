@@ -28,7 +28,44 @@ export function patchManifest(text) {
   if (!text.includes(anchor)) throw new Error("AndroidManifest.xml has no MainActivity entry");
   let out = text;
   if (!out.includes("android:windowSoftInputMode")) out = out.replace(anchor, `${anchor}\n            ${MODE_ATTRIBUTE}`);
-  return addAssistant(addShareTargets(addNetwork(addInstaller(out))));
+  return addAffinity(addBackupRules(addAssistant(addShareTargets(addNetwork(addInstaller(out))))));
+}
+
+// An empty task affinity (1.0.6): another app cannot put a look-alike screen of its own into
+// ScaleNote's place in the list of recent apps ("task hijacking" on older Android versions).
+function addAffinity(text) {
+  if (text.includes("android:taskAffinity")) return text;
+  return text.replace('android:name=".MainActivity"', 'android:name=".MainActivity"\n            android:taskAffinity=""');
+}
+
+// What Android itself may copy to the person's Google backup or to a new phone (1.0.6). The keys
+// stay here: with them a copy could pretend to be this device. A new phone pairs again. The
+// models are gigabytes that can be downloaded again, and with them in it Android makes no backup
+// at all (25 MB is the most it takes).
+const KEPT_HERE = ["keys/", "ai/", "logs/", "readers/", "sync-device.txt", "sync-peers.txt", "sync-folders.txt", "sync-tailscale.txt", "sync-claimed", "account.txt"];
+const excluded = (indent) => KEPT_HERE.map((path) => `${indent}<exclude domain="root" path="${path}" />`).join("\n");
+// Android 12 and newer.
+export const EXTRACTION_RULES_XML = `<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+${excluded("        ")}
+    </cloud-backup>
+    <device-transfer>
+${excluded("        ")}
+    </device-transfer>
+</data-extraction-rules>
+`;
+// Android 11 and older.
+export const BACKUP_RULES_XML = `<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+${excluded("    ")}
+</full-backup-content>
+`;
+
+function addBackupRules(text) {
+  if (text.includes("android:dataExtractionRules")) return text;
+  if (!/<application\b/.test(text)) throw new Error("AndroidManifest.xml has no application entry");
+  return text.replace(/<application\b/, '<application\n        android:dataExtractionRules="@xml/extraction_rules"\n        android:fullBackupContent="@xml/backup_rules"');
 }
 
 // ScaleNote in Android's share menu (0.6.6): text and links, pictures, PDFs and markdown, one
@@ -299,6 +336,8 @@ class MainActivity : TauriActivity() {
   private val network by lazy { NetworkBridge(this) }
   private val share by lazy { ShareBridge(this) }
   private var assistant: AssistantBridge? = null
+  // Made with the activity, not later: Android wants to know early who receives a chosen file.
+  private val backup = BackupBridge(this)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -322,6 +361,8 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(ApkInstaller(this, webView), "ScaleNoteInstaller")
     webView.addJavascriptInterface(network, "ScaleNoteNetwork")
     webView.addJavascriptInterface(share, "ScaleNoteShare")
+    backup.webView = webView
+    webView.addJavascriptInterface(backup, "ScaleNoteBackup")
     // Does nothing until the person switches the assistant on and asks something.
     assistant = AssistantBridge(this, webView).also { webView.addJavascriptInterface(it, "ScaleNoteAssistant") }
   }
@@ -500,11 +541,12 @@ class ShareBridge(private val activity: Activity) {
 
   private fun copy(uri: Uri): JSONObject? {
     if (uri.scheme != "content" && uri.scheme != "file") return null
+    val source = notOurs(uri) ?: return null
     val name = cleanName(displayName(uri))
     val target = File(folder, UUID.randomUUID().toString() + "-" + name)
     val temporary = File(folder, target.name + ".part")
     var total = 0L
-    activity.contentResolver.openInputStream(uri)?.use { input ->
+    activity.contentResolver.openInputStream(source)?.use { input ->
       temporary.outputStream().use { output ->
         val buffer = ByteArray(64 * 1024)
         while (true) {
@@ -525,6 +567,22 @@ class ShareBridge(private val activity: Activity) {
     }
     return JSONObject().put("kind", "file").put("path", target.absolutePath).put("name", name)
   }
+
+  // Another app could "share" the address of a file that only ScaleNote can read, such as its keys,
+  // to have it copied into the notes. A file address is followed to the real file first, so a link
+  // to one of ours does not help either.
+  private fun notOurs(uri: Uri): Uri? {
+    if (uri.scheme == "content") {
+      val host = uri.authority?.substringAfterLast('@') ?: return null
+      return if (host.startsWith(activity.packageName)) null else uri
+    }
+    val real = File(uri.path ?: return null).canonicalFile
+    val own = listOfNotNull(activity.applicationInfo.dataDir, activity.dataDirPath()).map { File(it).canonicalPath + File.separator }
+    return if (own.any { real.path.startsWith(it) } || real.path.contains("/" + activity.packageName + "/")) null else Uri.fromFile(real)
+  }
+
+  // The same folder has two names on Android (/data/data and /data/user/0).
+  private fun Activity.dataDirPath(): String? = filesDir.parent
 
   private fun displayName(uri: Uri): String {
     try {
@@ -604,12 +662,16 @@ export function apkInstallerSource(pkg) {
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -637,6 +699,11 @@ class ApkInstaller(private val context: Context, private val webView: WebView) {
     Thread {
       try {
         val file = download(address)
+        if (!isGenuine(file)) {
+          file.delete()
+          report("untrusted")
+          return@Thread
+        }
         report("installing")
         webView.post { openInstaller(file) }
       } catch (error: Exception) {
@@ -651,6 +718,29 @@ class ApkInstaller(private val context: Context, private val webView: WebView) {
   private fun isAllowed(address: String): Boolean =
     address.length < 400 && address.startsWith(prefix) && address.endsWith(".apk") &&
       !address.contains("..") && address.none { it.isWhitespace() || it == '"' || it == '\\'' || it == '\\\\' || it == '?' || it == '#' }
+
+  // The file must be ScaleNote, signed with the same key as the app that is running, and not older.
+  // Android's installer checks the key as well; this says it earlier and in plain words. When
+  // Android cannot read the file's details here, its installer is left to judge.
+  private fun isGenuine(file: File): Boolean {
+    val packages = context.packageManager
+    val theirs = packages.getPackageArchiveInfo(file.path, signatureFlag()) ?: return true
+    val ours = packages.getPackageInfo(context.packageName, signatureFlag())
+    if (theirs.packageName != context.packageName) return false
+    if (PackageInfoCompat.getLongVersionCode(theirs) < PackageInfoCompat.getLongVersionCode(ours)) return false
+    val (theirKeys, ourKeys) = Pair(signers(theirs), signers(ours))
+    return theirKeys.isEmpty() || ourKeys.isEmpty() || theirKeys == ourKeys
+  }
+
+  @Suppress("DEPRECATION")
+  private fun signatureFlag(): Int =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+
+  @Suppress("DEPRECATION")
+  private fun signers(info: PackageInfo): Set<Signature> {
+    val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.signingInfo?.apkContentsSigners else info.signatures
+    return list?.toSet() ?: emptySet()
+  }
 
   private fun openPermissionScreen() {
     val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName))
@@ -732,11 +822,168 @@ class ApkInstaller(private val context: Context, private val webView: WebView) {
     }
   }
 
-  // The status word is one of four fixed words, never text from the network.
+  // The status word is one of five fixed words, never text from the network.
   private fun report(status: String) {
     webView.post {
       webView.evaluateJavascript("window.__scalenoteInstallStatus && window.__scalenoteInstallStatus('" + status + "')", null)
     }
+  }
+}
+`;
+}
+
+// A backup the person keeps outside the app (1.0.6). The notes are in the app's private storage,
+// which Android empties when the app is removed. Rust makes and reads the .zip in the app's cache
+// (core/src/backupzip.rs); this copies it to and from the place chosen on Android's own screen,
+// so the app needs no permission for the person's files.
+export function backupBridgeSource(pkg) {
+  return `package ${pkg}
+
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import androidx.activity.result.contract.ActivityResultContracts
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
+
+class BackupBridge(private val activity: MainActivity) {
+  var webView: WebView? = null
+  private val folder: File get() = File(activity.cacheDir, "backup")
+  private val maxBytes = 16L * 1024 * 1024 * 1024
+
+  private val saver = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+    if (uri == null) {
+      File(folder, "save.zip").delete()
+      report("cancelled")
+    } else work { save(uri) }
+  }
+  private val opener = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri == null) report("cancelled") else work { open(uri) }
+  }
+
+  // Asks where to keep the backup that Rust just made.
+  @JavascriptInterface
+  fun save(name: String) {
+    val clean = name.filter { it.isLetterOrDigit() || it in "-_ ." }.take(60).ifBlank { "ScaleNote" }
+    launch { saver.launch(clean + ".zip") }
+  }
+
+  // Asks which backup to put back. Some file apps do not know .zip by its type.
+  @JavascriptInterface
+  fun open() {
+    launch { opener.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
+  }
+
+  private fun launch(start: () -> Unit) {
+    activity.runOnUiThread {
+      try {
+        start()
+      } catch (error: Exception) {
+        android.util.Log.w("ScaleNote", "no screen to choose a file", error)
+        report("error")
+      }
+    }
+  }
+
+  private fun work(job: () -> String) {
+    Thread {
+      val result = try {
+        job()
+      } catch (error: Exception) {
+        android.util.Log.w("ScaleNote", "a backup could not be copied", error)
+        "error"
+      }
+      report(result)
+    }.start()
+  }
+
+  private fun save(uri: Uri): String {
+    val source = File(folder, "save.zip")
+    val resolver = activity.contentResolver
+    try {
+      if (!source.isFile) return "error"
+      val written = resolver.openOutputStream(uri, "wt")?.use { output -> source.inputStream().use { digest(it, output) } }
+      // Read back: a backup that is not whole is worse than none, because it is trusted.
+      val kept = resolver.openInputStream(uri)?.use { digest(it, null) }
+      if (written != null && kept != null && written.contentEquals(kept)) return "saved"
+      try {
+        DocumentsContract.deleteDocument(resolver, uri)
+      } catch (error: Exception) {
+        android.util.Log.w("ScaleNote", "the broken backup could not be removed", error)
+      }
+      return "error"
+    } finally {
+      source.delete()
+    }
+  }
+
+  private fun open(uri: Uri): String {
+    folder.mkdirs()
+    val target = File(folder, "open.zip")
+    val copied = activity.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { digest(input, it) } }
+    if (copied == null) {
+      target.delete()
+      return "error"
+    }
+    return "opened"
+  }
+
+  // Copies (when there is somewhere to copy to) and gives the fingerprint of what went by.
+  private fun digest(input: InputStream, output: java.io.OutputStream?): ByteArray {
+    val sha = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(256 * 1024)
+    var total = 0L
+    while (true) {
+      val read = input.read(buffer)
+      if (read < 0) break
+      total += read
+      if (total > maxBytes) throw IllegalStateException("too large")
+      sha.update(buffer, 0, read)
+      output?.write(buffer, 0, read)
+    }
+    output?.flush()
+    return sha.digest()
+  }
+
+  // The word is one of five fixed words, never text from a file.
+  private fun report(status: String) {
+    val view = webView ?: return
+    view.post { view.evaluateJavascript("window.__scalenoteBackup && window.__scalenoteBackup('" + status + "')", null) }
+  }
+}
+`;
+}
+
+// Android can end the web view's own process, for example when memory runs out. If the app says
+// nothing to that, Android closes it as a crash. Starting again puts the person back in their
+// notes; what was typed was saved under a second after the last key. It is called from the line
+// that .cargo/config.toml puts into the generated RustWebViewClient.
+export function rendererGuardSource(pkg) {
+  return `package ${pkg}
+
+import android.content.Context
+import android.content.Intent
+
+object RendererGuard {
+  fun restart(context: Context): Boolean {
+    val app = context.applicationContext
+    val notes = app.getSharedPreferences("scalenote-guard", Context.MODE_PRIVATE)
+    val now = System.currentTimeMillis()
+    // Twice within a minute: starting again does not help, so Android may close the app.
+    if (now - notes.getLong("restarted", 0) in 0..60_000) return false
+    notes.edit().putLong("restarted", now).commit()
+    android.util.Log.w("ScaleNote", "the web view ended; starting again")
+    val launch = app.packageManager.getLaunchIntentForPackage(app.packageName)?.component ?: return false
+    try {
+      app.startActivity(Intent.makeRestartActivityTask(launch))
+    } catch (error: Exception) {
+      // Not on screen: the next time the app is opened it starts fresh.
+      android.util.Log.w("ScaleNote", "could not start again", error)
+    }
+    Runtime.getRuntime().exit(0)
+    return true
   }
 }
 `;
@@ -1134,6 +1381,8 @@ async function main() {
   await writeFile(path.join(path.dirname(activity), "ApkInstaller.kt"), apkInstallerSource(pkg));
   await writeFile(path.join(path.dirname(activity), "ApkFileProvider.kt"), apkFileProviderSource(pkg));
   await writeFile(path.join(path.dirname(activity), "NetworkBridge.kt"), networkBridgeSource(pkg));
+  await writeFile(path.join(path.dirname(activity), "BackupBridge.kt"), backupBridgeSource(pkg));
+  await writeFile(path.join(path.dirname(activity), "RendererGuard.kt"), rendererGuardSource(pkg));
   await writeFile(path.join(path.dirname(activity), "ShareBridge.kt"), shareBridgeSource(pkg));
   const gradle = path.join("src-tauri", "gen", "android", "app", "build.gradle.kts");
   await writeFile(path.join(path.dirname(activity), "AssistantBridge.kt"), assistantBridgeSource(pkg));
@@ -1147,6 +1396,8 @@ async function main() {
   await writeFile(path.join("src-tauri", "gen", "android", "app", "proguard-scalenote.pro"), keepRules(pkg));
   console.log("patched", gradle);
   await mkdir(path.join(root, "res", "xml"), { recursive: true });
+  await writeFile(path.join(root, "res", "xml", "extraction_rules.xml"), EXTRACTION_RULES_XML);
+  await writeFile(path.join(root, "res", "xml", "backup_rules.xml"), BACKUP_RULES_XML);
   await writeFile(path.join(root, "res", "xml", "apk_paths.xml"), APK_PATHS_XML);
   console.log("patched", manifest);
   console.log("patched", activity);

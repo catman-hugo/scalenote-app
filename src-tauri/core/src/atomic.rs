@@ -51,6 +51,19 @@ fn write_then_rename(tmp: &Path, target: &Path, bytes: &[u8]) -> io::Result<()> 
         // Keep the file's permissions, so a replaced note does not change who can read it.
         let _ = fs::set_permissions(tmp, meta.permissions());
     }
+    replace(tmp, target)
+}
+
+/// Windows refuses to replace a file while another program, such as a virus scanner, has it open.
+/// That is over in a moment, so it is tried again for about a third of a second before the save
+/// fails. The old file stays whole all that time.
+fn replace(tmp: &Path, target: &Path) -> io::Result<()> {
+    for wait in if cfg!(windows) { [5, 10, 20, 40, 80, 160].as_slice() } else { &[] } {
+        match fs::rename(tmp, target) {
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => std::thread::sleep(Duration::from_millis(*wait)),
+            done => return done,
+        }
+    }
     fs::rename(tmp, target)
 }
 

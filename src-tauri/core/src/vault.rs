@@ -186,7 +186,22 @@ impl Vault {
 
     /// A symlink inside the vault could point anywhere. Resolve the nearest part of the
     /// path that exists and make sure it is still inside the vault.
+    ///
+    /// Windows cannot say where a file is in the instant another thread (a sync, say) replaces it.
+    /// So there a refusal is checked again a few times; it stays a refusal if nothing changes.
     pub(crate) fn ensure_inside(&self, path: &Path) -> Result<()> {
+        let mut result = self.is_inside(path);
+        for _ in 0..if cfg!(windows) { 5 } else { 0 } {
+            if result.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(3));
+            result = self.is_inside(path);
+        }
+        result
+    }
+
+    fn is_inside(&self, path: &Path) -> Result<()> {
         let mut probe = path.to_path_buf();
         loop {
             if probe.exists() {
@@ -395,6 +410,38 @@ impl Vault {
         self.check_all_here(relative)?;
         self.rename_with_sidecar(&path, &target, is_note)?;
         self.relative_for_new(&target)
+    }
+
+    /// Renames a page together with the folder that holds its subpages (web/subpages.js): both or
+    /// neither. Nothing is replaced: a folder that already has the new name refuses the rename.
+    pub fn rename_with_subpages(&self, page: &str, new_name: &str) -> Result<String> {
+        self.with_subpages(page, |vault, path| vault.rename(path, new_name))
+    }
+
+    /// Moves a page together with the folder that holds its subpages, both or neither.
+    pub fn move_with_subpages(&self, page: &str, new_parent: &str) -> Result<String> {
+        self.with_subpages(page, |vault, path| vault.move_entry(path, new_parent))
+    }
+
+    // The folder goes first: it is the one that can be refused (a name that is taken, a page moved
+    // into its own subpages), and then nothing has happened yet.
+    fn with_subpages(&self, page: &str, change: impl Fn(&Vault, &str) -> Result<String>) -> Result<String> {
+        self.note_path(page)?;
+        let folder = &page[..page.len() - ".md".len()];
+        let old = self.resolve(folder)?;
+        if !old.is_dir() {
+            return change(self, page);
+        }
+        let moved = change(self, folder)?;
+        match change(self, page) {
+            Ok(path) => Ok(path),
+            Err(error) => {
+                if moved != folder {
+                    fs::rename(self.resolve(&moved)?, &old)?;
+                }
+                Err(error)
+            }
+        }
     }
 
     /// Refuses to rename, move or delete a folder or page that has files this device does not

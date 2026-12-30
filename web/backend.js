@@ -85,9 +85,10 @@ export const backend = {
   writeStudy: (text, expected) => call("write_study", { text, expected }),
   createNote: (parent, title) => call("create_note", { parent, title }),
   createFolder: (parent, name) => call("create_folder", { parent, name }),
-  rename: (path, newName) => call("rename_entry", { path, newName }),
+  // `subpages`: the folder with the page's subpages goes along (subpages.js).
+  rename: (path, newName, subpages = false) => call("rename_entry", { path, newName, subpages }),
   // Moves a note or folder into another folder ("" is the top). Returns the new path.
-  move: (path, newParent) => call("move_entry", { path, newParent }),
+  move: (path, newParent, subpages = false) => call("move_entry", { path, newParent, subpages }),
   // `data` is the picture as base64 text. Returns the path to write into the note.
   saveAttachment: (name, data) => call("save_attachment", { name, data }),
   // Returns the picture as a data: address.
@@ -153,6 +154,8 @@ export const backend = {
   autostartGet: () => call("autostart_get"),
   autostartSet: (enabled) => call("autostart_set", { enabled }),
   backupMake: () => call("backup_make"),
+  backupZipMake: () => call("backup_zip_make"),
+  backupZipRestore: () => call("backup_zip_restore"),
   backupList: () => call("backup_list"),
   backupRestore: (name) => call("backup_restore", { name }),
   exportPage: (path, drawing = null) => call("export_page", { path, drawing }),
