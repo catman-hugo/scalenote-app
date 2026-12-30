@@ -12,6 +12,13 @@ Alternatives. What was not done, and why.
 Cost. What this gives up, and what it would take to undo it.
 ```
 
+## 2026-12-30: the README is for newcomers and holds no progress log
+
+Context. The README opened with a long version history and had no picture, so someone new could not see what ScaleNote is.
+Decision. A short page with pictures, a moving example and plain words. Installing moved to `docs/install.md`, progress stays in `PROGRESS.md`, and `SECURITY.md` says how to report a problem privately. The drawing in the moving example is the owner's own recording; the other pictures come from the real interface in the browser tests, with made-up notes.
+Alternatives. Keeping a "Current progress" part in the README. It went out of date and repeated `PROGRESS.md`.
+Cost. The pictures must be made again when the app looks different; `CLAUDE.md` now asks for that check.
+
 ## 2026-12-27: models from Hugging Face are a second, separate list
 
 The owner wants both: the project's own copies, which work without any model site, and a search of Hugging Face for everything else. The second is used only when the person asks, is marked as not checked by ScaleNote, and keeps its own list (`hub-models.json` in the app's folder). A file is accepted only with the size and SHA-256 that Hugging Face lists for one exact version.

@@ -12,7 +12,7 @@ A local-first note app. Notes are plain markdown files in a normal folder, so Ob
 - Nothing lives only in a chat. At the end of every session, update `PROGRESS.md` (what is done, what is half done, what is untested on a device) and `DECISIONS.md`.
 - A new session starts by reading this file, `PROGRESS.md` and `DECISIONS.md`.
 - Release notes (`docs/release-notes/<version>.md`) for a version ending in `.0` (0.6.0, 0.7.0, 1.0.0) have two parts, each with its own short in-app list: **Since** the version just before it (0.5.9 for 0.6.0), for people who follow every release, and **Since** the previous `.0` version (0.5.0 for 0.6.0), a short summary of the whole line, for people who only follow those. Other versions have one part, as before.
-- `README.md` has a "Current progress" section. Update it in every pull request that changes the app, a version or the plan, and at the end of every session: the date, the latest version, what is done, what is being built next, and what is not yet tried on a real device. It must never be older than `PROGRESS.md`. Check it again before opening the pull request.
+- `README.md` is for people who do not know ScaleNote yet, so it holds no version history. In every pull request that changes what a user sees, check that everything in it is still true: the features, the pictures, "ScaleNote goes online only to", "What is next" and the lowest Android version. Claim only what works. Progress goes in `PROGRESS.md`.
 
 ## Git rules
 
@@ -66,4 +66,4 @@ The interface should look like a tool someone made on purpose, in the line of No
 4. The design check and the security checklist are done.
 5. Release notes are written in plain language.
 6. `PROGRESS.md` is accurate.
-7. The "Current progress" section of `README.md` is up to date.
+7. Everything `README.md` says is still true, and its pictures still look like the app.
