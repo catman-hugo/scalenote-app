@@ -1,5 +1,5 @@
 // The calendar page (0.8.3). Loaded only when the calendar is opened. A month view, and a week
-// view with the hours of the day: drag over them to make an event of that length. In a narrow
+// view (or 1 to 9 days, 1.0.11) with the hours of the day: drag over them to make an event of that length. In a narrow
 // window the week is a list of days instead.
 
 import { addDays, addMonths, applyChange, DEFAULT_LENGTH, draggedTimes, eventColour, layoutDay, minutesOf, monthWeeks, movedTimes, occurrences, resizedEnd, SNAP, timeAt, weekOf } from "./calendarrules.js";
@@ -38,7 +38,7 @@ const timeText = (event) => (event.start ? (event.end ? `${clockOf(event.start)}
  * Calendars from the internet (0.8.5): subs() -> list, subAdd(name, colour, address), subRefresh(id),
  * subRemove(id), refreshStale() -> whether any was read again. Their events come in load() with
  * `readOnly: true`; they open in a box that cannot change them.
- * `state` remembers the view, the chosen day and the scroll position while the app runs.
+ * `state` remembers the view ("month", "week", or a number of days from `state.from`), the chosen day and the scroll position while the app runs.
  */
 // Two entries are the same event on neighbouring days when name, calendar and source are the same
 // (an event of several days is one event on each of its days).
@@ -254,10 +254,42 @@ export function openCalendar(page, editor, api, state) {
     return node;
   };
 
+  // The days next to each other of the week view, or of a view of 1 to 9 days. Those stay where they
+  // are while a day among them is chosen, and start at the chosen day when it is outside them.
+  function daysInRow() {
+    if (typeof state.view !== "number") return weekOf(state.day);
+    if (!state.from || state.day < state.from || state.day > addDays(state.from, state.view - 1)) state.from = state.day;
+    return Array.from({ length: state.view }, (_, i) => addDays(state.from, i));
+  }
+
   function move(step) {
-    state.day = state.view === "month" ? addMonths(state.day, step) : addDays(state.day, step * 7);
+    if (state.view === "month") state.day = addMonths(state.day, step);
+    else {
+      const days = typeof state.view === "number" ? state.view : 7;
+      state.day = addDays(state.day, step * days);
+      if (state.from) state.from = addDays(state.from, step * days);
+    }
     draw();
   }
+
+  function show(view) {
+    state.view = view;
+    state.from = state.day;
+    draw();
+  }
+
+  // 1 to 9 show that many days from the chosen day, W the week and M the month (1.0.11). Not while
+  // typing, and not under a dialog or a menu.
+  function viewKeys(event) {
+    if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!page.offsetParent || event.target.closest?.("input, textarea, select, [contenteditable='true'], [role='menu']")) return;
+    if (document.querySelector("dialog[open], [role='menu']:not([hidden])")) return;
+    const view = /^[1-9]$/.test(event.key) ? Number(event.key) : { w: "week", m: "month" }[event.key.toLowerCase()];
+    if (!view) return;
+    event.preventDefault();
+    show(view);
+  }
+  document.addEventListener("keydown", viewKeys);
 
   function pick(date) {
     state.day = date;
@@ -392,7 +424,10 @@ export function openCalendar(page, editor, api, state) {
   function dayCell(date, onDay, bars = null) {
     const cell = button("", () => pick(date), "cal-day");
     cell.dataset.date = date;
-    if (date === today) cell.classList.add("is-today");
+    if (date === today) {
+      cell.classList.add("is-today");
+      cell.setAttribute("aria-current", "date");
+    }
     if (date === state.day) cell.classList.add("is-chosen");
     if (state.view === "month" && date.slice(0, 7) !== state.day.slice(0, 7)) cell.classList.add("is-outside");
     cell.setAttribute("aria-pressed", String(date === state.day));
@@ -441,8 +476,8 @@ export function openCalendar(page, editor, api, state) {
   }
 
   function grid(byDate) {
-    const box = make("div", `cal-grid cal-${state.view}`);
-    const weeks = state.view === "month" ? monthWeeks(state.day) : [weekOf(state.day)];
+    const box = make("div", `cal-grid cal-${state.view === "month" ? "month" : "week"}`);
+    const weeks = state.view === "month" ? monthWeeks(state.day) : [daysInRow()];
     if (state.view === "month") for (const date of weeks[0]) box.append(make("span", "cal-weekday", say(date, { weekday: "short" })));
     // Bars over several days only where the days are wide enough for titles.
     const keys = state.view === "month" && !narrow ? multiDayKeys(weeks.flat(), byDate) : new Set();
@@ -617,8 +652,9 @@ export function openCalendar(page, editor, api, state) {
   }
 
   function weekGrid(byDate) {
-    const days = weekOf(state.day);
+    const days = daysInRow();
     const box = make("div", "wk");
+    box.style.setProperty("--days", String(days.length));
     const heads = make("div", "wk-row wk-heads");
     const whole = make("div", "wk-row wk-allday");
     heads.append(make("span"));
@@ -629,7 +665,10 @@ export function openCalendar(page, editor, api, state) {
       head.dataset.date = date;
       head.setAttribute("aria-label", longDay(date));
       head.setAttribute("aria-pressed", String(date === state.day));
-      if (date === today) head.classList.add("is-today");
+      if (date === today) {
+        head.classList.add("is-today");
+        head.setAttribute("aria-current", "date");
+      }
       head.append(make("span", "wk-weekday", say(date, { weekday: "short" })), make("span", "wk-number", String(Number(date.slice(8)))));
       heads.append(head);
       const cell = make("div", "wk-allday-cell");
@@ -692,27 +731,27 @@ export function openCalendar(page, editor, api, state) {
     if (closed) return;
     const byDate = new Map();
     // Only the days on screen are worked out: a repeating event has no last day.
-    const days = state.view === "month" ? monthWeeks(state.day).flat() : weekOf(state.day);
+    const days = state.view === "month" ? monthWeeks(state.day).flat() : daysInRow();
     for (const event of occurrences(afterChange(), days[0], days.at(-1))) byDate.set(event.date, [...(byDate.get(event.date) || []), event]);
-    const week = weekOf(state.day);
-    const range = `${say(week[0], { day: "numeric", month: "short" })} – ${say(week[6], { day: "numeric", month: "short", year: "numeric" })}`;
-    const heading = state.view === "month" ? say(state.day, { month: "long", year: "numeric" }) : regionalNow().weekNumbers ? `${range} (${t.weekHeading.replace("{n}", String(isoWeekNumber(week[0])))})` : range;
+    const several = typeof state.view === "number";
+    const range = days.length === 1 ? longDay(days[0]) : `${say(days[0], { day: "numeric", month: "short" })} – ${say(days.at(-1), { day: "numeric", month: "short", year: "numeric" })}`;
+    const heading = state.view === "month" ? say(state.day, { month: "long", year: "numeric" }) : regionalNow().weekNumbers && !several ? `${range} (${t.weekHeading.replace("{n}", String(isoWeekNumber(days[0])))})` : range;
     narrow = isNarrow();
-    const hours = state.view === "week" && !narrow;
+    const hours = state.view !== "month" && !narrow;
 
     const head = make("div", "cal-head");
     const turns = make("div", "cal-turns");
     turns.append(
       button(t.today, () => pick(today)),
-      iconButton("arrowLeft", state.view === "month" ? t.previousMonth : t.previousWeek, () => move(-1)),
-      iconButton("arrowRight", state.view === "month" ? t.nextMonth : t.nextWeek, () => move(1)),
+      iconButton("arrowLeft", state.view === "month" ? t.previousMonth : several ? t.previousDays : t.previousWeek, () => move(-1)),
+      iconButton("arrowRight", state.view === "month" ? t.nextMonth : several ? t.nextDays : t.nextWeek, () => move(1)),
     );
     const switcher = make("div", "mode-switch");
-    for (const view of ["month", "week"]) {
-      const option = button(t[view], () => {
-        state.view = view;
-        draw();
-      }, "mode-option");
+    // A number of days has a place here only while it is shown: it is chosen with a key.
+    for (const view of ["month", "week", ...(several ? [state.view] : [])]) {
+      const name = typeof view === "string" ? t[view] : view === 1 ? t.oneDay : t.days.replace("{n}", String(view));
+      const option = button(name, () => show(view), "mode-option");
+      if (typeof view === "string") option.title = t.viewKey[view];
       option.setAttribute("aria-checked", String(state.view === view));
       option.setAttribute("role", "radio");
       switcher.append(option);
@@ -743,6 +782,7 @@ export function openCalendar(page, editor, api, state) {
     page.replaceChildren(...parts);
     const scroll = page.querySelector(".wk-scroll");
     if (scroll) scroll.scrollTop = scrolled;
+    fitHeads();
     focusButton(focused);
     // A tall cell shows more than two events: the room is measured once the cells are on screen,
     // and the month is drawn again when that changes the count.
@@ -751,6 +791,13 @@ export function openCalendar(page, editor, api, state) {
       perDay = room;
       draw();
     }
+  }
+
+  // Only the hours have a scrollbar. The rows above them leave the same room free, or their lines drift
+  // away from the columns. Measured, because scrollbar-gutter does not do this in Linux's web view.
+  function fitHeads() {
+    const scroll = page.querySelector(".wk-scroll");
+    if (scroll) scroll.parentElement.style.setProperty("--bar", `${scroll.offsetWidth - scroll.clientWidth}px`);
   }
 
   // How many event lines a cell of the month has room for, one line kept for "+n". Null when
@@ -775,6 +822,7 @@ export function openCalendar(page, editor, api, state) {
   const watcher = new ResizeObserver(() => {
     const room = monthCapacity();
     if (isNarrow() !== narrow || (room && room !== perDay)) draw();
+    else fitHeads();
   });
   draw();
   watcher.observe(page);
@@ -798,6 +846,7 @@ export function openCalendar(page, editor, api, state) {
     importCalendar: () => openSubscriptions(editor, api, () => void reload()),
     close() {
       closed = true;
+      document.removeEventListener("keydown", viewKeys);
       clearInterval(timer);
       watcher.disconnect();
       stopSwipe();
