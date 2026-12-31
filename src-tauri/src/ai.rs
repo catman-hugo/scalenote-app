@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use scalenote_core::ai::{self as core, chat, download, hardware, hub, notes, runtime};
+use scalenote_core::ai::{self as core, chat, download, hardware, hub, notes, own, runtime};
 use scalenote_core::logger::Level;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -107,6 +107,8 @@ pub struct ModelReply {
     gpu_file: bool,
     /// A phone model that takes pictures without a second file.
     sees: bool,
+    /// A file of the person's own (own.rs).
+    own: bool,
 }
 
 #[derive(Serialize)]
@@ -133,7 +135,7 @@ pub async fn ai_status(app: AppHandle, state: State<'_, AppState>, ai: State<'_,
     let data_dir = state.data_dir.clone();
     blocking(move || {
         let models_folder = root.join("models");
-        let list = hub::with_installed(core::catalog(), &models_folder);
+        let list = own::with_own(hub::with_installed(core::catalog(), &models_folder), &models_folder);
         let chosen = hub::installed(&models_folder);
         let engine = list.engine.as_ref().map(|e| engine_folder(&root, e));
         let _ = std::fs::create_dir_all(&root);
@@ -172,6 +174,7 @@ pub async fn ai_status(app: AppHandle, state: State<'_, AppState>, ai: State<'_,
                     verdict: judge(needed).code(),
                     needed_vision,
                     verdict_vision: judge(needed_vision).code(),
+                    own: own::is_own(&models_folder, &m.id),
                     repo: chosen.iter().find(|c| c.model.id == m.id).map(|c| c.repo.clone()).unwrap_or_default(),
                 }
             })
@@ -215,11 +218,15 @@ pub async fn ai_download(model: String, vision: bool, app: AppHandle, state: Sta
         if let Some(chosen) = hub::installed(&models).into_iter().find(|c| c.model.id == model) {
             let base = hub::download_base(&chosen.repo, &chosen.revision);
             let saved = sign_in(&app, &data_dir);
-            return install(&app, &turn, &root, &chosen.model, vision, &base, 0, saved.as_ref().map(|s| s.1.as_str()));
+            return install(&app, &turn, &root, &files_of(&chosen.model, vision), &base, 0, saved.as_ref().map(|s| s.1.as_str()));
+        }
+        // The person's own file is here already; only the engine can be missing.
+        if own::is_own(&models, &model) {
+            return install(&app, &turn, &root, &[], "", 0, None);
         }
         let entry = list.model(&model).ok_or_else(|| "ai_bad_request".to_string())?;
         let base = format!("{}{}/", core::DOWNLOAD_BASE, list.release);
-        install(&app, &turn, &root, entry, vision, &base, list.part_size, None)
+        install(&app, &turn, &root, &files_of(entry, vision), &base, list.part_size, None)
     })
     .await?;
     if let Err(error) = &result {
@@ -228,8 +235,12 @@ pub async fn ai_download(model: String, vision: bool, app: AppHandle, state: Sta
     result
 }
 
-/// Fetches the engine when it is missing, then the model's files from `base`.
-fn install(app: &AppHandle, turn: &Turn, root: &std::path::Path, entry: &core::Model, vision: bool, base: &str, part_size: u64, token: Option<&str>) -> Result<(), String> {
+fn files_of(entry: &core::Model, vision: bool) -> Vec<core::FileSpec> {
+    std::iter::once(entry.file.clone()).chain(entry.vision.clone().filter(|_| vision)).collect()
+}
+
+/// Fetches the engine when it is missing, then `files` from `base`.
+fn install(app: &AppHandle, turn: &Turn, root: &std::path::Path, files: &[core::FileSpec], base: &str, part_size: u64, token: Option<&str>) -> Result<(), String> {
     let list = core::catalog();
     if !core::supported() {
         return Err("ai_unsupported".to_string());
@@ -238,10 +249,6 @@ fn install(app: &AppHandle, turn: &Turn, root: &std::path::Path, entry: &core::M
     // Only computers download an engine.
     let engine = list.engine.clone().map(|e| (engine_folder(root, &e), e));
     let engine = engine.filter(|(target, _)| !runtime::server_path(target).is_file());
-    let mut files = vec![entry.file.clone()];
-    if vision {
-        files.extend(entry.vision.clone());
-    }
     let total: u64 = files.iter().map(|f| f.size).sum::<u64>() + engine.as_ref().map(|(_, e)| e.size).unwrap_or(0);
     let missing: u64 = files.iter().filter(|f| !download::present(&models, f)).map(|f| f.size).sum();
     std::fs::create_dir_all(root).map_err(|_| "ai_disk".to_string())?;
@@ -276,7 +283,7 @@ fn install(app: &AppHandle, turn: &Turn, root: &std::path::Path, entry: &core::M
         let _ = std::fs::remove_dir_all(&archives);
         before = engine.size;
     }
-    for file in &files {
+    for file in files {
         download::fetch(base, &models, file, part_size, true, stop, &mut |n| report(before, n), token).map_err(code)?;
         before += file.size;
     }
@@ -409,7 +416,7 @@ pub async fn ai_download_hf(repo: String, path: String, vision: bool, app: AppHa
         let chosen = hub::choose(&found, &path, vision).ok_or_else(|| "ai_bad_request".to_string())?;
         hub::remember(&root.join("models"), &chosen).map_err(|_| "ai_disk".to_string())?;
         let base = hub::download_base(&chosen.repo, &chosen.revision);
-        install(&app, &turn, &root, &chosen.model, vision, &base, 0, token)?;
+        install(&app, &turn, &root, &files_of(&chosen.model, vision), &base, 0, token)?;
         Ok(chosen.model.id)
     })
     .await?;
@@ -419,9 +426,11 @@ pub async fn ai_download_hf(repo: String, path: String, vision: bool, app: AppHa
     result
 }
 
-/// Takes a model file (or the engine archive) the person already has.
+/// Takes a file the person already has: the engine archive or a file of the built-in list (checked by
+/// its fingerprint), or any other `.gguf` model (own.rs), which is used where it is unless `keep_copy`.
+/// Returns the id of a model of one's own.
 #[tauri::command]
-pub async fn ai_import(path: String, state: State<'_, AppState>, ai: State<'_, AiState>) -> Result<(), String> {
+pub async fn ai_import(path: String, keep_copy: bool, state: State<'_, AppState>, ai: State<'_, AiState>) -> Result<Option<String>, String> {
     lock::refuse_if_locked(&state)?;
     let turn = take_turn(&ai)?;
     let root = folder(&state);
@@ -433,13 +442,31 @@ pub async fn ai_import(path: String, state: State<'_, AppState>, ai: State<'_, A
             if let Ok(found) = download::import(&source, &root.join("downloads"), &[engine], stop) {
                 runtime::unpack(&root.join("downloads").join(&found.name), &engine_folder(&root, engine)).map_err(|_| "ai_engine".to_string())?;
                 let _ = std::fs::remove_dir_all(root.join("downloads"));
-                return Ok(());
+                return Ok(None);
             }
         }
         let files: Vec<&core::FileSpec> = list.models.iter().flat_map(|m| std::iter::once(&m.file).chain(m.vision.iter())).collect();
-        download::import(&source, &root.join("models"), &files, stop).map(|_| ()).map_err(|f| f.code().to_string())
+        match download::import(&source, &root.join("models"), &files, stop) {
+            Err(download::Failure::Wrong) if !cfg!(target_os = "android") => own::add(&root.join("models"), &source, keep_copy, stop).map(Some),
+            other => other.map(|_| None),
+        }
+        .map_err(|f| f.code().to_string())
     })
     .await?
+}
+
+/// Gives a model of one's own the file for seeing pictures.
+#[tauri::command]
+pub async fn ai_own_eyes(model: String, path: String, state: State<'_, AppState>) -> Result<(), String> {
+    lock::refuse_if_locked(&state)?;
+    let models = folder(&state).join("models");
+    blocking(move || own::add_eyes(&models, &model, &PathBuf::from(path)).map_err(|f| f.code().to_string())).await?
+}
+
+#[tauri::command]
+pub fn ai_own_rename(model: String, name: String, state: State<AppState>) -> Result<(), String> {
+    lock::refuse_if_locked(&state)?;
+    own::rename(&folder(&state).join("models"), &model, &name).map_err(|f| f.code().to_string())
 }
 
 #[tauri::command]
@@ -449,12 +476,16 @@ pub async fn ai_remove(model: String, state: State<'_, AppState>, ai: State<'_, 
     let root = folder(&state);
     blocking(move || {
         let models = root.join("models");
-        let list = hub::with_installed(core::catalog(), &models);
+        let list = own::with_own(hub::with_installed(core::catalog(), &models), &models);
         let entry = list.model(&model).ok_or_else(|| "ai_bad_request".to_string())?;
         if let Ok(mut running) = turn.0.running.lock() {
             if running.as_ref().is_some_and(|r| r.model == model) {
                 *running = None;
             }
+        }
+        // Never the general way for one's own: its files may lie anywhere on this computer.
+        if own::is_own(&models, &model) {
+            return own::forget(&models, &model).map_err(|f| f.code().to_string());
         }
         for file in std::iter::once(&entry.file).chain(entry.vision.iter()) {
             download::remove(&models, file);
@@ -554,7 +585,7 @@ pub async fn ai_ask(
     let root = folder(&state);
     let result = blocking(move || {
         let models = root.join("models");
-        let list = hub::with_installed(core::catalog(), &models);
+        let list = own::with_own(hub::with_installed(core::catalog(), &models), &models);
         let engine = list.engine.clone().ok_or_else(|| "ai_unsupported".to_string())?;
         let entry = list.model(&model).ok_or_else(|| "ai_bad_request".to_string())?;
         let eyes = if vision { entry.vision.as_ref().filter(|f| download::present(&models, f)) } else { None };
