@@ -13314,7 +13314,7 @@ await test("calendar: add an event with a link that gives it its colour, overrid
   await page.mouse.click(5, 5);
   assert.equal(await page.isVisible("#eventBox"), false);
   await page.click("#calendarPage .cal-event-main", { modifiers: ["Shift"] });
-  await page.click("#eventBox [aria-label='Delete']");
+  await page.click("#eventBox .ev-delete");
   await page.waitForFunction(() => /Nothing on this day/.test(document.getElementById("calendarPage").textContent));
   assert.ok(!("Calendar/Exam cells.md" in (await files(page))));
 }, { settings: calendarUser(), folderIcons: { Biology: { style: "folder", colour: "green" } }, folders: ["Biology"], files: { "Biology/Cells.md": "Cells\n" } });
@@ -13480,12 +13480,12 @@ await test("calendar: a repeating event, changed and deleted for one day or ever
   assert.match((await files(page))["Calendar/Lecture.md"], /color: red/);
   // One day deleted, then all of it.
   await blocks.first().click();
-  await page.click("#eventBox [aria-label='Delete']");
+  await page.click("#eventBox .ev-delete");
   await page.waitForFunction(() => !document.querySelector("#calendarPage .wk-event"));
   await next();
   await blocks.first().click();
   await page.check("#eventBox [value='all']");
-  await page.click("#eventBox [aria-label='Delete']");
+  await page.click("#eventBox .ev-delete");
   await page.waitForFunction(() => !window.__mock.files.has("Calendar/Lecture.md"));
 }, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${new Date().toLocaleDateString("sv-SE")}\nstart: "08:00"\n---\n` } });
 
@@ -13797,7 +13797,7 @@ await test("calendar: this and later days of a repeating event, changed and then
   await next();
   await blocks.first().click();
   await page.check("#eventBox [value='after']");
-  await page.click("#eventBox [aria-label='Delete']");
+  await page.click("#eventBox .ev-delete");
   await page.waitForFunction(() => !document.querySelector("#calendarPage .wk-event"));
   await next();
   assert.equal(await blocks.count(), 0);

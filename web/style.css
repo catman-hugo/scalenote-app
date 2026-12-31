@@ -2930,7 +2930,7 @@ textarea.ev-field { width: 100%; resize: vertical; }
 .ev-day[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
 /* Save stays in reach when the box is taller than the window and scrolls. */
 .ev-actions { display: flex; justify-content: flex-end; gap: var(--space-2); position: sticky; bottom: calc(-1 * var(--space-4)); margin-bottom: calc(-1 * var(--space-4)); padding: var(--space-2) 0 var(--space-4); background: var(--bg); }
-.ev-actions .icon-button { margin-right: auto; }
+.ev-delete { display: flex; align-items: center; gap: var(--space-2); margin-right: auto; }
 
 /* In a narrow page the chosen day goes under the grid, and the page scrolls as a whole. */
 @container calendar (max-width: 720px) {

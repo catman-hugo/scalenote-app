@@ -659,7 +659,14 @@ export function openEventBox(dialog, api, { event, draft, anchor, calendars, don
   colourHead.append(make("span", "", t.colour), colourNote);
 
   const actions = make("div", "ev-actions");
-  if (event) actions.append(iconButton("trash", t.delete, () => run(() => api.remove(event, only()))));
+  if (event) {
+    // With its name on it and in the colour of deleting: a loose bin was too easy to overlook.
+    const remove = make("button", "danger ev-delete");
+    remove.type = "button";
+    remove.append(icon("trash"), make("span", "", t.delete));
+    remove.addEventListener("click", () => run(() => api.remove(event, only())));
+    actions.append(remove);
+  }
   const ok = make("button", "primary", t.save);
   ok.type = "submit";
   actions.append(ok);
