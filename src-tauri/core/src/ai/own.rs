@@ -281,7 +281,8 @@ mod tests {
         assert_eq!(add(&models, &source, false, &go), Ok(id.clone()), "the same file is not listed twice");
         let model = with_own(empty(), &models).model(&id).expect("listed").clone();
         assert_eq!((model.label.as_str(), model.file.size), ("Tiny Model-Q4_K_M", std::fs::metadata(&source).expect("size").len()));
-        assert_eq!(models.join(&model.file.name), source);
+        // The temporary folder has Windows' `\\?\` in front, which is taken off when a file is added.
+        assert_eq!(models.join(&model.file.name), plain_path(&source));
         assert!(present(&models, &model.file) && is_own(&models, &id));
         rename(&models, &id, "  My model\n ").expect("renamed");
         assert_eq!(with_own(empty(), &models).models[0].label, "My model");
