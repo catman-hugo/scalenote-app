@@ -2,7 +2,7 @@
 // downloading and drawing are given to it, so it can be tried without a window.
 
 import { strings } from "../strings.js";
-import { gigabytes, buildMessages } from "./rules.js";
+import { gigabytes, buildMessages, hasMaterial } from "./rules.js";
 import { mark, PARTS, totals } from "./testquestions.js";
 
 const t = strings.assistant;
@@ -16,8 +16,8 @@ export const EVERYDAY = { id: "", name: w.everyday, parts: PARTS.map((p) => ({ .
 
 /** What is sent for a question: the same as the panel sends for it. `history` is what was said before it. */
 export function requestFor(question, { pictures = [], think = false, asked = question.question, history = [] } = {}) {
-  const system = [question.change ? `${t.system} ${t.systemChange} ${t.systemShape}` : t.system, question.tutor && t.systemTutor, question.cards && t.systemCards].filter(Boolean).join("\n\n");
   const context = { title: question.title, page: question.page, images: pictures };
+  const system = [question.change ? `${t.system} ${t.systemChange} ${t.systemShape}` : hasMaterial(context) ? t.system : t.systemPlain, question.tutor && t.systemTutor, question.cards && t.systemCards].filter(Boolean).join("\n\n");
   return { vision: pictures.length > 0, think, propose: Boolean(question.change), messages: buildMessages({ system, question: asked, history, context }).messages };
 }
 
