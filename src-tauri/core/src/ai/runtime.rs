@@ -214,24 +214,61 @@ pub struct Answer {
 
 /// Sends `request` (the JSON of a chat request) and reads the answer as it is written.
 /// `piece` hears each new bit: (is it thinking, text).
+///
+/// The engine cannot hold every model to a fixed shape of answer (EuroLLM's word list makes it refuse).
+/// Such a request is sent once more without it: the model was also told the shape in words.
 pub fn ask(address: &(String, String), request: &Value, stop: &AtomicBool, piece: &mut dyn FnMut(bool, &str)) -> Result<Answer, &'static str> {
+    match send(address, request, stop, piece) {
+        Err(Refused::Shape) => {
+            let mut free = request.clone();
+            if let Some(fields) = free.as_object_mut() {
+                fields.remove("response_format");
+            }
+            send(address, &free, stop, piece).map_err(Refused::code)
+        }
+        other => other.map_err(Refused::code),
+    }
+}
+
+enum Refused {
+    Shape,
+    Code(&'static str),
+}
+
+impl Refused {
+    fn code(self) -> &'static str {
+        match self {
+            Refused::Shape => "ai_engine",
+            Refused::Code(code) => code,
+        }
+    }
+}
+
+fn send(address: &(String, String), request: &Value, stop: &AtomicBool, piece: &mut dyn FnMut(bool, &str)) -> Result<Answer, Refused> {
     let body = request.to_string();
     if body.len() > MAX_REQUEST_BYTES {
-        return Err("ai_too_long");
+        return Err(Refused::Code("ai_too_long"));
     }
     let response = local_agent(None)
         .post(&address.0)
         .header("Authorization", format!("Bearer {}", address.1))
         .header("Content-Type", "application/json")
         .send(body)
-        .map_err(|_| "ai_engine")?;
+        .map_err(|_| Refused::Code("ai_engine"))?;
     match response.status().as_u16() {
         200 => {}
-        // The engine answers 400 when the text does not fit in what the model can hold.
-        400 => return Err("ai_too_long"),
-        _ => return Err("ai_engine"),
+        400 => {
+            let mut why = String::new();
+            let _ = response.into_body().into_reader().take(64 * 1024).read_to_string(&mut why);
+            // The text does not fit in what the model can hold.
+            if why.contains("exceed_context_size") {
+                return Err(Refused::Code("ai_too_long"));
+            }
+            return Err(if request.get("response_format").is_some() { Refused::Shape } else { Refused::Code("ai_engine") });
+        }
+        _ => return Err(Refused::Code("ai_engine")),
     }
-    read_stream(response.into_body().into_reader(), stop, piece)
+    read_stream(response.into_body().into_reader(), stop, piece).map_err(Refused::Code)
 }
 
 /// Reads the engine's event stream: lines of `data: {json}`, ended by `data: [DONE]`.
@@ -290,6 +327,53 @@ mod tests {
         let answer = read_stream(stream.as_bytes(), &AtomicBool::new(false), &mut |thinking, text| heard.push((thinking, text.to_string()))).expect("answer");
         assert_eq!(answer, Answer { text: "Hello".into(), speed: 12.5, cut_off: true });
         assert_eq!(heard, vec![(true, "hm".into()), (false, "Hel".into()), (false, "lo".into())]);
+    }
+
+    /// An engine that says what `answer` says to each request it gets, one after another.
+    fn engine(answers: Vec<(&'static str, &'static str)>) -> ((String, String), std::thread::JoinHandle<Vec<String>>) {
+        use std::io::Write;
+        let listener = TcpListener::bind("127.0.0.1:0").expect("port");
+        let address = format!("http://{}/v1/chat/completions", listener.local_addr().expect("address"));
+        let heard = std::thread::spawn(move || {
+            let mut bodies = Vec::new();
+            for (status, text) in answers {
+                let (mut stream, _) = listener.accept().expect("request");
+                let mut reader = BufReader::new(stream.try_clone().expect("stream"));
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).expect("line");
+                    if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+                        length = n.trim().parse().expect("length");
+                    }
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).expect("body");
+                bodies.push(String::from_utf8(body).expect("text"));
+                write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len()).expect("answer");
+            }
+            bodies
+        });
+        ((address, "key".into()), heard)
+    }
+
+    #[test]
+    fn a_model_that_cannot_be_held_to_a_shape_is_asked_without_it() {
+        let refused = r#"{"error":{"code":400,"message":"Failed to initialize samplers: std::exception","type":"invalid_request_error"}}"#;
+        let request = serde_json::json!({"messages": [], "response_format": {"type": "json_schema"}});
+        let (address, heard) = engine(vec![("400 Bad Request", refused), ("200 OK", "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\ndata: [DONE]\n\n")]);
+        let answer = ask(&address, &request, &AtomicBool::new(false), &mut |_, _| {}).expect("answer");
+        assert_eq!(answer.text, "Hi");
+        let bodies = heard.join().expect("heard");
+        assert!(bodies[0].contains("response_format") && !bodies[1].contains("response_format"));
+        // Without a shape there is nothing to leave out, and it is not a matter of length.
+        let (address, _heard) = engine(vec![("400 Bad Request", refused)]);
+        assert_eq!(ask(&address, &serde_json::json!({"messages": []}), &AtomicBool::new(false), &mut |_, _| {}), Err("ai_engine"));
+        let (address, _heard) = engine(vec![("400 Bad Request", r#"{"error":{"type":"exceed_context_size_error"}}"#)]);
+        assert_eq!(ask(&address, &request, &AtomicBool::new(false), &mut |_, _| {}), Err("ai_too_long"));
     }
 
     #[test]
