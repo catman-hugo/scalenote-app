@@ -189,7 +189,19 @@ export function readCards(answer) {
     cards.push({ question, answer: reply });
     if (cards.length === MAX_PROPOSED_CARDS) break;
   }
-  return cards;
+  return cards.length ? cards : withoutColons(String(answer));
+}
+
+// Small models forget the two colons and write "What is a cuticle? A waxy layer." Read only when there is
+// not one real card and at least three lines look like that, so an ordinary answer never becomes cards.
+function withoutColons(answer) {
+  const cards = [];
+  for (const raw of answer.split(/\r?\n/)) {
+    const line = raw.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/\*\*/g, "").trim();
+    const parts = /^([^?]{5,300}\?)\s*(?:[-–—:]\s*)?(\S.{0,299})$/.exec(line);
+    if (parts && !parts[2].includes("?")) cards.push({ question: parts[1].trim(), answer: parts[2].trim() });
+  }
+  return cards.length >= 3 ? cards.slice(0, MAX_PROPOSED_CARDS) : [];
 }
 
 // Takes the "REMEMBER: ..." lines out of an answer. They are only offers: nothing is saved
