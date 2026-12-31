@@ -449,6 +449,12 @@ export function createModels(deps, changed) {
       await load();
       draw();
     },
+    // Something else downloaded a model.
+    async refresh() {
+      await load();
+      draw();
+      changed();
+    },
     // Another folder or the app lock.
     reset() {
       found = null;

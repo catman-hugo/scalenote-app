@@ -8,6 +8,7 @@
 import { backend, BackendError } from "../backend.js";
 import { strings } from "../strings.js";
 import { icon } from "../icons.js";
+import { createModelTest } from "./testview.js";
 import { createModels } from "./models.js";
 import { showMarkdown } from "./markdown.js";
 import { askPhone, cancelPhone, phoneOff } from "./phone.js";
@@ -114,6 +115,8 @@ export function createAssistant(deps) {
     history = [];
     if (!panel.hidden && !busy) void refresh();
   });
+
+  const test = createModelTest(deps, () => void models.refresh());
 
   // ---------- asking ----------
 
@@ -453,7 +456,12 @@ export function createAssistant(deps) {
   }
 
   return {
-    mountModels: (element) => models.mount(element),
+    async mountModels(element) {
+      const list = make("div");
+      const testing = make("div", "ai-test");
+      element.replaceChildren(list, testing);
+      await Promise.all([models.mount(list), test.mount(testing)]);
+    },
     // Another folder, or the app lock: nothing of the old pages stays on the screen.
     reset() {
       cancel();
@@ -468,6 +476,7 @@ export function createAssistant(deps) {
     destroy() {
       closed = true;
       models.destroy();
+      test.destroy();
       for (const stop of listening) Promise.resolve(stop).then((off) => typeof off === "function" && off());
       open.remove();
       panel.remove();
