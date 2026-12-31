@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildMessages, pickModels, downloadMeter, drawingBounds, pictureAddresses, readProposal, suggestModels, TEXT_BUDGET, addMemoryLines, readCards, takeMemories } from "../web/ai/rules.js";
+import { buildMessages, pickModels, downloadMeter, drawingBounds, pictureAddresses, readProposal, suggestModels, TEXT_BUDGET, addMemoryLines, readCards, takeMemories, hasMaterial } from "../web/ai/rules.js";
 
 const model = (id, languages, size, vision_size, verdict, think = true) => ({ id, languages, size, vision_size, verdict, verdict_vision: verdict, needed: size, needed_vision: size + vision_size, think });
 const models = [model("small", "both", 1, 1, "good"), model("large", "both", 5, 1, "good"), model("nl", "nl", 2, 0, "good", false), model("huge", "both", 9, 1, "cannot"), model("slow", "both", 6, 0, "slow")];
@@ -100,4 +100,23 @@ test("a few models are picked by what they are for, and only ones that run well"
   // Nothing runs well: the smallest is still offered. No models: nothing.
   assert.deepEqual(picked(list.map((x) => ({ ...x, verdict: "cannot", verdict_vision: "cannot" }))), ["only:tiny"]);
   assert.deepEqual(pickModels([]), []);
+});
+
+test("cards of a small model that forgot the two colons are still read, an ordinary answer is not", () => {
+  const cards = readCards("1. What are stomata? Small openings.\n2. What is the cuticle? - A waxy layer.\n**Where is the xylem?** In the veins.");
+  assert.deepEqual(cards.map((c) => c.answer), ["Small openings.", "A waxy layer.", "In the veins."]);
+  assert.equal(cards[2].question, "Where is the xylem?");
+  assert.deepEqual(readCards("Do you mean the leaf? It has stomata.\nShall I go on?"), []);
+  // One real card is enough to go by the real shape.
+  assert.equal(readCards("A? :: B\nWhat is it? Long.\nWho is it? Me.\nWhere is it? Here.").length, 1);
+});
+
+test("two colons without spaces still make a card, code with two colons does not", () => {
+  assert.deepEqual(readCards("What is the waxy layer?::The cuticle\nHoeveel holten heeft het hart:: vier"), [{ question: "What is the waxy layer?", answer: "The cuticle" }, { question: "Hoeveel holten heeft het hart", answer: "vier" }]);
+  assert.deepEqual(readCards("Use std::vector here."), []);
+});
+
+test("the instructions only speak of the notes when something of them is sent", () => {
+  assert.equal(hasMaterial({ images: [], page: "  ", related: [] }), false);
+  for (const context of [{ page: "x" }, { images: ["data:"] }, { related: [{}] }, { slideText: "x" }, { drawingNotes: "x" }]) assert.equal(hasMaterial(context), true);
 });
