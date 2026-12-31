@@ -4338,7 +4338,7 @@ function wireEvents() {
   // Settings and What's new can be closed by clicking outside the box (or Escape, or Close).
   // The first-run screens cannot: they need an answer.
   // The phone's back gesture closes these the way Escape does. The first-run screens are left out.
-  for (const id of ["settings", "whatsnew", "trash", "tags", "historyBox", "palette", "pdfBox", "templateBox", "eventBox", "statsBox", "graphBox", "importBox"]) closeOnBack(el(id));
+  for (const id of ["settings", "whatsnew", "trash", "tags", "historyBox", "palette", "pdfBox", "templateBox", "eventBox", "statsBox", "graphBox", "importBox", "themeBox"]) closeOnBack(el(id));
   for (const id of ["settings", "whatsnew", "trash", "tags", "palette", "templateBox"]) {
     const dialog = el(id);
     dialog.addEventListener("click", (event) => {
