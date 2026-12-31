@@ -1068,6 +1068,46 @@ async fn offline_set(path: String, kinds: Option<String>, state: State<'_, AppSt
         .map_err(|error| sync_failed(&state.logger, "offline choice", error))
 }
 
+/// What changed choices would free and bring, before anything is done (Settings, Storage, 1.0.10).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct KeepPreviewReply {
+    free_files: usize,
+    free_bytes: u64,
+    stays: usize,
+    bring_files: usize,
+    bring_bytes: u64,
+}
+
+/// One changed choice as the window sends it; without `kinds` it follows the folder above again.
+#[derive(serde::Deserialize)]
+struct KeepChange {
+    path: String,
+    kinds: Option<String>,
+}
+
+fn keep_changes(changes: Vec<KeepChange>) -> Vec<(String, Option<String>)> {
+    changes.into_iter().map(|c| (c.path, c.kinds)).collect()
+}
+
+#[tauri::command]
+async fn offline_preview(changes: Vec<KeepChange>, state: State<'_, AppState>) -> Result<KeepPreviewReply, String> {
+    let root = vault_root(&state)?;
+    let result = blocking(move || keep::preview(&root, &keep_changes(changes))).await?;
+    result
+        .map(|p| KeepPreviewReply { free_files: p.free_files, free_bytes: p.free_bytes, stays: p.stays, bring_files: p.bring_files, bring_bytes: p.bring_bytes })
+        .map_err(|error| sync_failed(&state.logger, "offline preview", error))
+}
+
+#[tauri::command]
+async fn offline_set_many(changes: Vec<KeepChange>, state: State<'_, AppState>) -> Result<FreeReply, String> {
+    let root = vault_root(&state)?;
+    let result = blocking(move || keep::set_choices(&root, &keep_changes(changes))).await?;
+    result
+        .map(|r| FreeReply { removed: r.removed.len(), bytes: r.bytes, only_here: r.only_here.len() })
+        .map_err(|error| sync_failed(&state.logger, "offline choices", error))
+}
+
 /// One share as the interface shows it (sync/shares.rs).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1891,6 +1931,8 @@ pub fn run() {
             ai::ai_sign_out,
             ai::ai_repo,
             ai::ai_import,
+            ai::ai_own_eyes,
+            ai::ai_own_rename,
             ai::ai_remove,
             ai::ai_cancel,
             ai::ai_off,
@@ -1920,6 +1962,8 @@ pub fn run() {
             people_nearby,
             offline_get,
             offline_set,
+            offline_preview,
+            offline_set_many,
             offline_fetch,
             open_vault,
             open_default_vault,

@@ -191,6 +191,31 @@ fn freeing_space_removes_only_files_another_device_has_and_they_are_not_deleted_
 }
 
 #[test]
+fn a_preview_says_what_would_go_and_come_without_changing_anything_and_several_choices_are_saved_at_once() {
+    let p = setup("preview");
+    write(&p.vb.0, "Year 1/Old.md", "old words\n");
+    write(&p.vb.0, "Year 2/New.md", "new\n");
+    sync(&p);
+    write(&p.va.0, "Year 1/Mine.md", "only here\n");
+    let change = |path: &str, kinds: Option<&str>| (path.to_string(), kinds.map(str::to_string));
+    let off = [change("Year 1", Some("-"))];
+    let would = keep::preview(&p.va.0, &off).expect("preview");
+    assert_eq!((would.free_files, would.free_bytes, would.stays), (1, 10, 1), "the page only this device has stays");
+    assert_eq!((would.bring_files, would.bring_bytes), (0, 0));
+    assert!(p.va.0.join("Year 1/Old.md").exists() && keep::choices(&p.va.0).is_empty(), "looking changes nothing");
+    // One wrong choice in the list: none of them is saved.
+    assert!(keep::set_choices(&p.va.0, &[change("Year 2", Some("t")), change("Year 1", Some("x"))]).is_err());
+    assert!(keep::preview(&p.va.0, &[change("../out", Some("t"))]).is_err());
+    assert!(keep::choices(&p.va.0).is_empty());
+    let freed = keep::set_choices(&p.va.0, &off).expect("save");
+    assert_eq!((freed.removed, freed.bytes, freed.only_here), (vec!["Year 1/Old.md".to_string()], 10, vec!["Year 1/Mine.md".to_string()]));
+    sync(&p);
+    // Keeping it again brings the page that is only on the other device now.
+    let back = keep::preview(&p.va.0, &[change("Year 1", None)]).expect("preview back");
+    assert_eq!((back.bring_files, back.bring_bytes, back.free_files), (1, 10, 0));
+}
+
+#[test]
 fn a_file_changed_since_the_last_sync_is_never_freed() {
     let p = setup("changed");
     write(&p.vb.0, "Home/Shopping.md", "milk");

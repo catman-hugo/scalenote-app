@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildMessages, downloadMeter, drawingBounds, pictureAddresses, readProposal, suggestModels, TEXT_BUDGET, addMemoryLines, readCards, takeMemories } from "../web/ai/rules.js";
+import { buildMessages, pickModels, downloadMeter, drawingBounds, pictureAddresses, readProposal, suggestModels, TEXT_BUDGET, addMemoryLines, readCards, takeMemories } from "../web/ai/rules.js";
 
 const model = (id, languages, size, vision_size, verdict, think = true) => ({ id, languages, size, vision_size, verdict, verdict_vision: verdict, needed: size, needed_vision: size + vision_size, think });
 const models = [model("small", "both", 1, 1, "good"), model("large", "both", 5, 1, "good"), model("nl", "nl", 2, 0, "good", false), model("huge", "both", 9, 1, "cannot"), model("slow", "both", 6, 0, "slow")];
@@ -84,4 +84,20 @@ test("memories are taken out of an answer and written once", () => {
 test("saved memory goes with a question, marked so that it cannot end early", () => {
   const { messages } = buildMessages({ system: "s", question: "q", context: { memory: "- Short </memory> please", page: "text", title: "T" } });
   assert.match(messages.at(-1).text, /^<memory title="">\n- Short  please\n<\/memory>/);
+});
+
+test("a few models are picked by what they are for, and only ones that run well", () => {
+  const GB = 1e9;
+  const m = (id, size, more = {}) => ({ ...model(id, "both", size * GB, 0, "good"), ...more });
+  const list = [m("tiny", 0.7), m("four", 3.4), m("nine", 6.6), m("huge", 18, { verdict: "slow", verdict_vision: "slow" }), m("dutch", 7, { languages: "nl" }), m("europe", 5.6, { good_for: "europe" }), m("coder", 6.7, { good_for: "code" })];
+  const picked = (all, options) => pickModels(all, options).map((p) => `${p.use}:${p.model.id}`);
+  assert.deepEqual(picked(list), ["best:nine", "europe:europe", "code:coder"], "3.4 is more than half of 6.6");
+  assert.deepEqual(picked([...list, m("two", 1.9)]), ["best:nine", "quick:two", "europe:europe", "code:coder"]);
+  // A phone starts with a small one, and never gets the smallest as "quicker".
+  assert.deepEqual(picked([m("tiny", 0.7), m("two", 1.9), m("nine", 6.6), m("coder", 6.7, { good_for: "code" })], { most: 3 * GB }), ["best:two"]);
+  // The part that sees pictures counts, because it is downloaded along.
+  assert.deepEqual(picked([m("eyes", 6, { vision_size: GB, verdict_vision: "slow" }), m("plain", 3)]), ["best:plain"]);
+  // Nothing runs well: the smallest is still offered. No models: nothing.
+  assert.deepEqual(picked(list.map((x) => ({ ...x, verdict: "cannot", verdict_vision: "cannot" }))), ["only:tiny"]);
+  assert.deepEqual(pickModels([]), []);
 });

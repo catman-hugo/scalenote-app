@@ -170,6 +170,7 @@
    "label": "EuroLLM 9B",
    "licence": "Apache-2.0",
    "languages": "both",
+   "goodFor": "europe",
    "think": false,
    "repo": "mradermacher/EuroLLM-9B-Instruct-2512-GGUF",
    "revision": "5138603fccb9dc1f35c25cfd1a4981a78617e9ff",

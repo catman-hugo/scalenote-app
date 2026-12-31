@@ -12,6 +12,26 @@ Alternatives. What was not done, and why.
 Cost. What this gives up, and what it would take to undo it.
 ```
 
+## 2026-12-31: every settings screen is made of the same few parts
+
+Context. Settings had grown one version at a time into long pages, each with its own shape, and the owner found them overwhelming.
+Decision. One row form (name, one grey line, the control at the right) in sections with a heading, made by `web/settingparts.js`. Tabs in four groups. An extra part of the app has one switch on Features, and a tab or a screen of its own only while it is on. What most people never need is folded under Advanced; longer explanations and larger choices open a screen of their own. A new setting should fit this, not add a new shape.
+Alternatives. One long page with a search box: the search was there and did not help. Hiding settings behind an "advanced mode" switch: people would have to know it exists.
+Cost. Some settings are one press further away. A computer closes with a cross at the top right; a phone keeps Close and Back at the bottom right, where the thumb is.
+
+## 2026-12-31: the buttons under the page list are one list
+
+Context. The tools, Settings and the rest were separate rows with uneven widths.
+Decision. One list of equally wide buttons that can be moved, hidden, shown as icons only, and put 1 to 6 to a row. Settings can move but never be hidden. An order that was changed before keeps the look it had; the order everybody started with becomes the new one.
+Cost. The Pen test link left the page list; it is under Settings, Drawing.
+
+## 2026-12-31: a model file of one's own is used where it is, unless a copy is asked for
+
+Context. Only the exact files of ScaleNote's own list were accepted, so a `.gguf` file someone already had was useless.
+Decision. Any `.gguf` file is accepted on a computer. The first choice uses it where it is, because these files are large. ScaleNote remembers its place and never deletes it. The screen says that nobody checked it.
+Alternatives. Always copying: takes the same space twice. Checking files against a list: that is what did not work.
+Cost. A file that is moved must be added again. How well it runs is only an estimate from its size.
+
 ## 2026-12-30: on Android a folder of the person's own is a second copy, not the place ScaleNote works in
 
 Context. On Android the notes are in the app's private storage: other apps cannot use them, and removing the app removes them. The owner wants a folder of one's own, without ever asking for access to all files.

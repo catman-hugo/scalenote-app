@@ -6,16 +6,10 @@
 // choices, and only where another of your devices has the same version. What stays is said.
 
 import { icon } from "./icons.js";
+import { button, make, report as said, row, section } from "./settingparts.js";
 import { strings } from "./strings.js";
 
 const PARTS = ["text", "ink", "pictures", "pdfs", "other"];
-
-function make(tag, className, text) {
-  const element = document.createElement(tag);
-  if (className) element.className = className;
-  if (text !== undefined) element.textContent = text;
-  return element;
-}
 
 const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => (key in values ? String(values[key]) : `{${key}}`));
 
@@ -43,21 +37,21 @@ function rowName(row) {
 }
 
 // One line: name, a bar as wide as its share of the biggest, and the size.
-function usageRow(row, biggest, onOpen) {
-  const total = sum(row.bytes);
+function usageRow(item, biggest, onOpen) {
+  const total = sum(item.bytes);
   const line = make(onOpen ? "button" : "div", "storage-row");
   if (onOpen) {
     line.type = "button";
     line.addEventListener("click", onOpen);
   }
-  line.dataset.path = row.path;
-  line.dataset.kind = row.kind;
-  line.title = partsLine(row.bytes);
+  line.dataset.path = item.path;
+  line.dataset.kind = item.kind;
+  line.title = partsLine(item.bytes);
   const bar = make("span", "storage-bar");
   const fillBar = make("span", "storage-bar-fill");
   fillBar.style.width = `${biggest ? Math.max(1, Math.round((total / biggest) * 100)) : 0}%`;
   bar.append(fillBar);
-  const name = make("span", "storage-name", rowName(row));
+  const name = make("span", "storage-name", rowName(item));
   // A folder with folders inside shows that it opens.
   const more = onOpen ? icon("chevronRight") : make("span");
   more.classList.add("storage-more");
@@ -66,10 +60,10 @@ function usageRow(row, biggest, onOpen) {
 }
 
 /**
- * The rows of the Storage tab. They fill in when the count arrives. `backend` gives
- * storageReport and storageFree; `chooseOffline()` opens the offline choices for the whole folder.
+ * The sections of the Storage tab. They fill in when the count arrives. `backend` gives storageReport
+ * and storageFree; `keepRow` is the row that opens what this device keeps (keepsettings.js).
  */
-export function storageRows({ backend, chooseOffline, logProblem }) {
+export function storageSections({ backend, keepRow, logProblem }) {
   const t = strings.storage;
   const summary = make("p", "storage-total", t.counting);
   summary.id = "storageTotal";
@@ -77,21 +71,12 @@ export function storageRows({ backend, chooseOffline, logProblem }) {
   parts.id = "storageParts";
   const list = make("div", "storage-list");
   list.id = "storageList";
-  const freeHeading = make("h3", "setting-heading", t.freeHeading);
-  const freeText = make("p", "setting-hint");
-  freeText.id = "storageFreeText";
-  const freeButton = make("button", "", t.freeButton);
-  freeButton.type = "button";
-  freeButton.id = "storageFree";
+  const freeButton = button(t.freeButton, () => void free(), { id: "storageFree" });
   freeButton.hidden = true;
-  const chooseButton = make("button", "", t.choose);
-  chooseButton.type = "button";
-  chooseButton.id = "storageChoose";
-  chooseButton.addEventListener("click", chooseOffline);
-  const result = make("p", "setting-hint");
-  result.id = "storageResult";
-  const actions = make("div", "storage-actions");
-  actions.append(freeButton, chooseButton);
+  const freeRow = row(t.freeHeading, freeButton);
+  const freeText = freeRow.querySelector(".setting-hint");
+  freeText.id = "storageFreeText";
+  const result = said("storageResult");
 
   let report = null;
   let openFolder = ""; // the folder being looked into; "" is the top
@@ -115,10 +100,10 @@ export function storageRows({ backend, chooseOffline, logProblem }) {
       list.append(up, make("p", "setting-hint", here ? fill(t.inFolder, { size: sizeText(sum(here.bytes)), parts: partsLine(here.bytes) }) : ""));
     }
     const biggest = rows.reduce((m, r) => Math.max(m, sum(r.bytes)), 0);
-    for (const row of rows) {
-      const inside = row.kind === "folder" && report.folders.some((f) => f.path.startsWith(`${row.path}/`));
-      list.append(usageRow(row, biggest, inside ? () => {
-        openFolder = row.path;
+    for (const item of rows) {
+      const inside = item.kind === "folder" && report.folders.some((f) => f.path.startsWith(`${item.path}/`));
+      list.append(usageRow(item, biggest, inside ? () => {
+        openFolder = item.path;
         drawList();
       } : null));
     }
@@ -131,13 +116,13 @@ export function storageRows({ backend, chooseOffline, logProblem }) {
     parts.textContent = partsLine(report.total) + (report.incomplete ? ` ${t.incomplete}` : "");
     drawList();
     if (report.keepsEverything) {
-      freeText.textContent = t.keepsEverything;
+      freeRow.hint(t.keepsEverything);
       freeButton.hidden = true;
     } else if (report.canFreeFiles === 0) {
-      freeText.textContent = t.nothingToFree;
+      freeRow.hint(t.nothingToFree);
       freeButton.hidden = true;
     } else {
-      freeText.textContent = fill(t.canFree, { size: sizeText(report.canFreeBytes), count: report.canFreeFiles });
+      freeRow.hint(fill(t.canFree, { size: sizeText(report.canFreeBytes), count: report.canFreeFiles }));
       freeButton.hidden = false;
     }
   }
@@ -152,7 +137,7 @@ export function storageRows({ backend, chooseOffline, logProblem }) {
     }
   }
 
-  freeButton.addEventListener("click", async () => {
+  async function free() {
     freeButton.disabled = true;
     result.textContent = t.freeing;
     try {
@@ -166,8 +151,10 @@ export function storageRows({ backend, chooseOffline, logProblem }) {
       result.textContent = t.freeFailed;
     }
     freeButton.disabled = false;
-  });
+  }
 
   load();
-  return [summary, parts, list, freeHeading, freeText, actions, result, make("p", "setting-hint", t.freeHint)];
+  const total = make("div", "storage-sum");
+  total.append(summary, parts);
+  return [section("", [total, list]), section(t.roomHeading, [keepRow, freeRow, result], { lead: t.freeHint })];
 }

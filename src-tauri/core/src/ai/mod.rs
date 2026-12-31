@@ -10,6 +10,7 @@ pub mod hub;
 pub mod download;
 pub mod hardware;
 pub mod notes;
+pub mod own;
 pub mod runtime;
 
 use serde_json::Value;

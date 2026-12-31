@@ -11,7 +11,7 @@
 // - A pen's eraser end erases for as long as it is held. The barrel button does what the
 //   "Pen button" setting says: erase (the default), select with a loop, or nothing.
 // - Everything is stored in canvas units, so zooming only changes how it is drawn.
-import { nativePen, onPinch, penPressure, tipOnly } from "./penbridge.js";
+import { heldTool, nativePen, onPinch, penPressure, tipOnly } from "./penbridge.js";
 import { toggledTool } from "./penkeys.js";
 import { holdTouches } from "./touchhold.js";
 import { createTapCounter, isTap } from "./pentaps.js";
@@ -145,12 +145,12 @@ function penShape(tool, colour) {
 /**
  * Builds the canvas inside `host`. `onChange()` is called after every finished gesture,
  * `onNotice(text)` for a short message (for example, the drawing is full), and `penButton()`
- * says what the barrel button of a pen does: "erase", "select" or "none". `snapShapes()` says
+ * says what the side button of a pen does: "erase", "select" or "none" (`penEraser()` the same for its eraser). `snapShapes()` says
  * whether shape corners snap to a grid. `onLive()` is called while a gesture is still going (at
  * most once a frame), so the canvas blocks in the text can follow the pen as it moves.
  * `topLeftEdge()` says whether the sheet stops at the top and the left (see clampView).
  */
-export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, penButton = () => "erase", snapShapes = () => true, topLeftEdge = () => false, onEditAnimation = () => {}, onionSkin = { get: () => false, set: () => {} } }) {
+export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, penButton = () => "erase", penEraser = () => "erase", snapShapes = () => true, topLeftEdge = () => false, onEditAnimation = () => {}, onionSkin = { get: () => false, set: () => {} } }) {
   const t = strings.canvas;
   const state = {
     canvas: emptyCanvas(),
@@ -1748,18 +1748,7 @@ export function createCanvasView(host, { onChange, onLive = () => {}, onNotice, 
   }
 
   function toolFor(event) {
-    const linuxPen = nativePen(event);
-    if (linuxPen || event.pointerType === "pen") {
-      const buttons = linuxPen ? linuxPen.buttons : event.buttons;
-      // The eraser end (32) always erases. The barrel button (2) does what the setting says.
-      if (buttons & 32) return "eraser";
-      if (buttons & 2) {
-        const choice = penButton();
-        if (choice === "erase") return "eraser";
-        if (choice === "select") return "select";
-      }
-    }
-    return state.tool;
+    return heldTool(event, { side: penButton, eraser: penEraser }) || state.tool;
   }
 
   function onDown(event) {

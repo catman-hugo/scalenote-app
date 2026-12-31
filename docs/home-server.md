@@ -28,7 +28,7 @@ The server refuses to start if its data folder can be read by other users, if a 
 
 You do not need the server's terminal for this.
 
-1. In ScaleNote: Settings, Sync, Find a home server. It looks on your network and, on a computer, on your Tailscale devices.
+1. In ScaleNote: Settings, Sync, and **Find** beside **Home server**. It looks on your network and, on a computer, on your Tailscale devices.
 2. Nothing listed (a phone on Tailscale cannot list your devices): type the server's Tailscale name or address under the list and choose Look there.
 3. Choose Connect.
 

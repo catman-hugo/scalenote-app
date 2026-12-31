@@ -1,5 +1,5 @@
-// The pairing part of the Sync tab: this device's fingerprint, the paired devices, showing a
-// code for another device to enter, entering a code from another device, and the activity list.
+// The pairing part of the Sync tab: the paired devices, showing a code for another device to enter,
+// entering a code from another device, this device's fingerprint, and the activity list.
 //
 // While a code is shown the screen asks Rust for the state once a second, so the countdown and
 // "paired" show up without a button. When the Settings window closes, the code is stopped at
@@ -11,16 +11,12 @@ import { groupCode, timeLeftText } from "./syncpairrules.js";
 import { peerControls } from "./syncrun.js";
 import { readerChoices, readerPairing } from "./readerpairing.js";
 import { serverJoin } from "./serverjoin.js";
+import { button as settingButton, row, section } from "./settingparts.js";
+import { openContextMenu } from "./contextmenu.js";
+import { openSettingsPage } from "./settings.js";
+import { icon } from "./icons.js";
 import { strings } from "./strings.js";
-
-// The sync service keeps its times in UTC ("2026-11-25T09:15:47Z"); they are shown in this
-// device's own time ("2026-11-25 10:15:47"). A time that cannot be read is shown as it came.
-export function localStamp(iso) {
-  const date = new Date(String(iso || ""));
-  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(String(iso || "")) || Number.isNaN(date.getTime())) return String(iso || "").replace("T", " ").replace("Z", " UTC");
-  const two = (n) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`;
-}
+import { whenText } from "./whentext.js";
 
 const POLL_MS = 1000;
 // With only the code typed, this many devices showing a code are tried. Each wrong code costs the
@@ -104,30 +100,30 @@ function activityLine(event) {
   const s = strings.settings;
   const synced = event.changed > 0 ? s.activitySynced : s.activitySyncedNone;
   const template = { paired: s.activityPaired, refused: s.activityRefused, removed: s.activityRemoved, synced, syncFailed: s.activitySyncFailed }[event.kind];
-  return fill(template || "{when}", { when: localStamp(event.when), name: event.name, changed: event.changed });
+  return fill(template || "{when}", { when: whenText(event.when), name: event.name, changed: event.changed });
 }
 
-/** Returns the rows to append to the Sync tab. `isOn()` says whether the switch is on. */
 /**
- * The Sync tab (0.5.8 layout): the paired devices first, then the buttons to pair one, the code or
- * the fields to enter one (hidden until asked for), Pause and conflict copies, then this device
- * (`deviceRows`: the on switch and the name, from main.js) and the activity list. What sync does
- * and what the app contacts is on the Privacy tab (privacyRows).
+ * The sections of the Sync tab under this device's own: the paired devices, pairing another one (with
+ * the code or the fields to enter one, hidden until asked for), sharing with people (`people`, from
+ * settingstabs.js) and, folded, what most people never need: Pause, conflict copies, this device's
+ * fingerprint and addresses, and the activity list. What sync does and what the app contacts is under
+ * About (privacyLines).
  */
-export function pairingRows(logProblem, { onVaultChanged = async () => {}, wifi = null, deviceRows = [] } = {}) {
+export function pairingSections(logProblem, { onVaultChanged = async () => {}, wifi = null, people = null } = {}) {
   const s = strings.settings;
   const message = element("p", "", "setting-hint");
   message.id = "pairMessage";
   message.setAttribute("role", "status");
 
-  const fingerprint = element("p", "", "setting-hint");
+  const fingerprint = element("span", "", "setting-state");
   fingerprint.id = "pairFingerprint";
   // This device's address on each network it is on (home Wi-Fi, a hotspot), for typing on
-  // another device nearby; shown above the Tailscale line.
+  // another device nearby.
   const localText = addressLine("pairLocalAddress", logProblem);
   // This device's Tailscale address, or a short note on what Tailscale is for (tailscale.rs).
   const tailscaleText = addressLine("pairTailscale", logProblem);
-  const tailscaleOff = element("p", s.tailscaleOff, "setting-hint");
+  const tailscaleOff = row(s.tailscaleName, null, { hint: s.tailscaleOff });
   tailscaleOff.id = "pairTailscaleOff";
   const list = element("ul", "", "pair-list");
   list.id = "pairList";
@@ -159,12 +155,14 @@ export function pairingRows(logProblem, { onVaultChanged = async () => {}, wifi 
   let knownPeers = null;
   let timer = null;
   let removing = null;
+  // The devices whose details are open, kept over a redraw.
+  const detailed = new Set();
   // The device whose "move to this folder" button was pressed once (a second press does it).
   let moving = null;
   let paused = false;
   let lastStatus = null;
 
-  const startButton = button(s.pairStart, () => start());
+  const startButton = button(s.pairShowCode, () => start());
   startButton.id = "pairStart";
   const stopButton = button(s.pairStop, () => stop(s.pairEnded));
   stopButton.id = "pairStop";
@@ -196,9 +194,6 @@ export function pairingRows(logProblem, { onVaultChanged = async () => {}, wifi 
     }
   });
   pauseButton.id = "syncPause";
-  const pausedHint = element("p", s.pausedHint, "setting-hint");
-  pausedHint.id = "syncPausedHint";
-  pausedHint.hidden = true;
   const conflictsButton = button(s.conflictsOpen, () => openConflictReview({ logProblem, onSettled: onVaultChanged }));
   conflictsButton.id = "conflictsOpen";
 
@@ -208,82 +203,115 @@ export function pairingRows(logProblem, { onVaultChanged = async () => {}, wifi 
     return row;
   };
 
+  async function attempt(what, work) {
+    try {
+      await work();
+      await refresh();
+    } catch (error) {
+      logProblem(what, error);
+      message.textContent = errorSentence(error);
+    }
+  }
+
+  // The fingerprint, version, address and folder of a device: rarely needed, so behind its menu.
+  function peerDetails(peer) {
+    const lines = [element("p", `${s.fingerprintName}: ${peer.fingerprint}`, "setting-hint pair-fingerprint")];
+    if (peer.version) lines.push(element("p", fill(s.pairVersion, { v: peer.version }), "setting-hint pair-version"));
+    // Learned from the device itself at a sync; used when it cannot be found on this network.
+    if (peer.tailscale) {
+      if (!peerAddresses.has(peer.id)) peerAddresses.set(peer.id, addressLine("", logProblem));
+      const line = peerAddresses.get(peer.id);
+      line.classList.add("pair-tailscale");
+      line.set(s.pairPeerTailscale, peer.tailscale);
+      lines.push(line);
+    }
+    if (peer.folder && !peer.otherFolder) lines.push(folderLine(peer, s.pairFolder));
+    const box = element("div", "", "pair-details");
+    box.append(...lines);
+    return box;
+  }
+
+  function folderLine(peer, text) {
+    const line = element("p", fill(text, { folder: folderName(peer.folder) }), "setting-hint pair-folder");
+    line.title = peer.folder;
+    return line;
+  }
+
   function showPeers(peers) {
     list.replaceChildren();
     if (peers.length === 0) {
-      list.append(element("li", s.pairNone));
+      list.append(element("li", s.pairNone, "setting-hint pair-none"));
       return;
     }
     for (const peer of peers) {
       const item = element("li", "", "pair-peer");
-      const head = element("div", "", "pair-item");
-      const text = element("span", peer.name, "pair-name");
-      const remove = button(removing === peer.id ? s.pairRemoveConfirm : s.pairRemove, async () => {
-        if (removing !== peer.id) {
-          removing = peer.id;
+      const synced = Boolean(peer.lastSync || peer.hasHistory);
+      const when = peer.lastSync ? fill(peer.lastChanged > 0 ? s.pairLastSync : s.pairLastSyncPlain, { when: whenText(peer.lastSync), n: peer.lastChanged }) : "";
+      const controls = peer.reader ? null : peerControls(peer, { logProblem, paused, wifi, done: afterSync, changed: refresh });
+      const more = settingButton("", () => {
+        const spot = more.getBoundingClientRect();
+        openContextMenu(spot.right - 200, spot.bottom + 4, [
+          ...(controls ? controls.actions : []),
+          { label: detailed.has(peer.id) ? s.hideDetails : s.showDetails, run: () => {
+            if (!detailed.delete(peer.id)) detailed.add(peer.id);
+            showPeers(peers);
+          } },
+          { label: s.pairRemove, run: () => {
+            removing = peer.id;
+            showPeers(peers);
+            list.querySelector(".pair-remove")?.focus();
+          } },
+        ], { returnFocus: more, label: fill(s.moreFor, { name: peer.name }) });
+      }, { className: "icon-button pair-more" });
+      more.setAttribute("aria-label", fill(s.moreFor, { name: peer.name }));
+      more.setAttribute("aria-haspopup", "menu");
+      more.append(icon("more"));
+      const chip = peer.reader ? "" : synced ? s.chipSynced : s.pairNeverSynced;
+      const said = [peer.reader ? s.readerKind : when || (synced ? "" : s.firstSyncHint), peer.wifiOnly ? s.wifiOnlyOn : ""].filter(Boolean).join(". ");
+      const line = row(peer.name, [controls?.button, more], { hint: said, chip, ok: synced });
+      line.querySelector(".setting-label").classList.add("pair-name");
+      line.querySelector(".setting-hint").classList.add("pair-last");
+      item.append(line);
+      // Said without being asked for: what keeps a device from working well with this one.
+      if (peer.olderVersion) item.append(element("p", fill(s.pairVersionOlder, { v: peer.version }), "setting-hint pair-version is-old"));
+      // Each paired device belongs to one notes folder here. When it is another folder than the open
+      // one, the device does not sync now, and it can be moved.
+      if (peer.otherFolder) {
+        const move = button(moving === peer.id ? s.pairMoveConfirm : s.pairMove, () => {
+          if (moving !== peer.id) {
+            moving = peer.id;
+            showPeers(peers);
+            return;
+          }
+          moving = null;
+          void attempt("moving a paired device to this folder failed", () => backend.syncTieToOpenFolder(peer.id));
+        });
+        move.className = "pair-move";
+        item.append(folderLine(peer, s.pairFolderOther), move);
+      }
+      if (removing === peer.id) {
+        const ask = element("div", "", "sync-panel");
+        const yes = button(s.pairRemove, () => {
+          removing = null;
+          void attempt("removing a paired device failed", () => backend.syncRemovePeer(peer.id));
+        });
+        yes.className = "pair-remove danger";
+        const buttons = element("div", "", "sync-panel-buttons");
+        buttons.append(yes, button(s.renameCancel, () => {
+          removing = null;
           showPeers(peers);
-          return;
-        }
-        removing = null;
-        try {
-          await backend.syncRemovePeer(peer.id);
-          await refresh();
-        } catch (error) {
-          logProblem("removing a paired device failed", error);
-          message.textContent = errorSentence(error);
-        }
-      });
-      remove.className = "pair-remove";
-      head.append(text, remove);
-      const stamp = localStamp(peer.lastSync);
-      const when = peer.lastSync ? (peer.lastChanged > 0 ? fill(s.pairLastSync, { when: stamp, n: peer.lastChanged }) : fill(s.pairLastSyncPlain, { when: stamp })) : peer.hasHistory ? "" : s.pairNeverSynced;
-      item.append(head, element("p", peer.fingerprint, "setting-hint pair-fingerprint"));
+        }));
+        ask.append(element("p", fill(s.pairRemoveAsk, { name: peer.name }), "setting-hint"), buttons);
+        item.append(ask);
+      }
+      if (detailed.has(peer.id)) item.append(peerDetails(peer));
       if (peer.reader) {
         // A 3DS syncs by itself and only reads: no sync buttons here, only what it gets.
         if (!readerBoxes.has(peer.id)) readerBoxes.set(peer.id, readerChoices(peer, { logProblem, errorSentence }));
         item.append(readerBoxes.get(peer.id));
-        list.append(item);
-        continue;
+      } else {
+        item.append(controls.panel);
       }
-      if (when) item.append(element("p", when, "setting-hint pair-last"));
-      // The version the device reported at the last sync. An older one is said plainly, since it may lack newer fixes.
-      if (peer.version) item.append(element("p", fill(peer.olderVersion ? s.pairVersionOlder : s.pairVersion, { v: peer.version }), "setting-hint pair-version"));
-      // Learned from the device itself at a sync; used when it cannot be found on this network.
-      if (peer.tailscale) {
-        if (!peerAddresses.has(peer.id)) peerAddresses.set(peer.id, addressLine("", logProblem));
-        const line = peerAddresses.get(peer.id);
-        line.classList.add("pair-tailscale");
-        line.set(s.pairPeerTailscale, peer.tailscale);
-        item.append(line);
-      }
-      // Each paired device belongs to one notes folder here. Shown by its folder name; when it
-      // is another folder than the open one, the device does not sync now, and it can be moved.
-      if (peer.folder) {
-        const name = folderName(peer.folder);
-        const line = element("p", fill(peer.otherFolder ? s.pairFolderOther : s.pairFolder, { folder: name }), "setting-hint pair-folder");
-        line.title = peer.folder;
-        item.append(line);
-        if (peer.otherFolder) {
-          const move = button(moving === peer.id ? s.pairMoveConfirm : s.pairMove, async () => {
-            if (moving !== peer.id) {
-              moving = peer.id;
-              showPeers(peers);
-              return;
-            }
-            moving = null;
-            try {
-              await backend.syncTieToOpenFolder(peer.id);
-              await refresh();
-            } catch (error) {
-              logProblem("moving a paired device to this folder failed", error);
-              message.textContent = errorSentence(error);
-            }
-          });
-          move.className = "pair-move";
-          item.append(move);
-        }
-      }
-      item.append(peerControls(peer, { logProblem, paused, wifi, done: afterSync }));
       list.append(item);
     }
   }
@@ -308,8 +336,8 @@ export function pairingRows(logProblem, { onVaultChanged = async () => {}, wifi 
     lastStatus = status;
     paused = status.paused;
     pauseButton.textContent = paused ? s.resumeButton : s.pauseButton;
-    pausedHint.hidden = !paused;
-    fingerprint.textContent = `${s.pairThisDevice}: ${status.fingerprint}`;
+    pauseRow.hint(paused ? s.pausedHint : s.pauseHint);
+    fingerprint.textContent = status.fingerprint;
     const addresses = addressesOf(status);
     localText.set(s.localAddress, joinedAddresses(status));
     localText.hidden = addresses.length === 0;
@@ -493,36 +521,37 @@ export function pairingRows(logProblem, { onVaultChanged = async () => {}, wifi 
     if (!joinBox.hidden) code.focus();
   });
   joinOpen.id = "pairJoinOpen";
-  const pairActions = element("div", "", "pair-actions");
-  pairActions.append(startButton, stopButton, joinOpen, servers.button, readerPair.button);
-  const moreActions = element("div", "", "pair-actions");
-  moreActions.append(pauseButton, conflictsButton);
+  const pauseRow = row(s.pauseName, pauseButton, { hint: s.pauseHint });
+  const activityOpen = settingButton(s.openIt, () => openSettingsPage({ title: s.activityHeading, content: [section("", [activity])] }), { id: "activityOpen" });
 
   return [
-    element("h3", s.pairHeading, "setting-heading"),
-    servers.requests,
-    list,
-    pairActions,
-    servers.box,
-    codeBox,
-    joinBox,
-    ...readerPair.rows,
-    message,
-    moreActions,
-    pausedHint,
-    element("h3", s.thisDeviceHeading, "setting-heading"),
-    ...deviceRows,
-    fingerprint,
-    localText,
-    tailscaleText,
-    tailscaleOff,
-    element("h3", s.activityHeading, "setting-heading"),
-    activity,
-  ];
+    section(s.pairHeading, [servers.requests, list]),
+    section(s.pairAnother, [
+      row(s.pairStart, [startButton, stopButton], { hint: s.pairStartHint }),
+      codeBox,
+      row(s.pairWithCode, joinOpen, { hint: s.pairWithCodeHint }),
+      joinBox,
+      message,
+      row(s.serverName, servers.button, { hint: s.serverNameHint }),
+      servers.box,
+      row(s.readerName, readerPair.button, { hint: s.readerNameHint }),
+      ...readerPair.rows,
+    ]),
+    people,
+    section(s.advanced, [
+      pauseRow,
+      row(s.conflictsHeading, conflictsButton, { hint: s.conflictsShort }),
+      row(s.pairThisDevice, fingerprint),
+      localText,
+      tailscaleText,
+      tailscaleOff,
+      row(s.activityHeading, activityOpen, { hint: s.activityHint }),
+    ], { fold: true, id: "syncAdvanced" }),
+  ].filter(Boolean);
 }
 
-/** The Privacy tab's statement of everything the app contacts on the network. Text only. */
-export function privacyRows() {
+/** The statement of everything the app contacts on the network, one paragraph each. */
+export function privacyLines() {
   const s = strings.settings;
-  return [element("h3", s.netHeading, "setting-heading"), ...[s.netUpdates, s.netAnnounce, s.netSync, s.netAssistant, s.netNothing].map((line) => element("p", line, "setting-hint net-statement"))];
+  return [s.netUpdates, s.netAnnounce, s.netSync, s.netAssistant, s.netCalendars, s.netNothing];
 }

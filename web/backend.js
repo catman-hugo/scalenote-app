@@ -72,6 +72,10 @@ export const backend = {
   // Sets the choice for a folder or page ("" is the whole folder); kinds null follows the folder
   // above. Returns { removed, bytes, onlyHere } of what was freed.
   setOffline: (path, kinds) => call("offline_set", { path, kinds }),
+  // The same for several at once ([{ path, kinds }]), and what they would do without doing it:
+  // { freeFiles, freeBytes, stays, bringFiles, bringBytes }.
+  previewOffline: (changes) => call("offline_preview", { changes }),
+  setOfflineMany: (changes) => call("offline_set_many", { changes }),
   // Brings pages that are not on this device from a paired device. Returns the files that came.
   fetchOffline: (paths) => call("offline_fetch", { paths }),
   readNote: (path) => call("read_note", { path }),
@@ -121,7 +125,10 @@ export const backend = {
   aiSignOut: () => call("ai_sign_out"),
   aiRepo: (repo) => call("ai_repo", { repo }),
   aiDownloadHf: (repo, path, vision) => call("ai_download_hf", { repo, path, vision }),
-  aiImport: (path) => call("ai_import", { path }),
+  // keepCopy only matters for a model of one's own; its id is the answer (null for a known file).
+  aiImport: (path, keepCopy) => call("ai_import", { path, keepCopy }),
+  aiOwnEyes: (model, path) => call("ai_own_eyes", { model, path }),
+  aiOwnRename: (model, name) => call("ai_own_rename", { model, name }),
   aiRemove: (model) => call("ai_remove", { model }),
   aiCancel: () => call("ai_cancel"),
   aiOff: () => call("ai_off"),

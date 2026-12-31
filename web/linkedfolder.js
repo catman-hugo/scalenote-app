@@ -5,7 +5,9 @@
 // The folder is compared at the start, when the app comes back on screen (another app may have
 // changed something), when it leaves the screen, and shortly after the notes changed.
 
+import { button as settingButton, row, section } from "./settingparts.js";
 import { strings } from "./strings.js";
+import { whenText } from "./whentext.js";
 
 const LOOK_MS = () => globalThis.__scalenoteFolderMs || 20000;
 /** Listing a big folder costs battery, so without a change here it is only done this often. */
@@ -164,37 +166,32 @@ export function createLinkedFolder({ bridge, backend, dialog, settings, save, fl
     repaint();
   }
 
-  function rows() {
-    const root = make("div");
+  /** The section on Settings, Files. */
+  function part() {
+    const root = make("div", undefined, "settings-part");
     root.id = "linkedFolder";
     const paint = () => {
       const on = settings().linkedFolder;
-      const button = (label, id, work) => {
-        const element = make("button", label);
-        element.type = "button";
-        element.id = id;
+      const press = (label, id, work) => {
+        const element = settingButton(label, () => void work(), { id });
         element.disabled = busy;
-        element.addEventListener("click", () => void work());
         return element;
       };
-      const parts = [make("h3", t.heading, "setting-heading"), make("p", t.hint, "setting-hint")];
+      const lines = [];
       if (on) {
         const last = settings().linkedLast;
-        const when = busy ? t.busy : last ? fill(t.last, { when: new Date(last).toLocaleString() }) : t.never;
-        parts.push(make("p", fill(t.folder, { folder: bridge.label() || t.unknown })), make("p", when, "setting-hint"));
-        if (problem && !busy) parts.push(make("p", problem, "setting-hint folder-problem"));
-        const actions = make("div", undefined, "folder-actions");
-        actions.append(button(t.now, "folderNow", () => look({ byHand: true })), button(t.stop, "folderStop", unlink));
-        parts.push(actions);
+        const when = busy ? t.busy : last ? fill(t.last, { when: whenText(last) }) : t.never;
+        lines.push(row(fill(t.folder, { folder: bridge.label() || t.unknown }), [press(t.now, "folderNow", () => look({ byHand: true })), press(t.stop, "folderStop", unlink)], { hint: when }));
+        if (problem && !busy) lines.push(make("p", problem, "setting-hint folder-problem"));
       } else {
-        parts.push(button(t.choose, "folderChoose", link));
+        lines.push(row(t.chooseName, press(t.choose, "folderChoose", link)));
       }
-      root.replaceChildren(...parts);
+      root.replaceChildren(section(t.heading, lines, { lead: t.hint }));
     };
     painters.clear();
     painters.add(paint);
     paint();
-    return [root];
+    return root;
   }
 
   function start() {
@@ -213,7 +210,7 @@ export function createLinkedFolder({ bridge, backend, dialog, settings, save, fl
     }, LOOK_MS());
   }
 
-  return { look, link, rows, start };
+  return { look, link, section: part, start };
 }
 
 /** The question at the first start on Android. Resolves to true for "also in a folder". */

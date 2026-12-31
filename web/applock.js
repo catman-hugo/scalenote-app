@@ -5,6 +5,7 @@
 // writes pages, so this screen is not the only thing standing in the way. Off unless turned on.
 
 import { backend, BackendError } from "./backend.js";
+import { action, row } from "./settingparts.js";
 import { strings } from "./strings.js";
 
 /** Minutes away (no typing, tapping or clicking) before the lock closes again. 0: as soon as the app is left. */
@@ -191,13 +192,11 @@ export function lockSettingsRows({ settings, save }) {
   const t = strings.lock;
   const box = make("div", "lock-settings");
   box.id = "lockSettings";
-  const heading = make("h3", "setting-heading", t.heading);
-  const hint = make("p", "setting-hint", t.hint);
   const body = make("div", "lock-settings-body");
   const result = make("p", "setting-hint");
   result.id = "lockResult";
   result.setAttribute("role", "status");
-  box.append(heading, hint, body, result);
+  box.append(body, result);
 
   async function paint() {
     let status;
@@ -254,9 +253,7 @@ export function lockSettingsRows({ settings, save }) {
       setKind(first, kind.value);
       setKind(again, kind.value);
     });
-    const row = make("label", "setting-row");
-    row.append(make("span", "setting-label", t.kind), kind);
-    return { kind, first, again, rows: [row, first, again] };
+    return { kind, first, again, rows: [row(t.kind, kind), first, again] };
   }
 
   function checkRepeat(fields) {
@@ -268,9 +265,7 @@ export function lockSettingsRows({ settings, save }) {
   }
 
   function offRows() {
-    const turnOn = make("button", "", t.turnOn);
-    turnOn.id = "lockTurnOn";
-    turnOn.addEventListener("click", () => {
+    return [action(t.offName, t.turnOn, () => {
       result.textContent = "";
       const fields = newSecretFields();
       const warning = make("p", "setting-hint lock-warning", t.forgetWarning);
@@ -283,8 +278,7 @@ export function lockSettingsRows({ settings, save }) {
         }),
       );
       fields.first.focus();
-    });
-    return [turnOn];
+    }, { id: "lockTurnOn", hint: t.hint })];
   }
 
   function onRows(status) {
@@ -297,13 +291,13 @@ export function lockSettingsRows({ settings, save }) {
     }
     after.value = String(cleanLockAfter(settings().lockAfter));
     after.addEventListener("change", () => save({ lockAfter: Number(after.value) }));
-    const afterRow = make("label", "setting-row");
-    afterRow.append(make("span", "setting-label", t.after), after);
-    const rows = [make("p", "setting-hint", fill(t.isOn, { kind: t.kinds[status.kind] })), afterRow];
+    const rows = [row(t.after, after)];
 
     if (status.biometricAvailable) {
       const bio = make("input");
       bio.type = "checkbox";
+      bio.className = "switch";
+      bio.setAttribute("role", "switch");
       bio.id = "lockBiometricSetting";
       bio.checked = status.biometric;
       bio.addEventListener("change", async () => {
@@ -314,9 +308,7 @@ export function lockSettingsRows({ settings, save }) {
           result.textContent = lockError(error);
         }
       });
-      const bioRow = make("label", "setting-row");
-      bioRow.append(make("span", "setting-label", t.biometric), bio);
-      rows.push(bioRow);
+      rows.push(row(t.biometric, bio));
     }
 
     const change = make("button", "", t.change);
@@ -351,8 +343,7 @@ export function lockSettingsRows({ settings, save }) {
       );
       current.focus();
     });
-    rows.push(change, off);
-    return rows;
+    return [row(fill(t.isOn, { kind: t.kinds[status.kind] }), [change, off], { hint: t.hint }), ...rows];
   }
 
   void paint();

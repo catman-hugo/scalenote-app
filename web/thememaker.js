@@ -42,7 +42,7 @@ export function themeMaker(state, change, onShape) {
   const s = strings.settings.maker;
   const box = make("div", "setting-row theme-maker");
   const body = make("div", "maker-body");
-  box.append(make("h3", "theme-group-title", s.title), body);
+  box.append(body);
 
   // The made theme being changed: the chosen one when it is a made theme, else the last one looked at.
   let editing = null;
