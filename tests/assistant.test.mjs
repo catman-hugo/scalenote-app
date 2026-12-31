@@ -101,3 +101,12 @@ test("a few models are picked by what they are for, and only ones that run well"
   assert.deepEqual(picked(list.map((x) => ({ ...x, verdict: "cannot", verdict_vision: "cannot" }))), ["only:tiny"]);
   assert.deepEqual(pickModels([]), []);
 });
+
+test("cards of a small model that forgot the two colons are still read, an ordinary answer is not", () => {
+  const cards = readCards("1. What are stomata? Small openings.\n2. What is the cuticle? - A waxy layer.\n**Where is the xylem?** In the veins.");
+  assert.deepEqual(cards.map((c) => c.answer), ["Small openings.", "A waxy layer.", "In the veins."]);
+  assert.equal(cards[2].question, "Where is the xylem?");
+  assert.deepEqual(readCards("Do you mean the leaf? It has stomata.\nShall I go on?"), []);
+  // One real card is enough to go by the real shape.
+  assert.equal(readCards("A? :: B\nWhat is it? Long.\nWho is it? Me.\nWhere is it? Here.").length, 1);
+});
