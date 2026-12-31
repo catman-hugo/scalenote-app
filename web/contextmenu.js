@@ -69,7 +69,9 @@ export function openContextMenu(x, y, items, { returnFocus = null, label = strin
     menu.append(button);
   }
 
-  document.body.append(menu);
+  // Over an open window the menu goes inside it: anything outside would be drawn behind it.
+  const windows = document.querySelectorAll("dialog[open]");
+  (windows[windows.length - 1] || document.body).append(menu);
   // Keep the menu inside the window, also when the entry is near the right or bottom edge.
   menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8))}px`;
   menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8))}px`;

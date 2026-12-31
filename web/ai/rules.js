@@ -25,6 +25,36 @@ export function suggestModels(models, need) {
       || (a.shownVerdict === "good" ? b.size - a.size : a.size - b.size));
 }
 
+const verdictOf = (m) => (m.vision_size > 0 ? m.verdict_vision : m.verdict);
+// A quicker model is at most half the size of the best one, and not so small that it is of no use.
+const QUICK_SHARE = 0.5;
+const QUICK_LEAST = 1e9;
+
+/**
+ * The few models worth choosing from on this device, by what they are for: [{ use, model }]. `best` is the
+ * largest that runs well and is made for everything (at most `most` bytes: on a phone a large one answers
+ * too slowly to start with), `quick` a clearly smaller one, `europe` and `code` the ones made for that.
+ * A use without a model that runs well is left out. When nothing runs well, the smallest is `only`.
+ */
+export function pickModels(models, { most = Infinity } = {}) {
+  const good = models.filter((m) => verdictOf(m) === "good");
+  const largest = (list) => list.reduce((a, b) => (a && a.size >= b.size ? a : b), null);
+  const general = good.filter((m) => !m.good_for && m.languages === "both" && m.size <= most);
+  const best = largest(general);
+  const picks = [];
+  if (best) {
+    picks.push({ use: "best", model: best });
+    const quick = largest(general.filter((m) => m.size <= best.size * QUICK_SHARE && m.size >= QUICK_LEAST));
+    if (quick) picks.push({ use: "quick", model: quick });
+  }
+  for (const use of ["europe", "code"]) {
+    const model = largest(good.filter((m) => m.good_for === use && m.size <= most));
+    if (model) picks.push({ use, model });
+  }
+  if (!picks.length && models.length) picks.push({ use: "only", model: models.reduce((a, b) => (a.size <= b.size ? a : b)) });
+  return picks;
+}
+
 // How fast a download goes and how long it still takes, from what arrived in the last seconds.
 // An average over the whole download would answer too slowly when the connection changes.
 const SPEED_WINDOW = 15_000;

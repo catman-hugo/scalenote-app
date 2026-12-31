@@ -15,6 +15,22 @@ export function nativePen(event) {
   return { tip, eraser, buttons: (tip ? 1 : 0) | (barrel ? 2 : 0) | (eraser && tip ? 32 : 0) };
 }
 
+const HELD = { erase: "eraser", select: "select" };
+
+/**
+ * The tool a pen's button asks for while it is held, or null for the tool that is chosen. `side` and
+ * `eraser` give the settings ("erase", "select" or "none") for the side button and for the eraser, which
+ * is a second button on some pens and the other end on others.
+ */
+export function heldTool(event, { side, eraser }) {
+  const linuxPen = nativePen(event);
+  if (!linuxPen && event.pointerType !== "pen") return null;
+  const buttons = linuxPen ? linuxPen.buttons : event.buttons;
+  if (buttons & 32) return HELD[eraser()] || null;
+  if (buttons & 2) return HELD[side()] || null;
+  return null;
+}
+
 /** How hard the pen of this event presses: Linux's own value for a Linux pen. */
 export function penPressure(event) {
   const own = globalThis.scalenoteNativePressure;

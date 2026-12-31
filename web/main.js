@@ -1,25 +1,21 @@
 // Wires the screens together: settings, the folder, the note list, the editor and saving.
 
-import { cleanPenKey, PEN_KEY_ACTIONS, PEN_KEY_SETTINGS, penKeyAction } from "./penkeys.js";
+import { cleanPenKey, penKeyAction } from "./penkeys.js";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { applyLayout, normalizeLayout } from "./layoutrules.js";
 import { attachKeybar } from "./keybar.js";
 import { DEFAULT_HOME, normalizeHome } from "./homerules.js";
-import { homeSettingsRows } from "./homesettings.js";
-import { reminderSettingsRows } from "./remindersettings.js";
 import { normalizeReminders } from "./reminderrules.js";
-import { regionalSettingsRows } from "./regionalsettings.js";
 import { normalizeRegional } from "./regionalrules.js";
 import { setRegional } from "./regionalnow.js";
 import { DEFAULT_STATS, normalizeStats, recordWriting } from "./statsrules.js";
-import { statsSettingsRows } from "./statssettings.js";
-import { graphSettingsRows } from "./graphsettings.js";
 import { runImport } from "./importrunner.js";
 import { applyAppearance, DEFAULT_APPEARANCE, followSystem, nextZoom, normalizeAppearance } from "./appearance.js";
 import { writeImage } from "./richblocks.js";
 import { openSettingsAt, openSettings } from "./settings.js";
+import { CANVAS_EDGES, OPEN_IN, PEN_BUTTONS, settingsGroups } from "./settingstabs.js";
 import { shortcutTables } from "./shortcuts.js";
-import { cleanLockAfter, lockSettingsRows, showLockScreen, watchForLock } from "./applock.js";
+import { cleanLockAfter, showLockScreen, watchForLock } from "./applock.js";
 import { checkForUpdate, platformOf, shouldCheck, RELEASE_PAGE, SOURCE_PAGE } from "./updates.js";
 import { startInstall } from "./apkinstall.js";
 import { createInstallBar, isInstallBusy, paintInstallButton, setInstallState } from "./installbar.js";
@@ -37,7 +33,7 @@ import { applyFolds, foldFlags } from "./togglefold.js";
 import { placeOf, scrollFor } from "./pageplace.js";
 import { createPageText } from "./pagetext.js";
 import { createNavHistory } from "./navhistory.js";
-import { cleanKeepDays, cleanLastPage, resetSettings, KEEP_CHOICES, KEEP_DEFAULT } from "./startrules.js";
+import { cleanKeepDays, cleanLastPage, resetSettings, KEEP_DEFAULT } from "./startrules.js";
 import { rewriteLinks } from "./renamelinks.js";
 import { createBacklinks } from "./backlinks.js";
 import { createCover } from "./cover.js";
@@ -72,10 +68,8 @@ import { findTags } from "./tagrules.js";
 import { readArchived, readFavorite, withArchived, withFavorite } from "./propertyrules.js";
 import { canMoveInto, enableTreeDrag } from "./treedrag.js";
 import { choosePicture, pathForVault, storePicture } from "./images.js";
-import { pairingRows, privacyRows } from "./syncpairing.js";
 import { openOfflineDialog } from "./offlinedialog.js";
 import { openInvitationDialog, openShareDialog } from "./sharedialog.js";
-import { storageRows } from "./storagepanel.js";
 import { openCaptureDialog, openPasteDialog, refusedLine } from "./capturebox.js";
 import { readAsBase64 } from "./images.js";
 import { withMissing } from "./offlinerules.js";
@@ -125,7 +119,7 @@ const app = {
   calendar: null,
   // The page that was in split view before its Markdown or the pen over its text was opened.
   backToSplit: null,
-  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, assistant: cleanAssistant(), ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, lastBackup: "", linkedFolder: false, linkedLast: "", dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, study: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, graphView: false, keepDays: KEEP_DEFAULT, keepSince: 0, reminders: normalizeReminders(null) },
+  settings: { vaultPath: null, recentVaults: [], folderColours: {}, keepInTray: false, disclosureAccepted: false, aiEnabled: false, assistant: cleanAssistant(), ...DEFAULT_APPEARANCE, updates: true, pageViews: {}, penButton: "erase", penEraser: "erase", penKeyDown: "none", penKeyUp: "none", openIn: "text", smartTyping: true, tagSuggest: false, snapShapes: true, pictureInk: false, onionSkin: false, canvasEdge: "open", showWhatsNew: true, wifiOnly: [], reopenLast: true, lastPage: null, tabs: {}, lastSeenVersion: null, downloadedInApp: "", lastUpdateCheck: 0, lastBackup: "", linkedFolder: false, linkedLast: "", dismissedUpdate: "", inboxFolder: "Inbox", quickShortcut: false, calendar: false, dailyNotes: false, templates: false, study: false, home: DEFAULT_HOME, stats: DEFAULT_STATS, graphView: false, keepDays: KEEP_DEFAULT, keepSince: 0, reminders: normalizeReminders(null) },
   entries: [],
   // Everything in the folder, and what of it belongs to the calendar and is not shown as pages.
   allEntries: [],
@@ -278,6 +272,8 @@ async function loadSettings() {
       // Covers are off until turned on.
       // What the side button of a pen does on the canvas.
       penButton: PEN_BUTTONS.includes(parsed.penButton) ? parsed.penButton : "erase",
+      // The same for a pen's eraser: its second button or its other end.
+      penEraser: PEN_BUTTONS.includes(parsed.penEraser) ? parsed.penEraser : "erase",
       // What a pen button that sends Page Down or Page Up does while drawing (penkeys.js). Off.
       penKeyDown: cleanPenKey(parsed.penKeyDown),
       penKeyUp: cleanPenKey(parsed.penKeyUp),
@@ -406,35 +402,151 @@ function openPageForAssistant() {
   return { path: app.current.path, title: noteTitle(app.current.path), markdown: app.lastSavedText || "" };
 }
 
-function assistantSettingsRows() {
-  if (isAndroid && !hasPhoneEngine()) return [];
-  const s = strings.assistant;
-  const box = document.createElement("input");
-  box.type = "checkbox";
-  box.id = "aiEnabled";
-  box.checked = app.settings.aiEnabled;
-  // The list of models is there only while the assistant is on.
-  const holder = document.createElement("div");
-  const showModels = () => {
-    holder.replaceChildren();
-    if (!app.settings.aiEnabled || !app.assistant) return;
-    const models = document.createElement("div");
-    models.className = "ai-choose";
-    models.id = "aiModels";
-    holder.append(models);
-    void app.assistant.mountModels(models);
+// ---------- what Settings can change (settingstabs.js) ----------
+
+// Everything unsaved goes to disk first, before a job that reads or replaces files.
+async function flushAll() {
+  if (app.autosave) await app.autosave.flush();
+  if (app.canvasSave) await app.canvasSave.flush();
+}
+
+// The features that have a button or a screen of their own were switched on or off.
+function featuresChanged() {
+  paintToolButtons();
+  applyLook();
+  if (!app.current && !app.calendar) void showHomeOrEmpty();
+}
+
+function settingsContext() {
+  return {
+    app, isAndroid, saveSettings, logProblem, errorText, logUpdateProblem, flush: flushAll, applyTray, printShortcuts, cleanInboxFolder, featuresChanged,
+    look: () => appearanceOf(app.settings),
+    changeLook: (patch) => {
+      Object.assign(app.settings, normalizeAppearance({ ...appearanceOf(app.settings), ...patch }));
+      applyLook();
+      repaintCanvasBlocks();
+      void saveSettings();
+    },
+    setRegional: (next) => {
+      app.settings.regional = normalizeRegional(next);
+      applyRegional();
+      void saveSettings();
+    },
+    // On: the tags of the pages are read once and kept in memory only. Off: nothing is read for it.
+    setTagSuggest: (on) => {
+      app.settings.tagSuggest = on;
+      void saveSettings();
+      if (on) void refreshIndex();
+      else app.tagList = [];
+    },
+    setHome: async (next) => {
+      app.settings.home = normalizeHome(next);
+      await saveSettings();
+      featuresChanged();
+    },
+    setCalendar: async (on) => {
+      app.settings.calendar = on;
+      await saveSettings();
+      void refreshTree();
+      if (!on) void closeTabOf(CALENDAR_TAB);
+      void refreshReminders();
+    },
+    setReminders: (next) => {
+      app.settings.reminders = normalizeReminders(next);
+      void saveSettings();
+      void refreshReminders();
+    },
+    askReminders: async () => {
+      try {
+        return (await backend.remindersPermission()) === "granted";
+      } catch (error) {
+        logProblem("the permission for reminders could not be asked for", error instanceof BackendError ? error.code : error);
+        return false;
+      }
+    },
+    assistantOffered: () => !isAndroid || hasPhoneEngine(),
+    setAssistant: async (on) => {
+      app.settings.aiEnabled = on;
+      await saveSettings();
+      await syncAssistant();
+    },
+    // The assistant's own file may still be on its way when Settings opens right after the start.
+    mountModels: async (holder) => {
+      await assistantLoading;
+      if (!app.assistant) await syncAssistant();
+      await app.assistant?.mountModels(holder);
+    },
+    calendar: {
+      own: async () => {
+        const [store, { entries }] = await Promise.all([import("./calendarstore.js"), backend.tree()]);
+        return store.loadCalendars(backend, entries);
+      },
+      subs: () => backend.calsubList(),
+      add: async (done) => {
+        const { openSubscriptions } = await import("./subsbox.js");
+        el("eventBox").addEventListener("close", done, { once: true });
+        openSubscriptions(el("eventBox"), {
+          subs: () => backend.calsubList(),
+          subAdd: (name, colour, address) => backend.calsubAdd(name, colour, address),
+          subRefresh: (id) => backend.calsubRefresh(id),
+          subRemove: (id) => backend.calsubRemove(id),
+        }, () => void app.calendar?.reload());
+      },
+      refresh: async (id) => {
+        await backend.calsubRefresh(id);
+        void app.calendar?.reload();
+      },
+      remove: async (id) => {
+        await backend.calsubRemove(id);
+        void app.calendar?.reload();
+      },
+    },
+    vaultChanged: () => refreshAfterOutsideChange(true),
+    wifi: { available: canTellNetwork(), change: changeWifiOnly },
+    linked: app.linked,
+    reload: async () => {
+      await refreshTree();
+      await reloadOpenPage();
+    },
+    saveKeep: async (changes) => {
+      await flushAll();
+      const freed = await backend.setOfflineMany(changes);
+      await refreshTree();
+      return freedWords(freed) || strings.offline.saved;
+    },
+    openImport: openImportDialog,
+    openPenTest: () => location.assign("pentest.html"),
+    reset: async () => {
+      app.settings = resetSettings(app.settings);
+      paintToolButtons();
+      applyLook();
+      applyRegional();
+      repaintCanvasBlocks();
+      await saveSettings();
+      // Drawn again so every control shows the reset values.
+      openSettingsAt("device");
+      el("openSettings").click();
+      showToast(strings.settings.resetDone);
+    },
+    version: APP_VERSION,
+    buildDate: typeof __BUILD_DATE__ === "string" ? __BUILD_DATE__ : "",
+    installBar: createInstallBar,
+    showNotes: () => showNotes(fill(strings.about.whatsNewTitle, { version: APP_VERSION }), RELEASE_NOTES, { page: releasePageOf(APP_VERSION) }),
+    openReleases: () => openUrlOrWarn(RELEASE_PAGE),
+    openSource: () => openUrlOrWarn(SOURCE_PAGE),
+    checkUpdates: async () => {
+      const release = await runUpdateCheck();
+      if (release) showUpdateNotice(release);
+      return release;
+    },
+    // The notice is behind Settings, so a newer version gets its buttons there as well.
+    releaseButtons: (release) => {
+      const download = buttonElement(downloadLabel(release, strings.settings.downloadNow, strings.settings.openPage), openDownload, true);
+      paintInstallButton(download);
+      const page = release.downloadUrl && !selfUpdateKind ? buttonElement(strings.settings.openPage, () => openUrlOrWarn(release.url)) : null;
+      return [download, page].filter(Boolean);
+    },
   };
-  box.addEventListener("change", async () => {
-    app.settings.aiEnabled = box.checked;
-    await saveSettings();
-    await syncAssistant();
-    showModels();
-  });
-  showModels();
-  const row = document.createElement("label");
-  row.className = "setting-row";
-  row.append(textElement("span", s.setting, "setting-label"), box);
-  return [row, textElement("p", isAndroid ? s.settingHintPhone : s.settingHint, "setting-hint"), textElement("p", s.disclaimer, "setting-hint"), holder];
 }
 
 // ---------- sync on Wi-Fi only ----------
@@ -601,270 +713,6 @@ function removeCover() {
 }
 
 
-const PEN_BUTTONS = ["erase", "select", "none"];
-const CANVAS_EDGES = ["open", "topLeft"];
-const OPEN_IN = ["text", "canvas", "split"];
-
-function canvasSettingsRows() {
-  const s = strings.settings;
-  const choice = document.createElement("select");
-  for (const value of PEN_BUTTONS) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = s.penButtonOptions[value];
-    choice.append(option);
-  }
-  choice.value = app.settings.penButton;
-  choice.setAttribute("aria-label", s.penButton);
-  choice.addEventListener("change", () => {
-    app.settings.penButton = PEN_BUTTONS.includes(choice.value) ? choice.value : "erase";
-    saveSettings();
-  });
-  const row = document.createElement("label");
-  row.className = "setting-row";
-  row.append(textElement("span", s.penButton, "setting-label"), choice);
-  const open = document.createElement("select");
-  for (const value of OPEN_IN) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = s.openInOptions[value];
-    open.append(option);
-  }
-  open.value = app.settings.openIn;
-  open.setAttribute("aria-label", s.openIn);
-  open.addEventListener("change", () => {
-    app.settings.openIn = OPEN_IN.includes(open.value) ? open.value : "text";
-    saveSettings();
-  });
-  const openRow = document.createElement("label");
-  openRow.className = "setting-row";
-  openRow.append(textElement("span", s.openIn, "setting-label"), open);
-  const snap = document.createElement("input");
-  snap.type = "checkbox";
-  snap.checked = app.settings.snapShapes;
-  snap.addEventListener("change", () => {
-    app.settings.snapShapes = snap.checked;
-    saveSettings();
-  });
-  const snapRow = document.createElement("label");
-  snapRow.className = "setting-row";
-  snapRow.append(textElement("span", s.snapShapes, "setting-label"), snap);
-  const pictureInk = document.createElement("input");
-  pictureInk.type = "checkbox";
-  pictureInk.id = "pictureInk";
-  pictureInk.checked = app.settings.pictureInk;
-  pictureInk.addEventListener("change", () => {
-    app.settings.pictureInk = pictureInk.checked;
-    saveSettings();
-    if (app.ink) app.ink.refresh();
-  });
-  const pictureInkRow = document.createElement("label");
-  pictureInkRow.className = "setting-row";
-  pictureInkRow.append(textElement("span", s.pictureInk, "setting-label"), pictureInk);
-  // Where the sheet ends: open on every side, or an edge at the top and left like a page.
-  const edge = document.createElement("select");
-  edge.id = "canvasEdge";
-  for (const value of CANVAS_EDGES) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = s.canvasEdgeOptions[value];
-    edge.append(option);
-  }
-  edge.value = app.settings.canvasEdge;
-  edge.setAttribute("aria-label", s.canvasEdge);
-  edge.addEventListener("change", () => {
-    app.settings.canvasEdge = CANVAS_EDGES.includes(edge.value) ? edge.value : "open";
-    saveSettings();
-    if (app.canvasView) app.canvasView.redraw();
-  });
-  const edgeRow = document.createElement("label");
-  edgeRow.className = "setting-row";
-  edgeRow.append(textElement("span", s.canvasEdge, "setting-label"), edge);
-  const keyRows = Object.entries(PEN_KEY_SETTINGS).map(([key, name]) => {
-    const pick = document.createElement("select");
-    pick.id = name;
-    for (const value of PEN_KEY_ACTIONS) {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = s.penKeyOptions[value];
-      pick.append(option);
-    }
-    pick.value = app.settings[name];
-    pick.setAttribute("aria-label", s.penKeyLabels[key]);
-    pick.addEventListener("change", () => {
-      app.settings[name] = cleanPenKey(pick.value);
-      saveSettings();
-    });
-    const keyRow = document.createElement("label");
-    keyRow.className = "setting-row";
-    keyRow.append(textElement("span", s.penKeyLabels[key], "setting-label"), pick);
-    return keyRow;
-  });
-  return [openRow, row, ...keyRows, textElement("p", s.penKeyHint, "setting-hint"), snapRow, textElement("p", s.snapShapesHint, "setting-hint"), pictureInkRow, textElement("p", s.pictureInkHint, "setting-hint"), edgeRow];
-}
-
-
-// How typing works, shown with the look settings.
-function writingRows() {
-  const s = strings.settings;
-  const box = document.createElement("input");
-  box.type = "checkbox";
-  box.id = "smartTyping";
-  box.checked = app.settings.smartTyping;
-  box.addEventListener("change", () => {
-    app.settings.smartTyping = box.checked;
-    saveSettings();
-  });
-  const row = document.createElement("label");
-  row.className = "setting-row";
-  row.append(textElement("span", s.smartTyping, "setting-label"), box);
-
-  // Suggests tags that exist while typing "#". Off: nothing is read for it. Turning it on reads
-  // the tags of the pages once; they are kept in memory only.
-  const suggest = document.createElement("input");
-  suggest.type = "checkbox";
-  suggest.id = "tagSuggest";
-  suggest.checked = app.settings.tagSuggest;
-  suggest.addEventListener("change", () => {
-    app.settings.tagSuggest = suggest.checked;
-    saveSettings();
-    if (suggest.checked) void refreshIndex();
-    else app.tagList = [];
-  });
-  const suggestRow = document.createElement("label");
-  suggestRow.className = "setting-row";
-  suggestRow.append(textElement("span", s.tagSuggest, "setting-label"), suggest);
-
-  // The three extra tools: each adds its own button at the bottom of the page list.
-  const optional = [["calendar", "calendarOn", strings.calendar.setting], ["dailyNotes", "dailyOn", strings.daily.setting], ["templates", "templatesOn", strings.templates.setting], ["study", "studyOn", strings.study.setting]];
-  const rows = optional.map(([key, id, label]) => {
-    const check = document.createElement("input");
-    check.type = "checkbox";
-    check.id = id;
-    check.checked = app.settings[key];
-    check.addEventListener("change", () => {
-      app.settings[key] = check.checked;
-      paintToolButtons();
-      saveSettings();
-      if (key === "calendar") {
-          void refreshTree();
-          if (!app.settings.calendar) void closeTabOf(CALENDAR_TAB);
-          void refreshReminders();
-        }
-    });
-    const line = document.createElement("label");
-    line.className = "setting-row";
-    line.append(textElement("span", label, "setting-label"), check);
-    return line;
-  });
-  const homeRows = homeSettingsRows(
-    () => app.settings.home,
-    (next) => {
-      app.settings.home = normalizeHome(next);
-      saveSettings();
-      paintToolButtons();
-      if (!app.current && !app.calendar) void showHomeOrEmpty();
-    },
-  );
-  const statsRows = statsSettingsRows(
-    () => app.settings.stats,
-    (next) => {
-      app.settings.stats = normalizeStats(next);
-      saveSettings();
-    },
-    () => void openStatsDialog(),
-  );
-  const graphRows = graphSettingsRows(
-    () => app.settings.graphView,
-    (on) => {
-      app.settings.graphView = on === true;
-      saveSettings();
-    },
-    () => {
-      // Settings makes way for the graph, so the pages behind it can be opened from it.
-      if (el("settings").open) el("settings").close();
-      void openGraphDialog();
-    },
-  );
-  const regionalRows = regionalSettingsRows(
-    () => app.settings.regional,
-    (next) => {
-      app.settings.regional = normalizeRegional(next);
-      applyRegional();
-      saveSettings();
-    },
-  );
-  const reminderRows = reminderSettingsRows(
-    () => app.settings.reminders,
-    (next) => {
-      app.settings.reminders = normalizeReminders(next);
-      saveSettings();
-      void refreshReminders();
-    },
-    async () => {
-      try {
-        return (await backend.remindersPermission()) === "granted";
-      } catch (error) {
-        logProblem("the permission for reminders could not be asked for", error instanceof BackendError ? error.code : error);
-        return false;
-      }
-    },
-  );
-  return [row, suggestRow, ...rows, homeRows, statsRows, graphRows, regionalRows, reminderRows];
-}
-
-function updateSettingsRows() {
-  const s = strings.settings;
-  const box = document.createElement("input");
-  box.type = "checkbox";
-  box.checked = app.settings.updates;
-  const row = document.createElement("label");
-  row.className = "setting-row";
-  row.append(textElement("span", s.updates, "setting-label"), box);
-  const result = textElement("p", "", "setting-hint");
-  // The banner is behind this box, so a newer version gets its buttons here as well.
-  const actions = document.createElement("div");
-  actions.className = "setting-actions";
-  const showRelease = (release) => {
-    actions.replaceChildren();
-    if (!release) return;
-    const download = buttonElement(downloadLabel(release, s.downloadNow, s.openPage), openDownload, true);
-    paintInstallButton(download);
-    actions.append(download);
-    if (release.downloadUrl && !selfUpdateKind) {
-      actions.append(buttonElement(s.openPage, () => openUrlOrWarn(release.url)));
-    }
-  };
-  const check = buttonElement(s.checkNow, async () => {
-    result.textContent = s.checking;
-    showRelease(null);
-    try {
-      const release = await runUpdateCheck();
-      result.textContent = release ? fill(s.newVersion, { version: release.version }) : s.upToDate;
-      if (release) showUpdateNotice(release);
-      showRelease(release);
-    } catch (error) {
-      logUpdateProblem(error);
-      result.textContent = s.checkFailed;
-    }
-  });
-  box.addEventListener("change", () => {
-    app.settings.updates = box.checked;
-    saveSettings();
-  });
-  const notes = document.createElement("input");
-  notes.type = "checkbox";
-  notes.checked = app.settings.showWhatsNew;
-  notes.addEventListener("change", () => {
-    app.settings.showWhatsNew = notes.checked;
-    saveSettings();
-  });
-  const notesRow = document.createElement("label");
-  notesRow.className = "setting-row";
-  notesRow.append(textElement("span", s.showWhatsNew, "setting-label"), notes);
-  return [row, notesRow, check, result, actions, createInstallBar()];
-}
-
 // Import from other apps (0.8.8). The box and the importers are loaded only when it is opened.
 async function openImportDialog() {
   try {
@@ -878,192 +726,6 @@ async function openImportDialog() {
     logProblem("import box failed", error);
     showToast(strings.import.errors.failed);
   }
-}
-
-function importRows() {
-  const s = strings.settings.import;
-  return [textElement("h3", s.heading, "setting-heading"), textElement("p", s.hint, "setting-hint"), buttonElement(s.button, () => void openImportDialog())];
-}
-
-// The converted copy for Obsidian (see DECISIONS.md). Not offered on Android: the notes live in
-// the app's private storage there, so another app could not open a copy made beside them.
-function obsidianRows() {
-  if (isAndroid) return [];
-  const s = strings.settings;
-  const result = textElement("p", "", "setting-hint");
-  const make = buttonElement(s.obsidianButton, async () => {
-    make.disabled = true;
-    result.textContent = s.obsidianWorking;
-    try {
-      const report = await backend.exportObsidianCopy();
-      result.textContent = fill(s.obsidianDone, report) + (report.skipped ? fill(s.obsidianSkipped, report) : "");
-    } catch (error) {
-      logProblem("obsidian copy failed", error);
-      result.textContent = errorText(error);
-    } finally {
-      make.disabled = false;
-    }
-  });
-  return [textElement("h3", s.obsidianHeading, "setting-heading"), textElement("p", s.obsidianHint, "setting-hint"), make, result];
-}
-
-// Android's backup (1.0.6): one .zip that the person keeps outside the app, because removing the app
-// removes the notes. The native side only copies the file (BackupBridge in patch-android.mjs).
-function androidBackupRows() {
-  const s = strings.settings;
-  const bridge = window.ScaleNoteBackup;
-  if (!bridge) return [];
-  const result = textElement("p", "", "setting-hint");
-  const last = textElement("p", "", "setting-hint");
-  last.id = "backupLast";
-  const showLast = () => (last.textContent = app.settings.lastBackup ? fill(s.backupLast, { when: app.settings.lastBackup }) : s.backupNone);
-  showLast();
-  const choose = (start) =>
-    new Promise((done) => {
-      window.__scalenoteBackup = done;
-      start();
-    });
-  const buttons = [];
-  const job = (working, failed, work) => async () => {
-    buttons.forEach((b) => (b.disabled = true));
-    result.textContent = working;
-    try {
-      if (app.autosave) await app.autosave.flush();
-      if (app.canvasSave) await app.canvasSave.flush();
-      result.textContent = await work();
-    } catch (error) {
-      logProblem("backup file failed", error);
-      result.textContent = error instanceof BackendError && error.code === "unsupported_type" ? s.backupWrongFile : failed;
-    } finally {
-      buttons.forEach((b) => (b.disabled = false));
-    }
-  };
-  const stamp = () => new Date().toISOString().slice(0, 16).replace("T", " ");
-  const make = buttonElement(s.backupSaveFile, job(s.backupWorking, s.backupFileFailed, async () => {
-    const report = await backend.backupZipMake();
-    const status = await choose(() => bridge.save(`ScaleNote ${stamp().replace(":", "-")}`));
-    if (status === "cancelled") return "";
-    if (status !== "saved") return s.backupFileFailed;
-    app.settings.lastBackup = stamp();
-    await saveSettings();
-    showLast();
-    return fill(s.backupFileSaved, report) + (report.skipped ? fill(s.backupSkipped, report) : "");
-  }));
-  make.id = "backupSaveFile";
-  const open = buttonElement(s.backupOpenFile, job(s.backupRestoring, s.backupRestoreFailed, async () => {
-    const status = await choose(() => bridge.open());
-    if (status === "cancelled") return "";
-    if (status !== "opened") return s.backupRestoreFailed;
-    const report = await backend.backupZipRestore();
-    await refreshTree();
-    await reloadOpenPage();
-    return fill(s.backupRestoreDone, report) + (report.skipped ? fill(s.backupRestoreSkipped, report) : "");
-  }));
-  open.id = "backupOpenFile";
-  buttons.push(make, open);
-  return [textElement("h3", s.backupHeading, "setting-heading"), textElement("p", s.backupFileHint, "setting-hint"), make, last, open, result];
-}
-
-// Backups of the whole vault as a folder beside it. On Android it is a file instead (above).
-// Restoring takes two presses and never deletes (see core/src/backup.rs).
-// Settings, Files: what this device keeps of the whole notes folder.
-function offlineSettingsRows() {
-  const t = strings.offline;
-  const button = buttonElement(t.settingsButton, () => {
-    el("settings").close();
-    chooseOffline("", "");
-  });
-  button.id = "offlineWhole";
-  const row = document.createElement("div");
-  row.className = "setting-row";
-  row.append(textElement("span", t.settingsLabel, "setting-label"), button);
-  return [row, textElement("p", t.settingsHint, "setting-hint")];
-}
-
-function backupRows() {
-  if (isAndroid) return androidBackupRows();
-  const s = strings.settings;
-  const result = textElement("p", "", "setting-hint");
-  const last = textElement("p", "", "setting-hint");
-  last.id = "backupLast";
-  const list = document.createElement("ul");
-  list.id = "backupList";
-  list.className = "backup-list";
-  const heading = textElement("h3", s.backupListHeading, "setting-subheading");
-
-  const paint = (backups) => {
-    last.textContent = backups.length ? fill(s.backupLast, { when: backups[0].when }) : s.backupNone;
-    heading.hidden = !backups.length;
-    list.replaceChildren(...backups.map(restoreRow));
-  };
-  const refresh = async () => {
-    try {
-      paint(await backend.backupList());
-    } catch (error) {
-      logProblem("backup list failed", error);
-      last.textContent = errorText(error);
-    }
-  };
-  const restoreRow = (backup) => {
-    const item = document.createElement("li");
-    item.className = "setting-row";
-    const button = buttonElement(s.backupRestore, async () => {
-      if (!button.dataset.armed) {
-        button.dataset.armed = "1";
-        button.textContent = s.backupRestoreAsk;
-        setTimeout(() => {
-          delete button.dataset.armed;
-          button.textContent = s.backupRestore;
-        }, 5000);
-        return;
-      }
-      delete button.dataset.armed;
-      button.textContent = s.backupRestore;
-      button.disabled = true;
-      try {
-        const report = await backend.backupRestore(backup.name);
-        result.textContent = fill(s.backupRestoreDone, report) + (report.skipped ? fill(s.backupRestoreSkipped, report) : "");
-      } catch (error) {
-        logProblem("backup restore failed", error);
-        result.textContent = errorText(error);
-      } finally {
-        button.disabled = false;
-      }
-    });
-    item.append(textElement("span", backup.when, "setting-label"), button);
-    return item;
-  };
-  const make = buttonElement(s.backupButton, async () => {
-    make.disabled = true;
-    result.textContent = s.backupWorking;
-    try {
-      const report = await backend.backupMake();
-      result.textContent = fill(s.backupDone, report) + (report.skipped ? fill(s.backupSkipped, report) : "");
-      await refresh();
-    } catch (error) {
-      logProblem("backup failed", error);
-      result.textContent = errorText(error);
-    } finally {
-      make.disabled = false;
-    }
-  });
-  make.id = "backupMake";
-  refresh();
-  return [textElement("h3", s.backupHeading, "setting-heading"), textElement("p", s.backupHint, "setting-hint"), make, last, result, heading, list];
-}
-
-// History keeps old text, including text deleted since, so there is a way to wipe it. Two clicks,
-// because it cannot be undone.
-// The Sync tab: this device's name and the on/off switch. Both are kept by the Rust side outside
-// the vault. Each change is saved at once and the screen shows what was actually saved (the name
-// is cleaned there), so the person always sees the result. Nothing is sent over a network yet.
-// The "This device" tab: what is about this device alone and not about the notes.
-// The Shortcuts tab: every shortcut, and a button that prints them on one sheet.
-function shortcutRows() {
-  const t = strings.shortcuts;
-  const print = buttonElement(t.print, printShortcuts);
-  print.id = "printShortcuts";
-  return [textElement("p", t.hint, "setting-hint"), ...shortcutTables(), print];
 }
 
 // Printing the list: a copy of it is put straight in the page with a class that the print
@@ -1081,46 +743,6 @@ function printShortcuts() {
   };
   window.addEventListener("afterprint", done, { once: true });
   window.print();
-}
-
-// The About tab: which version this is, when it was built, its notes and how it is made.
-const BUILD_DATE = typeof __BUILD_DATE__ === "string" ? __BUILD_DATE__ : "";
-function aboutRows() {
-  const t = strings.about;
-  const version = textElement("p", fill(t.version, { version: APP_VERSION }), "about-version");
-  version.id = "aboutVersion";
-  const rows = [version];
-  if (BUILD_DATE) rows.push(textElement("p", fill(t.built, { date: BUILD_DATE }), "setting-hint"));
-  const notes = buttonElement(t.whatsNew, () => showNotes(fill(t.whatsNewTitle, { version: APP_VERSION }), RELEASE_NOTES, { page: releasePageOf(APP_VERSION) }));
-  notes.id = "aboutWhatsNew";
-  const all = buttonElement(t.allChanges, () => openUrlOrWarn(RELEASE_PAGE));
-  all.id = "aboutAllChanges";
-  // The answer shows on the button itself for a moment: a toast would sit behind Settings.
-  let copyReset = 0;
-  const copyLog = buttonElement(t.copyLog, async () => {
-    let done = false;
-    try {
-      await navigator.clipboard.writeText(await backend.logTail());
-      done = true;
-    } catch (error) {
-      logProblem("log copy failed", error);
-    }
-    copyLog.textContent = done ? t.logCopied : t.logCopyFailed;
-    clearTimeout(copyReset);
-    copyReset = setTimeout(() => {
-      copyLog.textContent = t.copyLog;
-    }, 2000);
-  });
-  copyLog.id = "aboutCopyLog";
-  rows.push(notes, all, textElement("p", t.allChangesHint, "setting-hint"), copyLog, textElement("p", t.copyLogHint, "setting-hint"), textElement("h3", t.howMade, "setting-heading"));
-  for (const point of strings.disclosure.points) rows.push(textElement("p", point, "setting-hint"));
-  // The licence's "Appropriate Legal Notices": the licence, no warranty, who started ScaleNote
-  // (an additional term in NOTICE.md), and where the source is, which the AGPL asks a program
-  // used over a network (the home server) to offer.
-  const licence = buttonElement(t.licenceButton, () => openUrlOrWarn(SOURCE_PAGE));
-  licence.id = "aboutLicence";
-  rows.push(textElement("h3", t.licenceHeading, "setting-heading"), textElement("p", t.licence, "setting-hint"), textElement("p", t.origin, "setting-hint"), licence, textElement("p", t.licenceHint, "setting-hint"));
-  return rows;
 }
 
 // Ctrl P prints the open page (or saves it as PDF from the print window). The app's window does
@@ -1167,95 +789,6 @@ async function showLocked(status) {
   await showLockScreen(status);
   app.locked = false;
   void refreshReminders();
-}
-
-// The tray and the login list. Both are off until turned on. The tray switch is kept in the
-// settings and applied again at every start; the login switch is only the computer's own list,
-// so what is shown is always what that list says.
-function trayRows() {
-  const s = strings.settings;
-  const status = textElement("p", "", "setting-hint");
-  const tray = document.createElement("input");
-  tray.type = "checkbox";
-  tray.id = "keepInTray";
-  tray.checked = app.settings.keepInTray;
-  tray.addEventListener("change", async () => {
-    const wanted = tray.checked;
-    status.textContent = "";
-    try {
-      await applyTray(wanted);
-      app.settings.keepInTray = wanted;
-      await saveSettings();
-    } catch (error) {
-      logProblem("tray change failed", error);
-      tray.checked = app.settings.keepInTray;
-      status.textContent = s.trayFailed;
-    }
-  });
-  const login = document.createElement("input");
-  login.type = "checkbox";
-  login.id = "openAtLogin";
-  login.disabled = true;
-  login.addEventListener("change", async () => {
-    login.disabled = true;
-    status.textContent = "";
-    try {
-      login.checked = await backend.autostartSet(login.checked);
-    } catch (error) {
-      logProblem("login list change failed", error);
-      login.checked = !login.checked;
-      status.textContent = s.loginFailed;
-    } finally {
-      login.disabled = false;
-    }
-  });
-  // Shows what the computer's list says. If it cannot be read the switch stays off and unusable.
-  backend.autostartGet().then((on) => {
-    login.checked = on === true;
-    login.disabled = false;
-  }).catch((error) => logProblem("login list unreadable", error));
-  // Only an AppImage needs this switch: an installed copy is in the menu already.
-  const menu = document.createElement("input");
-  menu.type = "checkbox";
-  menu.id = "inAppMenu";
-  const menuRow = document.createElement("label");
-  menuRow.className = "setting-row";
-  menuRow.append(textElement("span", s.appMenu, "setting-label"), menu);
-  const menuHint = textElement("p", s.appMenuHint, "setting-hint");
-  menuRow.hidden = menuHint.hidden = true;
-  backend.appMenuStatus().then((state) => {
-    menu.checked = state === "on";
-    menuRow.hidden = menuHint.hidden = state !== "on" && state !== "off";
-  }).catch((error) => logProblem("app menu unreadable", error));
-  menu.addEventListener("change", async () => {
-    menu.disabled = true;
-    status.textContent = "";
-    try {
-      menu.checked = (await backend.appMenuSet(menu.checked)) === "on";
-    } catch (error) {
-      logProblem("app menu change failed", error);
-      menu.checked = !menu.checked;
-      status.textContent = s.appMenuFailed;
-    } finally {
-      menu.disabled = false;
-    }
-  });
-  const trayRow = document.createElement("label");
-  trayRow.className = "setting-row";
-  trayRow.append(textElement("span", s.keepInTray, "setting-label"), tray);
-  const loginRow = document.createElement("label");
-  loginRow.className = "setting-row";
-  loginRow.append(textElement("span", s.openAtLogin, "setting-label"), login);
-  return [
-    textElement("h3", s.trayHeading, "setting-heading"),
-    trayRow,
-    textElement("p", s.keepInTrayHint, "setting-hint"),
-    loginRow,
-    textElement("p", s.openAtLoginHint, "setting-hint"),
-    menuRow,
-    menuHint,
-    status,
-  ];
 }
 
 function applyTray(enabled) {
@@ -1420,235 +953,6 @@ async function dropOnPageList(event) {
   await checkIncoming();
 }
 
-// Settings, Files: where shared things go, and the global shortcut on computers.
-function captureSettingsRows() {
-  const t = strings.capture;
-  const select = document.createElement("select");
-  select.id = "inboxFolder";
-  const folders = ["Inbox", ...app.entries.filter((e) => e.kind === "folder").map((e) => e.path)];
-  if (!folders.includes(app.settings.inboxFolder)) folders.push(app.settings.inboxFolder);
-  for (const path of [...new Set(folders)]) {
-    const option = document.createElement("option");
-    option.value = path;
-    option.textContent = path;
-    select.append(option);
-  }
-  select.value = app.settings.inboxFolder;
-  select.addEventListener("change", async () => {
-    app.settings.inboxFolder = cleanInboxFolder(select.value);
-    await saveSettings();
-  });
-  const inboxRow = document.createElement("label");
-  inboxRow.className = "setting-row";
-  inboxRow.append(textElement("span", t.inboxLabel, "setting-label"), select);
-  const rows = [textElement("h3", t.heading, "setting-heading"), inboxRow, textElement("p", t.inboxHint, "setting-hint")];
-  if (!isAndroid) {
-    const status = textElement("p", "", "setting-hint");
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.id = "quickShortcut";
-    box.checked = app.settings.quickShortcut;
-    box.addEventListener("change", async () => {
-      const wanted = box.checked;
-      status.textContent = "";
-      try {
-        await backend.shortcutSet(wanted);
-        app.settings.quickShortcut = wanted;
-        await saveSettings();
-      } catch (error) {
-        logProblem("shortcut change failed", error);
-        box.checked = app.settings.quickShortcut;
-        status.textContent = t.shortcutFailed;
-      }
-    });
-    const row = document.createElement("label");
-    row.className = "setting-row";
-    row.append(textElement("span", t.shortcutLabel, "setting-label"), box);
-    rows.push(row, textElement("p", t.shortcutHint, "setting-hint"), status);
-  }
-  return rows;
-}
-
-function deviceSettingsRows() {
-  const s = strings.settings;
-  const box = document.createElement("input");
-  box.type = "checkbox";
-  box.id = "reopenLast";
-  box.checked = app.settings.reopenLast;
-  box.addEventListener("change", () => {
-    app.settings.reopenLast = box.checked;
-    saveSettings();
-  });
-  const row = document.createElement("label");
-  row.className = "setting-row";
-  row.append(textElement("span", s.reopenLast, "setting-label"), box);
-  const hint = textElement("p", s.reopenLastHint, "setting-hint");
-  const keepRows = isAndroid ? [] : trayRows();
-  const lockRows = lockSettingsRows({
-    settings: () => app.settings,
-    save: (patch) => {
-      Object.assign(app.settings, patch);
-      saveSettings();
-    },
-  });
-
-  const reset = document.createElement("button");
-  reset.type = "button";
-  reset.id = "settingsReset";
-  reset.textContent = s.reset;
-  let armed = null;
-  reset.addEventListener("click", async () => {
-    // Two presses, so a stray tap changes nothing; the second must come within five seconds.
-    if (!armed) {
-      reset.textContent = s.resetAsk;
-      armed = setTimeout(() => {
-        armed = null;
-        reset.textContent = s.reset;
-      }, 5000);
-      return;
-    }
-    clearTimeout(armed);
-    armed = null;
-    app.settings = resetSettings(app.settings);
-      paintToolButtons();
-    applyLook();
-    repaintCanvasBlocks();
-    await saveSettings();
-    // Draw the window again so every control shows the reset values.
-    el("openSettings").click();
-    showToast(s.resetDone);
-  });
-  const resetHint = textElement("p", s.resetHint, "setting-hint");
-  // A line between the app lock and Reset, so the two parts read as separate.
-  const divider = document.createElement("hr");
-  divider.className = "setting-divider";
-  return [row, hint, ...keepRows, lockRows, divider, reset, resetHint];
-}
-
-// Your name for sharing with other people (0.6.4), and whether people nearby may see it. The
-// name is the same on all your paired devices; finding is off until switched on.
-function accountRows() {
-  const t = strings.sharing;
-  const heading = textElement("h3", t.accountHeading, "setting-heading");
-  const name = document.createElement("input");
-  name.type = "text";
-  name.id = "accountName";
-  name.maxLength = 40;
-  name.disabled = true;
-  name.autocomplete = "off";
-  name.placeholder = t.accountPlaceholder;
-  const nameRow = document.createElement("label");
-  nameRow.className = "setting-row";
-  nameRow.append(textElement("span", t.accountName, "setting-label"), name);
-  const findable = document.createElement("input");
-  findable.type = "checkbox";
-  findable.id = "accountFindable";
-  findable.disabled = true;
-  const findRow = document.createElement("label");
-  findRow.className = "setting-row";
-  findRow.append(textElement("span", t.findable, "setting-label"), findable);
-  const hint = textElement("p", t.accountHint, "setting-hint");
-  hint.id = "accountHint";
-  const show = (account) => {
-    name.value = account.name || "";
-    findable.checked = Boolean(account.findable);
-    findable.disabled = !account.name;
-    name.disabled = false;
-  };
-  const run = async (work) => {
-    try {
-      show(await work());
-      hint.textContent = t.accountHint;
-    } catch (error) {
-      logProblem("saving the account failed", error);
-      hint.textContent = errorText(error);
-    }
-  };
-  name.addEventListener("change", () => run(() => backend.setAccountName(name.value)));
-  findable.addEventListener("change", () => run(() => backend.setFindable(findable.checked)));
-  backend.account().then(show).catch((error) => logProblem("reading the account failed", error));
-  return [heading, nameRow, findRow, hint];
-}
-
-function syncSettingsRows() {
-  const s = strings.settings;
-  const box = document.createElement("input");
-  box.type = "checkbox";
-  box.id = "syncEnabled";
-  box.disabled = true;
-  const row = document.createElement("label");
-  row.className = "setting-row";
-  row.append(textElement("span", s.syncOn, "setting-label"), box);
-  const name = document.createElement("input");
-  name.type = "text";
-  name.id = "syncName";
-  name.maxLength = 40;
-  name.disabled = true;
-  name.autocomplete = "off";
-  const nameRow = document.createElement("label");
-  nameRow.className = "setting-row";
-  nameRow.append(textElement("span", s.syncName, "setting-label"), name);
-  const status = textElement("p", "", "setting-hint");
-  status.id = "syncStatus";
-  status.setAttribute("role", "status");
-  const show = (settings) => {
-    box.checked = settings.enabled;
-    name.value = settings.name;
-  };
-  const save = async (patch) => {
-    try {
-      show(await backend.setSyncSettings(patch));
-      status.textContent = s.syncSaved;
-    } catch (error) {
-      logProblem("saving sync settings failed", error);
-      status.textContent = s.syncFailed;
-    }
-  };
-  box.addEventListener("change", () => save({ enabled: box.checked }));
-  name.addEventListener("change", () => save({ name: name.value }));
-  backend
-    .getSyncSettings()
-    .then((settings) => {
-      show(settings);
-      box.disabled = false;
-      name.disabled = false;
-    })
-    .catch((error) => {
-      logProblem("reading sync settings failed", error);
-      status.textContent = s.syncLoadFailed;
-    });
-  // The paired devices and the buttons come first; this device's switch and name further down.
-  const deviceRows = [row, nameRow, status, ...(isAndroid ? [textElement("p", s.androidSleepHint, "setting-hint")] : [])];
-  const rows = pairingRows(logProblem, { onVaultChanged: () => refreshAfterOutsideChange(true), wifi: { available: canTellNetwork(), change: changeWifiOnly }, deviceRows });
-  // Sharing with people is its own part, after this device and before the activity list.
-  const activity = rows.findIndex((r) => r.textContent === strings.settings.activityHeading);
-  rows.splice(activity === -1 ? rows.length : activity, 0, ...accountRows());
-  return rows;
-}
-
-// The Privacy tab (0.5.8): what sync does with your pages and everything the app contacts.
-// Explanation only, moved out of the Sync tab so that one is buttons and devices.
-function privacySettingsRows() {
-  return [securityCards(), textElement("p", strings.settings.syncNotYet, "setting-hint"), textElement("p", strings.settings.syncRules, "setting-hint"), ...privacyRows()];
-}
-
-// Three short cards that say where the pages are, who can reach them and what is encrypted.
-// Plain text only: this is explanation, there is nothing to press.
-function securityCards() {
-  const s = strings.settings;
-  const box = document.createElement("section");
-  box.className = "security-cards";
-  box.id = "securityCards";
-  box.append(textElement("h3", s.securityHeading, "setting-subheading"));
-  for (const card of s.securityCards) {
-    const item = document.createElement("div");
-    item.className = "security-card";
-    item.append(textElement("p", card.title, "security-card-title"), textElement("p", card.text, "setting-hint"));
-    box.append(item);
-  }
-  return box;
-}
-
 // Removes what is older than the setting says. Quietly: a failure is only logged. Nothing
 // counts as older than the first time this ran, so an update never clears years at once.
 async function cleanUpOld() {
@@ -1671,51 +975,6 @@ const CLEAN_EVERY_MS = 24 * 60 * 60 * 1000;
 function scheduleCleanUp() {
   setTimeout(cleanUpOld, CLEAN_FIRST_MS);
   setInterval(cleanUpOld, CLEAN_EVERY_MS);
-}
-
-function keepRow() {
-  const s = strings.settings;
-  const select = document.createElement("select");
-  select.id = "keepDays";
-  for (const days of KEEP_CHOICES) {
-    const option = document.createElement("option");
-    option.value = String(days);
-    option.textContent = s.keepOptions[days];
-    select.append(option);
-  }
-  select.value = String(app.settings.keepDays);
-  select.setAttribute("aria-label", s.keepLabel);
-  select.addEventListener("change", () => {
-    app.settings.keepDays = cleanKeepDays(Number(select.value));
-    saveSettings();
-  });
-  const row = document.createElement("label");
-  row.className = "setting-row";
-  row.append(textElement("span", s.keepLabel, "setting-label"), select);
-  return [textElement("h3", s.keepHeading, "setting-heading"), row, textElement("p", s.keepHint, "setting-hint")];
-}
-
-function historySettingsRows() {
-  const s = strings.settings;
-  const result = textElement("p", "", "setting-hint");
-  let armed = false;
-  const button = buttonElement(s.historyButton, async () => {
-    if (!armed) {
-      armed = true;
-      button.textContent = s.historyConfirm;
-      return;
-    }
-    armed = false;
-    button.textContent = s.historyButton;
-    try {
-      await backend.historyClear();
-      result.textContent = s.historyDone;
-    } catch (error) {
-      logProblem("clearing history failed", error);
-      result.textContent = errorText(error);
-    }
-  });
-  return [textElement("h3", s.historyHeading, "setting-heading"), textElement("p", s.historyHint, "setting-hint"), button, result];
 }
 
 // Opens an address in the system browser. Resolves to false (and logs) when that is not possible.
@@ -2299,6 +1558,14 @@ async function openMissing(path, button) {
 }
 
 // The Available offline box for a folder or page ("" is the whole notes folder).
+// What a change of the offline choices did, in words; "" when nothing went.
+function freedWords(freed) {
+  const said = [];
+  if (freed?.removed) said.push(fill(strings.offline.freed, { size: describeSize(freed.bytes) }));
+  if (freed?.onlyHere) said.push(fill(strings.offline.onlyHere, { count: freed.onlyHere }));
+  return said.join(" ");
+}
+
 async function chooseOffline(path, name) {
   const saved = await openOfflineDialog(el("offlineBox"), {
     path,
@@ -2307,10 +1574,8 @@ async function chooseOffline(path, name) {
     save: async (kinds) => {
       if (app.autosave) await app.autosave.flush();
       const freed = await backend.setOffline(path, kinds);
-      const said = [];
-      if (freed && freed.removed) said.push(fill(strings.offline.freed, { size: describeSize(freed.bytes) }));
-      if (freed && freed.onlyHere) said.push(fill(strings.offline.onlyHere, { count: freed.onlyHere }));
-      if (said.length) showToast(said.join(" "));
+      const said = freedWords(freed);
+      if (said) showToast(said);
     },
   });
   if (saved) await refreshTree();
@@ -3912,6 +3177,7 @@ function ensureCanvasView() {
     },
     onNotice: (text) => showToast(text),
     penButton: () => app.settings.penButton,
+    penEraser: () => app.settings.penEraser,
     snapShapes: () => app.settings.snapShapes,
     topLeftEdge: () => app.settings.canvasEdge === "topLeft",
     // The steps before and after an animation's step, while drawing it (0.7.0); this device only.
@@ -4682,6 +3948,8 @@ function paintToolButtons() {
   el("openTemplates").hidden = !app.settings.templates;
   el("openStudy").hidden = !app.settings.study;
   el("openCalendar").hidden = !app.settings.calendar;
+  el("openStats").hidden = !normalizeStats(app.settings.stats).on;
+  el("openGraph").hidden = !app.settings.graphView;
 }
 
 const folderPaths = () => app.entries.filter((entry) => entry.kind === "folder").map((entry) => entry.path);
@@ -4883,7 +4151,7 @@ function fillStaticText() {
   withIcon("newNote", "plus", strings.sidebar.newNote);
   withIcon("newFolder", "folder", strings.sidebar.newFolder);
   // These three show a short word; the full sentence is the tooltip and accessible name.
-  for (const [id, name, text, label] of [["openHome", "home", strings.home.button, strings.home.label], ["openDaily", "today", strings.daily.button, strings.daily.label], ["openTemplates", "template", strings.templates.button, strings.templates.label], ["openStudy", "cards", strings.study.button, strings.study.label], ["openCalendar", "calendar", strings.calendar.button, strings.calendar.button]]) {
+  for (const [id, name, text, label] of [["openHome", "home", strings.home.button, strings.home.label], ["openDaily", "today", strings.daily.button, strings.daily.label], ["openTemplates", "template", strings.templates.button, strings.templates.label], ["openStudy", "cards", strings.study.button, strings.study.label], ["openCalendar", "calendar", strings.calendar.button, strings.calendar.button], ["openStats", "stats", strings.stats.button, strings.stats.title], ["openGraph", "graph", strings.graph.button, strings.graph.title]]) {
     withIcon(id, name, text);
     el(id).title = label;
     el(id).setAttribute("aria-label", label);
@@ -4906,7 +4174,6 @@ function fillStaticText() {
   if (!isAndroid) search.append(Object.assign(document.createElement("kbd"), { className: "shortcut", textContent: strings.search.shortcut }));
   // No aria-label here: the name comes from the visible text (label and shortcut), so a voice
   // control user can say what they see.
-  el("penTest").textContent = strings.sidebar.penTest;
   // The folder name opens the folder menu. On Android the folder is fixed, so it is plain text.
   if (!isAndroid) el("vaultButton").append(icon("chevronDown"));
   el("vaultButton").title = strings.folders.switchLabel;
@@ -4924,38 +4191,7 @@ function fillStaticText() {
     el("updateNotice").hidden = true;
     saveSettings();
   });
-  el("openSettings").addEventListener("click", () => {
-    openSettings(
-      el("settings"),
-      appearanceOf(app.settings),
-      (next) => {
-        Object.assign(app.settings, next);
-        applyLook();
-        repaintCanvasBlocks();
-        saveSettings();
-      },
-      {
-        look: writingRows(),
-        drawing: canvasSettingsRows(),
-        updates: updateSettingsRows(),
-        sync: syncSettingsRows(),
-        privacy: privacySettingsRows(),
-        files: [...offlineSettingsRows(), ...captureSettingsRows(), ...keepRow(), ...historySettingsRows(), ...importRows(), ...obsidianRows(), ...(app.linked ? app.linked.rows() : []), ...backupRows()],
-        assistant: assistantSettingsRows(),
-        storage: storageRows({
-          backend,
-          logProblem,
-          chooseOffline: () => {
-            el("settings").close();
-            chooseOffline("", "");
-          },
-        }),
-        device: deviceSettingsRows(),
-        shortcuts: shortcutRows(),
-        about: aboutRows(),
-      },
-    );
-  });
+  el("openSettings").addEventListener("click", () => openSettings(el("settings"), settingsGroups(settingsContext())));
   el("empty").textContent = strings.editor.noNoteOpen;
   el("viewTitle").textContent = strings.calendar.button;
   el("calendarImport").textContent = strings.calendar.subs.button;
@@ -5084,6 +4320,8 @@ function wireEvents() {
   el("openDaily").addEventListener("click", () => openDailyNote());
   el("openTemplates").addEventListener("click", openTemplatesDialog);
   el("openStudy").addEventListener("click", openStudyDialog);
+  el("openStats").addEventListener("click", openStatsDialog);
+  el("openGraph").addEventListener("click", openGraphDialog);
   el("openCalendar").addEventListener("click", (event) => ((event.ctrlKey || event.metaKey) && roomForTabs() ? openInNewTab(CALENDAR_TAB) : showCalendar()));
   el("openCalendar").addEventListener("mousedown", (event) => {
     if (event.button === 1) event.preventDefault();
@@ -5177,6 +4415,8 @@ async function start() {
     onChange: () => app.canvasSave.touch(),
     onNotice: (text) => showToast(text),
     pictureColours: () => app.settings.pictureInk,
+    penButton: () => app.settings.penButton,
+    penEraser: () => app.settings.penEraser,
   });
   app.editor.on("update", () => app.ink.refresh());
   app.find = createPageFind({ editor: () => app.editor, after: document.querySelector(".topbar"), onClose: closeFind });

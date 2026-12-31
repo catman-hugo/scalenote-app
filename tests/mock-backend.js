@@ -105,6 +105,19 @@
       else offline.choices.set(path, kinds);
       return window.__offlineFreed || { removed: 0, bytes: 0, onlyHere: 0 };
     },
+    offline_preview: ({ changes }) => {
+      offline.previews = (offline.previews || 0) + 1;
+      const gone = changes.some((c) => c.kinds !== null && c.kinds !== "tdif");
+      return window.__keepPreview || { freeFiles: gone ? 2 : 0, freeBytes: gone ? 3 * 1024 * 1024 : 0, stays: 0, bringFiles: 0, bringBytes: 0 };
+    },
+    offline_set_many: ({ changes }) => {
+      for (const { path, kinds } of changes) {
+        offline.sets.push({ path, kinds });
+        if (kinds === null) offline.choices.delete(path);
+        else offline.choices.set(path, kinds);
+      }
+      return window.__offlineFreed || { removed: 0, bytes: 0, onlyHere: 0 };
+    },
     offline_fetch: ({ paths }) => {
       if (window.__offlineUnreachable) fail("not_available_offline");
       const got = [];
@@ -122,13 +135,20 @@
     ai_status: () => {
       const got = window.__ai.downloaded;
       const model = (id, label, languages, think, size, eyes, verdict) => ({ id, label, licence: "Apache-2.0", languages, think, size, vision_size: eyes, downloaded: got.has(id), vision_downloaded: got.has(id) && window.__ai.eyes, sees: !!window.__ai.phone && id === "small", path: "/data/" + id + ".litertlm", gpu_file: false, needed: size + 7e8, verdict, needed_vision: size + eyes + 7e8, verdict_vision: verdict, repo: "" });
-      return { phone: !!window.__ai.phone, supported: true, account: window.__ai.account || "", engine_ready: got.size > 0, total_ram: 8.3e9, available_ram: 5e9, cores: 8, vram: 0, gpu: "", free_disk: 41e9, models: [model("small", "Small model", "both", true, 1.3e9, 6e8, "good"), model("dutch", "Dutch model", "nl", false, 1.7e9, 0, "good"), model("big", "Big model", "both", true, 7.1e9, 2e8, "cannot"), ...(window.__ai.mine || []).map((m) => ({ ...model(m.id, m.label, "both", false, 2e9, 0, "slow"), repo: m.repo }))] };
+      return { phone: !!window.__ai.phone, supported: true, account: window.__ai.account || "", engine_ready: got.size > 0, total_ram: 8.3e9, available_ram: 5e9, cores: 8, vram: 0, gpu: "", free_disk: 41e9, models: [model("small", "Small model", "both", true, 1.3e9, 6e8, "good"), model("dutch", "Dutch model", "nl", false, 1.7e9, 0, "good"), model("big", "Big model", "both", true, 7.1e9, 2e8, "cannot"), ...(window.__ai.mine || []).map((m) => ({ ...model(m.id, m.label, "both", false, 2e9, 0, "slow"), repo: m.repo || "", own: m.own === true }))] };
     },
     ai_download: ({ model, vision }) => { window.__ai.downloaded.add(model); window.__ai.eyes = vision; },
     ai_search: ({ words }) => (words === "nothing" ? [] : [{ repo: "alice/Tiny-GGUF", downloads: 1200, licence: "apache-2.0" }]),
     ai_repo: ({ repo }) => ({ repo, licence: "apache-2.0", gated: false, vision_size: 4e8, split_left_out: true, files: [{ path: "Tiny-Q4_K_M.gguf", size: 2e9, needed: 2.7e9, verdict: "good", needed_vision: 3.1e9, verdict_vision: "good" }] }),
     ai_download_hf: ({ repo, path }) => { window.__ai.mine = [{ id: "hf-1", label: path.replace(".gguf", ""), repo }]; window.__ai.downloaded.add("hf-1"); window.__ai.eyes = true; return "hf-1"; },
-    ai_import: () => { fail("ai_wrong_file"); },
+    ai_import: ({ path, keepCopy }) => {
+      if (!/\.gguf$/.test(path || "")) fail("ai_wrong_file");
+      window.__ai.mine = [...(window.__ai.mine || []), { id: "own-1", label: path.split("/").pop().replace(".gguf", ""), own: true, copy: keepCopy }];
+      window.__ai.downloaded.add("own-1");
+      return "own-1";
+    },
+    ai_own_eyes: ({ path }) => { if (!/mmproj/.test(path || "")) fail("ai_wrong_file"); },
+    ai_own_rename: ({ model, name }) => { window.__ai.mine.find((m) => m.id === model).label = name; },
     ai_sign_in: ({ token }) => { if (!token.startsWith("hf_")) fail("ai_hf_token"); window.__ai.account = "alice"; return "alice"; },
     ai_sign_out: () => { window.__ai.account = ""; },
     ai_remove: ({ model }) => { window.__ai.downloaded.delete(model); },
@@ -253,7 +273,7 @@
     install_kind: () => window.__installKind || null,
     // Calendars from the internet (0.8.5). A test puts the text a web address gives in
     // window.__mock.calendarTexts[address]; an address with no text is "not reachable".
-    calsub_list: () => calendarSubs.map(({ id, name, colour, fetched, error }) => ({ id, name, colour, fetched, error })),
+    calsub_list: () => calendarSubs.map(({ id, name, colour, fetched, error, url }) => ({ id, name, colour, fetched, error, site: String(url || "").replace(/^\w+:\/\//, "").split(/[/?#]/)[0] })),
     calsub_add: ({ name, colour, url }) => {
       if (!/^(https|webcal):\/\//i.test(url)) throw "calendar-address";
       const text = window.__mock.calendarTexts[url];

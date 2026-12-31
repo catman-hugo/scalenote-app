@@ -1,13 +1,17 @@
-// Choosing and downloading a model, on Settings > Assistant. Two lists: ScaleNote's own, copied
-// into the project's releases, and a search of Hugging Face. Loaded with the
-// assistant, so none of it exists while the assistant is off.
+// Choosing and downloading a model, on Settings > Assistant. Most people do not know the names of
+// models, so the first list is a few of ScaleNote's own by what they are for, picked for this device;
+// the whole list is folded under it. Files of one's own and a search of Hugging Face are beside it.
+// Loaded with the assistant, so none of it exists while the assistant is off.
 //
 // The box is drawn again each time Settings opens, so what was typed, found or downloading is
 // kept here and not on the screen.
 
 import { backend } from "../backend.js";
 import { strings } from "../strings.js";
-import { downloadMeter, gigabytes, suggestModels } from "./rules.js";
+import { openContextMenu } from "../contextmenu.js";
+import { icon } from "../icons.js";
+import { choice as pickRow, row, section, toggle } from "../settingparts.js";
+import { downloadMeter, gigabytes, pickModels, suggestModels } from "./rules.js";
 import { button, check, fill, make, sentence } from "./parts.js";
 
 const t = strings.assistant;
@@ -31,6 +35,9 @@ export function createModels(deps, changed) {
   let opened = null; // the repository whose files are shown
   let withEyes = true;
   let looking = false;
+  let allOpen = false;
+  let adding = ""; // the file that is being added
+  let renaming = ""; // the model whose name is being changed
 
   const listening = backend.onAiProgress(({ done, total }) => {
     progress = { done, total };
@@ -63,31 +70,21 @@ export function createModels(deps, changed) {
     return minutes < 60 ? fill(t.minutesLeft, { minutes }) : fill(t.hoursLeft, { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
   }
 
+  // ---------- what is shown ----------
+
   function draw() {
     if (!host) return;
     host.replaceChildren();
     if (problem) host.append(make("p", "ai-problem", problem));
     if (!status) return;
     if (!status.supported) return void host.append(make("p", "setting-hint", t.errors.ai_unsupported));
-    // A phone's memory and space are what decide; it has no card to report and no search yet.
-    const facts = status.phone ? [
-      fill(t.memory, { size: status.total_ram ? gigabytes(status.total_ram) : "?" }),
-      fill(t.disk, { size: status.free_disk ? gigabytes(status.free_disk) : "?" }),
-    ] : [
-      fill(t.memory, { size: status.total_ram ? gigabytes(status.total_ram) : "?" }),
-      fill(t.cores, { count: status.cores }),
-      status.vram ? fill(t.graphics, { name: status.gpu, size: gigabytes(status.vram) }) : status.engine_ready ? t.noGraphics : t.graphicsUnknown,
-      fill(t.disk, { size: status.free_disk ? gigabytes(status.free_disk) : "?" }),
-    ];
-    host.append(make("p", "setting-hint", `${status.phone ? t.phone : t.computer} ${facts.join(", ")}.`));
-
-    const sources = make("div", "setting-actions ai-sources");
+    const sources = make("div", "settings-subtabs");
     for (const id of ["own", "hub"]) {
       const pick = button(t.sources[id], () => {
         source = id;
         problem = "";
         draw();
-      }, source === id ? "primary" : "");
+      });
       pick.dataset.source = id;
       pick.setAttribute("aria-pressed", String(source === id));
       sources.append(pick);
@@ -96,99 +93,195 @@ export function createModels(deps, changed) {
 
     const bar = make("progress", "ai-progress");
     bar.hidden = true;
-    const row = make("div", "ai-progress-row");
-    row.append(bar, make("span", "ai-progress-text setting-hint"));
-    if (busy) row.append(button(t.stop, () => backend.aiCancel()));
-    host.append(row);
+    const progressRow = make("div", "ai-progress-row");
+    progressRow.append(bar, make("span", "ai-progress-text setting-hint"));
+    if (busy) progressRow.append(button(t.stop, () => backend.aiCancel()));
+    host.append(progressRow);
     showProgress();
 
     if (source === "hub") drawHub();
-    else if (status.phone) drawPhone();
     else drawOwn();
   }
 
-  // ---------- a phone's list: its own models ----------
-
-  function drawPhone() {
-    const list = make("ul", "ai-models");
-    const models = suggestModels(status.models.filter((m) => !m.repo), { language: "both" });
-    // The largest that runs well is not the one to start with when it is slow to answer.
-    const best = models.find((m) => m.shownVerdict === "good" && m.size <= PHONE_QUICK) ?? null;
-    models.forEach((model) => list.append(modelRow(model, false, model === best)));
-    host.append(list, make("p", "setting-hint", t.phoneHint));
+  // A phone's memory and space are what decide; it has no card to report.
+  function facts() {
+    const size = (bytes) => (bytes ? gigabytes(bytes) : "?");
+    const all = [fill(t.memory, { size: size(status.total_ram) })];
+    if (!status.phone) {
+      all.push(fill(t.cores, { count: status.cores }));
+      all.push(status.vram ? fill(t.graphics, { name: status.gpu, size: gigabytes(status.vram) }) : status.engine_ready ? t.noGraphics : t.graphicsUnknown);
+    }
+    all.push(fill(t.disk, { size: size(status.free_disk) }));
+    return `${status.phone ? t.phone : t.computer} ${all.join(", ")}.`;
   }
 
   // ---------- ScaleNote's own list ----------
 
+  const isReady = (model) => model.downloaded && (!model.vision_size || model.vision_downloaded || model.own) && status.engine_ready;
+  const sizeOf = (model) => fill(t.size, { size: gigabytes(model.size + model.vision_size) });
+  const verdictOf = (model) => (model.vision_size > 0 ? model.verdict_vision : model.verdict);
+  const verdictText = (model) => (status.phone ? t.phoneVerdicts : t.verdicts)[verdictOf(model)];
+
   function drawOwn() {
-    const need = choice().need;
-    const language = make("select");
-    language.id = "aiLanguage";
-    for (const value of ["both", "en", "nl"]) {
-      const item = make("option", "", t.languages[value]);
-      item.value = value;
-      language.append(item);
+    const known = status.models.filter((m) => !m.repo && !m.own);
+    const picks = pickModels(known, { most: status.phone ? PHONE_QUICK : Infinity });
+    const shown = new Set(picks.map((p) => p.model.id));
+    host.append(section(t.fitsHeading, picks.map(({ use, model }) => modelRow(model, { name: t.uses[use], hint: t.useHints[use], state: `${model.label}, ${sizeOf(model)}`, pick: use })), { lead: facts() }));
+
+    // What is on this device and not among those: other models, files of one's own, half downloads.
+    const mine = status.models.filter((m) => !shown.has(m.id) && (m.downloaded || m.repo || m.own));
+    const add = status.phone ? null : button(t.addFile, addFile);
+    if (add) add.id = "aiAddFile";
+    if (mine.length || add) {
+      host.append(section(status.phone ? t.alsoPhone : t.alsoComputer, [
+        adding ? addPanel() : null,
+        ...mine.flatMap((m) => [modelRow(m), renaming === m.id ? renamePanel(m) : null]),
+        mine.length || adding ? null : make("p", "setting-hint", t.noneYet),
+      ], { press: add }));
     }
-    language.value = need.language;
+
+    const need = choice().need;
     const set = (key, value) => {
       need[key] = value;
       deps.save();
       draw();
     };
-    language.addEventListener("change", () => set("language", language.value));
-    const languageRow = make("label", "ai-check");
-    languageRow.append(make("span", "", t.language), language);
-    host.append(languageRow, check(t.needVision, need.vision, (v) => set("vision", v)), check(t.needThink, need.think, (v) => set("think", v)));
-
-    const list = make("ul", "ai-models");
-    suggestModels(status.models.filter((m) => !m.repo), need).forEach((model, index) =>
-      list.append(modelRow(model, need.vision, index === 0 && model.shownVerdict !== "cannot")),
-    );
-    host.append(list, button(t.addFile, addFile), make("p", "setting-hint", t.addFileHint));
+    const rows = [];
+    if (!status.phone) {
+      rows.push(
+        pickRow(t.language, ["both", "en", "nl"].map((v) => [v, t.languages[v]]), need.language, (v) => set("language", v), { id: "aiLanguage" }),
+        toggle(t.needVision, need.vision, (v) => set("vision", v), { id: "aiNeedVision" }),
+        toggle(t.needThink, need.think, (v) => set("think", v), { id: "aiNeedThink" }),
+      );
+    }
+    const all = section(t.allModels, [...rows, ...suggestModels(known, status.phone ? { language: "both" } : need).map((m) => modelRow(m))], { fold: true, id: "aiAll", lead: status.phone ? t.phoneHint : "" });
+    all.open = allOpen;
+    all.addEventListener("toggle", () => (allOpen = all.open));
+    host.append(all);
   }
 
-  // A model in either list: what it needs, how it will do, and the buttons for it.
-  function modelRow(model, vision, suggested) {
-    const row = make("li", "ai-model");
-    row.dataset.model = model.id;
-    const name = make("div", "ai-model-name", model.label);
-    if (suggested) name.append(make("span", "ai-tag", t.suggested));
-    if (model.good_for === "code") name.append(make("span", "ai-tag", t.goodForCode));
-    if (model.sees) name.append(make("span", "ai-tag", t.seesPictures));
-    const download = model.size + (vision ? model.vision_size : 0);
-    const verdict = model.shownVerdict || (vision ? model.verdict_vision : model.verdict);
-    const needed = model.shownNeeded || (vision ? model.needed_vision : model.needed);
-    row.append(name);
-    if (model.repo) row.append(make("p", "setting-hint", model.repo));
-    row.append(make("p", "setting-hint", fill(t.sizes, { download: gigabytes(download), memory: gigabytes(needed), licence: model.licence || t.noLicence })));
-    row.append(make("p", `ai-verdict is-${verdict}`, (status.phone ? t.phoneVerdicts : t.verdicts)[verdict]));
-    if (status.phone && model.size > PHONE_QUICK) row.append(make("p", "setting-hint", t.phoneBig));
-    const actions = make("div", "setting-actions");
-    const ready = model.downloaded && (!vision || model.vision_downloaded) && status.engine_ready;
-    if (ready) {
-      const inUse = choice().model === model.id;
-      const use = button(inUse ? t.inUse : t.use, () => {
-        choice().model = model.id;
-        deps.save();
-        draw();
-        changed();
-      }, "primary");
-      use.disabled = busy || inUse;
-      actions.append(use);
+  // One model: `name`, `hint` and `state` say it by its use; without them it is said by its own name.
+  function modelRow(model, { name = model.label, hint = "", state = "", pick = "" } = {}) {
+    const inUse = choice().model === model.id && isReady(model);
+    const controls = [];
+    if (isReady(model)) {
+      if (!inUse) {
+        const use = button(t.use, () => {
+          use_(model.id);
+          draw();
+          changed();
+        });
+        use.disabled = busy;
+        controls.push(use);
+      }
     } else {
-      actions.append(downloadButton(verdict, () => run(async () => {
-        await backend.aiDownload(model.id, vision);
+      controls.push(downloadButton(verdictOf(model), () => run(async () => {
+        await backend.aiDownload(model.id, model.vision_size > 0);
         use_(model.id);
       })));
     }
-    // A half download from Hugging Face is listed too, so it can be taken away again.
-    if (model.downloaded || model.repo) {
-      const remove = button(t.remove, () => run(() => backend.aiRemove(model.id)));
-      remove.disabled = busy;
-      actions.append(remove);
+    const items = [];
+    if (model.own) {
+      items.push({ label: t.addEyes, run: () => void addEyes(model) }, { label: t.rename, run: () => {
+        renaming = model.id;
+        draw();
+        host.querySelector("#aiRename")?.focus();
+      } });
     }
-    row.append(actions);
-    return row;
+    // A half download from Hugging Face is listed too, so it can be taken away again.
+    if (model.downloaded || model.repo || model.own) items.push({ label: model.own ? t.removeOwn : t.remove, run: () => void run(() => backend.aiRemove(model.id)) });
+    if (items.length) controls.push(moreButton(model.label, items));
+    const says = hint || [sizeOf(model), verdictText(model)?.replace(/\.$/, ""), model.vision_size ? t.seesPictures : "", status.phone && !model.own && model.size > PHONE_QUICK ? t.phoneBig.replace(/\.$/, "") : "", model.repo, model.own && !model.downloaded ? t.ownGone : ""].filter(Boolean).join(". ");
+    const chip = inUse ? t.inUse : model.own ? t.yourFile : t.goodFor[model.good_for] || "";
+    const line = row(name, controls, { hint: says, state, chip, ok: inUse });
+    line.classList.add("ai-model");
+    if (pick) line.dataset.pick = pick;
+    else line.dataset.model = model.id;
+    line.title = fill(t.sizes, { download: gigabytes(model.size + model.vision_size), memory: gigabytes(model.vision_size ? model.needed_vision : model.needed), licence: model.licence || t.noLicence });
+    return line;
+  }
+
+  function moreButton(name, items) {
+    const more = button("", () => {
+      const spot = more.getBoundingClientRect();
+      openContextMenu(spot.right - 200, spot.bottom + 4, items, { returnFocus: more, label: fill(strings.settings.moreFor, { name }) });
+    }, "icon-button");
+    more.disabled = busy;
+    more.setAttribute("aria-label", fill(strings.settings.moreFor, { name }));
+    more.setAttribute("aria-haspopup", "menu");
+    more.append(icon("more"));
+    return more;
+  }
+
+  // ---------- a file of one's own ----------
+
+  async function addFile() {
+    const path = await deps.pickFile();
+    if (!path) return;
+    adding = path;
+    problem = "";
+    draw();
+    host.querySelector(".ai-add button")?.focus();
+  }
+
+  // Asked before anything is done with the file: where it stays, and that nobody looked at it.
+  function addPanel() {
+    const box = make("div", "sync-panel ai-add");
+    const add = (keepCopy) => () => {
+      const path = adding;
+      adding = "";
+      void run(async () => {
+        const id = await backend.aiImport(path, keepCopy);
+        // The engine is fetched with the first model; a file of one's own needs it too.
+        if (id && !status.engine_ready) await backend.aiDownload(id, false);
+        if (id) use_(id);
+      });
+    };
+    const buttons = make("div", "sync-panel-buttons");
+    buttons.append(button(t.useInPlace, add(false), "primary"), button(t.keepCopy, add(true)), button(t.cancel, () => {
+      adding = "";
+      draw();
+    }));
+    box.append(make("p", "ai-add-name", adding.split(/[\\/]/).pop()), make("p", "setting-hint", t.ownWarning), make("p", "setting-hint", t.inPlaceHint), buttons);
+    return box;
+  }
+
+  function renamePanel(model) {
+    const input = make("input");
+    input.type = "text";
+    input.id = "aiRename";
+    input.maxLength = 120;
+    input.value = model.label;
+    input.setAttribute("aria-label", t.rename);
+    const close = () => {
+      renaming = "";
+      draw();
+    };
+    const save = () => {
+      const name = input.value.trim();
+      if (!name) return close();
+      renaming = "";
+      void run(() => backend.aiOwnRename(model.id, name));
+    };
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") save();
+      else if (event.key === "Escape") {
+        // Closes this box only, not the window around it.
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }
+    });
+    const box = make("div", "sync-panel");
+    const buttons = make("div", "sync-panel-buttons");
+    buttons.append(button(t.save, save, "primary"), button(t.cancel, close));
+    box.append(input, buttons);
+    return box;
+  }
+
+  async function addEyes(model) {
+    const path = await deps.pickFile();
+    if (path) await run(() => backend.aiOwnEyes(model.id, path));
   }
 
   // A model this computer struggles with takes a second press.
@@ -218,11 +311,7 @@ export function createModels(deps, changed) {
     host.append(make("p", "ai-warning", t.hubWarning));
     drawAccount();
     const mine = status.models.filter((m) => m.repo);
-    if (mine.length) {
-      const list = make("ul", "ai-models");
-      for (const model of mine) list.append(modelRow(model, model.vision_size > 0, false));
-      host.append(make("h3", "", t.yourModels), list);
-    }
+    if (mine.length) host.append(section(t.yourModels, mine.map((m) => modelRow(m))));
 
     const form = make("form", "ai-search");
     const input = make("input");
@@ -250,30 +339,20 @@ export function createModels(deps, changed) {
     if (opened) return void drawRepo();
     if (!found) return;
     if (!found.length) return void host.append(make("p", "setting-hint", t.nothingFound));
-    const list = make("ul", "ai-models");
-    for (const result of found) {
-      const row = make("li", "ai-model");
-      row.dataset.repo = result.repo;
-      row.append(make("div", "ai-model-name", result.repo));
-      row.append(make("p", "setting-hint", fill(t.result, { count: result.downloads.toLocaleString("en"), licence: result.licence || t.noLicence })));
-      const actions = make("div", "setting-actions");
-      actions.append(button(t.showFiles, () => look(async () => {
+    host.append(section("", found.map((result) => {
+      const line = row(result.repo, button(t.showFiles, () => look(async () => {
         opened = await backend.aiRepo(result.repo);
         withEyes = opened.vision_size > 0;
-      })));
-      row.append(actions);
-      list.append(row);
-    }
-    host.append(list);
+      })), { hint: fill(t.result, { count: result.downloads.toLocaleString("en"), licence: result.licence || t.noLicence }) });
+      line.classList.add("ai-model");
+      line.dataset.repo = result.repo;
+      return line;
+    })));
   }
 
   // The Hugging Face sign-in. The token is handed to the app once and never comes back.
   function drawAccount() {
-    if (status.account) {
-      const row = make("div", "setting-actions");
-      row.append(make("span", "setting-hint", fill(t.signedIn, { name: status.account })), button(t.signOut, () => run(() => backend.aiSignOut())));
-      return void host.append(row);
-    }
+    if (status.account) return void host.append(section("", [row(fill(t.signedIn, { name: status.account }), button(t.signOut, () => run(() => backend.aiSignOut())))]));
     const form = make("form", "ai-search");
     const input = make("input");
     input.type = "password";
@@ -314,25 +393,18 @@ export function createModels(deps, changed) {
     }
     if (opened.split_left_out) host.append(make("p", "setting-hint", t.splitLeftOut));
     if (!opened.files.length) return void host.append(make("p", "setting-hint", t.noFiles));
-    const list = make("ul", "ai-models");
-    for (const file of opened.files) {
+    host.append(section("", opened.files.map((file) => {
       const eyes = withEyes && opened.vision_size > 0;
       const verdict = eyes ? file.verdict_vision : file.verdict;
-      const row = make("li", "ai-model");
-      row.dataset.file = file.path;
-      row.append(make("div", "ai-model-name", file.path));
       const download = file.size + (eyes ? opened.vision_size : 0);
-      row.append(make("p", "setting-hint", fill(t.fileSizes, { download: gigabytes(download), memory: gigabytes(eyes ? file.needed_vision : file.needed) })));
-      row.append(make("p", `ai-verdict is-${verdict}`, (status.phone ? t.phoneVerdicts : t.verdicts)[verdict]));
-      const actions = make("div", "setting-actions");
-      const repo = opened.repo;
-      actions.append(downloadButton(verdict, () => run(async () => {
+      const { repo } = opened;
+      const line = row(file.path, downloadButton(verdict, () => run(async () => {
         use_(await backend.aiDownloadHf(repo, file.path, eyes));
-      })));
-      row.append(actions);
-      list.append(row);
-    }
-    host.append(list);
+      })), { hint: `${fill(t.fileSizes, { download: gigabytes(download), memory: gigabytes(eyes ? file.needed_vision : file.needed) })} ${(status.phone ? t.phoneVerdicts : t.verdicts)[verdict]}` });
+      line.classList.add("ai-model");
+      line.dataset.file = file.path;
+      return line;
+    })));
   }
 
   // A search or a file list from Hugging Face.
@@ -369,11 +441,6 @@ export function createModels(deps, changed) {
     changed();
   }
 
-  async function addFile() {
-    const path = await deps.pickFile();
-    if (path) await run(() => backend.aiImport(path));
-  }
-
   return {
     async mount(element) {
       host = element;
@@ -386,6 +453,8 @@ export function createModels(deps, changed) {
       found = null;
       opened = null;
       words = "";
+      adding = "";
+      renaming = "";
       problem = "";
       host?.replaceChildren();
     },

@@ -67,6 +67,16 @@ const paths = {
   folderOpen: "M2 13V4.5h4L7.5 6H12v2M2 13l2-5h11l-2 5z",
   // A page or folder that is on another device but not on this one (offline choices, 0.6.3).
   cloud: "M4.5 12.5h7a2.5 2.5 0 0 0 .3-5A3.5 3.5 0 0 0 5 6.3a3 3 0 0 0-.5 6.2z",
+  // Statistics (three bars) and the graph view (three dots with lines), 1.0.10.
+  stats: "M2.5 13.5h11M4.5 11V8M8 11V3M11.5 11V5.5",
+  graph: "M4 2.5a1.7 1.7 0 1 0 0 3.4a1.7 1.7 0 1 0 0-3.4zM12 4.3a1.7 1.7 0 1 0 0 3.4a1.7 1.7 0 1 0 0-3.4zM6.5 10.1a1.7 1.7 0 1 0 0 3.4a1.7 1.7 0 1 0 0-3.4zM5.7 4.6l4.6 1M4.5 5.8l1.4 4.4M10.7 7.1L7.7 10.6",
+  // The tabs of Settings that have no icon elsewhere, 1.0.10.
+  layout: "M2.5 3h11v10h-11zM6 3v10M6 6h7.5",
+  features: "M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5h-4.5zM2.5 9h4.5v4.5h-4.5zM11.25 9v4.5M9 11.25h4.5",
+  sync: "M3 7V6a2 2 0 0 1 2-2h7M10.5 2L13 4l-2.5 2M13 9v1a2 2 0 0 1-2 2H4M5.5 10L3 12l2.5 2",
+  device: "M2.5 3h11v7.5h-11zM6 13.5h4M8 10.5v3",
+  keyboard: "M1.5 4h13v8h-13zM4 6.5h.01M6.7 6.5h.01M9.3 6.5h.01M12 6.5h.01M5 9.5h6",
+  about: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 7.5v3.2M8 5.2h.01",
   // Shared with other people (0.6.4): two people.
   people: "M6 3.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4zM2.5 13c0-2 1.6-3.5 3.5-3.5s3.5 1.5 3.5 3.5M10.5 4a1.8 1.8 0 1 1 0 3.6M11.5 9.6c1.2.3 2 1.6 2 3.4",
 };

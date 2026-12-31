@@ -267,39 +267,36 @@ body:not(.sidebar-open) .sidebar {
   padding-bottom: var(--space-3);
 }
 
-/* Settings, Tags and Trash are buttons like New page and New folder: an icon and a label side by
-   side, equal widths, and the label goes away (leaving the icon) when the list is narrow. */
+/* The buttons under the page list. Every button in a row is equally wide: --side-row (Settings, Layout) says
+   how many fit in one, and a last row with fewer is shared out between them. With icons only the
+   label stays as the tooltip and the accessible name. */
 .side-foot {
+  --side-gap: var(--space-2);
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+  gap: var(--side-gap);
   padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--line);
   font-size: var(--text-s);
 }
+.side-foot button, .side-sample {
+  flex: 1 0 calc((100% - (var(--side-row, 2) - 1) * var(--side-gap)) / var(--side-row, 2) - 0.5px);
+  min-width: 0;
+  padding-left: var(--space-1);
+  padding-right: var(--space-1);
+}
+.side-foot button[hidden] { display: none; }
 
-.side-foot button {
-  /* Not equal widths: "Settings" is longer than "Tags", and three equal buttons would cut it short. */
-  flex: 1 1 auto;
-  padding-left: var(--space-2);
-  padding-right: var(--space-2);
-  gap: var(--space-1);
+.side-example.is-icons .btn-label,
+[data-side="icons"] .side-foot .btn-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
-.side-foot a {
-  flex: 1 0 100%;
-  text-align: right;
-  color: var(--text-soft);
-  white-space: nowrap;
-}
-
-/* The optional tools (daily note, templates, calendar) have their own line above Settings. */
-.side-tools { display: flex; flex-wrap: wrap; flex: 1 0 100%; min-width: 0; gap: var(--space-2); }
-.side-tools:not(:has(button:not([hidden]):not(.layout-hidden))) { display: none; }
-.side-foot .side-tools button[hidden] { display: none; }
-
-@container side (max-width: 17rem) {
+@container side (max-width: 13rem) {
   .side-actions .btn-label,
   .side-foot .btn-label {
     position: absolute;
@@ -307,13 +304,6 @@ body:not(.sidebar-open) .sidebar {
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
-  }
-
-}
-
-@container side (max-width: 13rem) {
-  .side-foot a {
-    display: none;
   }
 }
 
@@ -1383,30 +1373,63 @@ body.block-dragging .float-bar { visibility: hidden; }
 
 /* ---------- settings dialog ---------- */
 
-.settings-body { display: flex; flex-direction: column; gap: var(--space-3); margin: var(--space-4) 0; }
-.setting-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
-/* A tick box sits right in front of its words and is big enough to hit (0.5.8), instead of a
-   small box at the far edge of the row. The whole row is the label, so the words tick it too. */
-.setting-row:has(> input[type="checkbox"]) { justify-content: flex-start; gap: var(--space-3); cursor: pointer; }
-.setting-row > input[type="checkbox"] { order: -1; flex: 0 0 auto; width: 1.25rem; height: 1.25rem; margin: 0; cursor: pointer; }
-.setting-label { color: var(--text); }
-.setting-row select, .setting-row input[type="range"] { min-width: 12rem; max-width: 60%; }
+/* The parts every settings screen is made of (settingparts.js): sections with a heading and a quiet block,
+   and rows of one form. The block is a step away from the page colour, in every theme. */
+:root { --block: color-mix(in srgb, var(--text) 4%, var(--bg)); }
+.settings-part { display: contents; }
+.setting-section { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; }
+details.setting-section { display: block; }
+.setting-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 24px; }
+.setting-head > button { flex: none; }
+.setting-head h3 { margin: 0; font-size: var(--text-m); font-weight: 600; }
+summary.setting-head { justify-content: flex-start; gap: var(--space-2); cursor: pointer; list-style: none; border-radius: var(--radius); min-height: 36px; }
+summary.setting-head::-webkit-details-marker { display: none; }
+details[open] > summary.setting-head .icon { transform: rotate(90deg); }
+details.setting-section > .setting-lead, details.setting-section > .setting-block { margin-top: var(--space-2); }
+.setting-block { background: var(--block); border-radius: 6px; padding: 2px var(--space-4); }
+.setting-block:not(:has(> *)) { display: none; }
+.setting-block > :not([hidden]):not(:empty):not(.search-miss) ~ *, .lock-settings-body > * + *, .button-list > * + * { border-top: 1px solid var(--line); }
+.setting-block > .setting-report:empty, .setting-block > [hidden], .setting-block > p:empty, .setting-block > div:empty { display: none; }
 
+.setting-row { display: flex; align-items: center; gap: var(--space-4); min-height: 52px; padding: var(--space-2) 0; box-sizing: border-box; }
+.setting-words { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.setting-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); }
+.setting-label { color: var(--text); overflow-wrap: anywhere; }
+.setting-hint { margin: 0; color: var(--text-soft); font-size: var(--text-s); overflow-wrap: anywhere; }
+.setting-block > .setting-hint { padding: var(--space-3) 0; }
+.setting-words > .setting-hint[hidden], .setting-state[hidden] { display: none; }
+.setting-state { flex: 0 1 auto; color: var(--text-soft); font-size: var(--text-s); text-align: right; font-variant-numeric: tabular-nums; }
+.setting-chip { padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--text-soft); font-size: 0.78rem; line-height: 1.5; white-space: nowrap; }
+.setting-chip.is-ok { color: var(--kind-ok); }
+.setting-tile { flex: none; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 44px; height: 34px; border: 1px solid var(--line); border-radius: var(--radius); }
+.setting-row > button, .setting-row > select, .setting-row > input:not(.switch), .setting-row > .mode-switch { flex: none; max-width: 60%; }
+.setting-row > select, .setting-row > input[type="text"] { min-height: 36px; background: var(--bg); }
+.setting-row > input[type="text"], .setting-row > input[type="range"] { width: 13rem; box-sizing: border-box; }
+.settings-dialog input:is([type="text"], [type="password"], [type="search"], [inputmode]) { min-height: 36px; padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--text); }
+label.setting-row:has(> .switch) { cursor: pointer; }
+.setting-row.opens { cursor: pointer; }
+.setting-row.opens:hover .setting-label { text-decoration: underline; text-underline-offset: 3px; }
+.setting-door, .setting-row > .icon-button { flex: none; display: flex; align-items: center; justify-content: center; width: 36px; min-height: 36px; padding: 0; border: 0; background: transparent; }
+.setting-row > .icon-button { color: var(--text); }
+.setting-row > .icon-button path { stroke-width: 2.4; }
+.setting-gear { white-space: nowrap; color: var(--accent); }
+.setting-row > kbd, .setting-row > .setting-keys { flex: none; }
 .setting-actions { display: flex; flex-direction: column; gap: var(--space-2); }
+.setting-block > .setting-actions { padding: var(--space-3) 0; }
 .setting-actions:empty { display: none; }
-.setting-heading { margin: var(--space-3) 0 0; font-size: var(--text-m); font-weight: 600; }
-.setting-divider { border: 0; border-top: 1px solid var(--line); margin: var(--space-4) 0; }
-.setting-hint { margin: 0; color: var(--text-soft); font-size: var(--text-s); }
-.setting-subheading { margin: var(--space-2) 0 0; font-size: var(--text-s); font-weight: 600; }
-.security-cards { display: flex; flex-direction: column; gap: var(--space-2); }
-.security-card { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-1); }
-.security-card-title { margin: 0; font-weight: 600; }
-.backup-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 
-/* The settings box is wide on a computer: the tabs are a list on the left and the settings of the open
-   tab fill the rest. On a phone the tabs become a row on top. Flat colours only. */
-/* On a computer the box takes about four fifths of the window, so the cards and long hints have room. */
-#settings.settings-dialog { max-width: none; width: 80vw; min-width: min(56rem, calc(100% - 2 * var(--space-4))); height: 80vh; min-height: min(40rem, 88vh); padding: 0; overflow: hidden; }
+/* An on/off switch: a flat track and a knob. It is a checkbox underneath, so the keyboard and a
+   screen reader treat it as one. */
+.switch { appearance: none; -webkit-appearance: none; flex: none; position: relative; box-sizing: border-box; width: 40px; height: 24px; margin: 0; border: 1px solid var(--text-soft); border-radius: 12px; background: transparent; cursor: pointer; }
+.switch::before { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--text-soft); }
+.switch:checked { background: var(--accent); border-color: var(--accent); }
+.switch:checked::before { left: 19px; background: var(--accent-text); }
+.switch:disabled { opacity: 0.5; cursor: default; }
+@media (forced-colors: active) { .switch::before { background: ButtonText; } .switch:checked::before { background: Highlight; } }
+
+/* The settings box is wide on a computer: the tabs are a list on the left, and the open tab is one
+   column in the middle, so the control never stands far from its words. */
+#settings.settings-dialog { max-width: none; width: 80vw; min-width: min(56rem, calc(100% - 2 * var(--space-4))); height: 84vh; min-height: min(40rem, 88vh); padding: 0; overflow: hidden; }
 @media (max-width: 640px) {
   #settings.settings-dialog { min-height: 0; }
 }
@@ -1426,48 +1449,65 @@ body.block-dragging .float-bar { visibility: hidden; }
   :root { --screen-scale: 0.8125; }
 }
 #settings[open].settings-dialog { display: block; }
-.settings-layout { display: grid; grid-template-columns: 12rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: 100%; }
-.settings-footer { grid-column: 2; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); padding: 0 var(--space-5) var(--space-4); }
-.settings-side { grid-row: 1 / 3; display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; padding: var(--space-4) var(--space-3); border-right: 1px solid var(--line); background: var(--bg-side); }
-.settings-tabs { display: flex; flex-direction: column; gap: var(--space-1); min-height: 0; overflow-y: auto; }
-.settings-tab { text-align: left; padding: var(--space-2) var(--space-3); border: 1px solid transparent; background: transparent; color: var(--text); font: inherit; border-radius: var(--radius); cursor: pointer; }
+.settings-layout { position: relative; display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; }
+.settings-side { display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; padding: var(--space-4) var(--space-3); border-right: 1px solid var(--line); background: var(--bg-side); }
+.settings-name { display: none; margin: 0; }
+.settings-tabs { display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; overflow-y: auto; }
+.settings-group { display: flex; flex-direction: column; gap: 2px; }
+.settings-group-name { margin: 0; padding: var(--space-1) var(--space-2); color: var(--text-soft); font-size: var(--text-s); }
+.settings-tab { display: flex; align-items: center; gap: var(--space-2); text-align: left; min-height: 34px; padding: 0 var(--space-2); border: 0; background: transparent; color: var(--text); font: inherit; border-radius: var(--radius); cursor: pointer; }
+.settings-tab > .icon:last-child { display: none; }
 .settings-tab:hover { background: var(--bg-hover); }
-.settings-tab[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
-.settings-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: var(--space-4) var(--space-5) 0; }
-.settings-main h2 { margin: 0 0 var(--space-3); }
-.settings-main .settings-body { flex: 1; min-height: 0; overflow-y: auto; margin: 0 0 var(--space-3); padding-right: var(--space-2); }
-.settings-main .settings-body[hidden] { display: none; }
-.settings-body .setting-row { padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
-/* Theme picker: a three-way mode switch and one card per theme. Cards have a flat swatch painted with the
-   theme's own colours (themes.css), a name, and a plain outline when chosen. */
-.theme-picker { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); }
-.mode-switch { display: flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; align-self: flex-start; }
-.mode-option { padding: var(--space-2) var(--space-4); border: 0; border-right: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; cursor: pointer; min-height: 36px; }
-.mode-option:last-child { border-right: 0; }
+.settings-tab[aria-selected="true"] { background: var(--accent-soft); font-weight: 600; }
+.settings-tab:focus-visible { outline-offset: -2px; }
+.settings-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.settings-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-5) var(--space-6) var(--space-6); }
+.settings-column { display: flex; flex-direction: column; gap: var(--space-5); max-width: 45rem; margin: 0 auto; }
+.settings-top { display: flex; flex-direction: column; gap: var(--space-1); }
+.settings-top h2 { margin: 0; font-size: var(--text-xl); }
+.settings-lead { margin: 0; color: var(--text-soft); }
+.settings-up { align-self: flex-start; padding: var(--space-1) 0; border: 0; background: transparent; color: var(--accent); }
+.settings-up::before { content: "\2039"; margin-right: 6px; }
+.settings-up[hidden], .settings-lead[hidden], .settings-nomatch[hidden] { display: none; }
+.settings-body, .settings-inner { display: flex; flex-direction: column; gap: var(--space-5); }
+.settings-body[hidden], .settings-inner[hidden] { display: none; }
+.settings-footer { position: absolute; top: var(--space-3); right: var(--space-3); }
+.settings-close { display: flex; align-items: center; justify-content: center; width: 36px; min-height: 36px; padding: 0; border: 0; background: transparent; }
+.settings-close > span { display: none; }
+.settings-subtabs { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.settings-subtabs button { border: 0; background: transparent; color: var(--text-soft); }
+.settings-subtabs button:hover { background: var(--bg-hover); }
+.settings-subtabs button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+/* A few choices side by side. */
+.mode-switch { display: flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--bg); }
+.mode-option { padding: 0 var(--space-3); border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; min-height: 34px; }
 .mode-option:hover { background: var(--bg-hover); }
 .mode-option[aria-checked="true"] { background: var(--accent-soft); font-weight: 600; }
+.mode-option:focus-visible { outline-offset: -2px; }
+/* The screens that open from a tab: the buttons and their example, and what this device keeps. */
+.button-line { display: flex; align-items: center; gap: var(--space-2); }
+.button-line > .setting-row { flex: 1; min-width: 0; }
+.button-grip { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--text-soft); cursor: grab; touch-action: none; }
+.button-line.is-held { background: var(--accent-soft); }
+.side-stage { display: flex; justify-content: center; padding: var(--space-4); background: var(--block); border-radius: 6px; }
+.side-example { --side-gap: var(--space-2); width: 17.5rem; max-width: 100%; box-sizing: border-box; display: flex; flex-wrap: wrap; gap: var(--side-gap); padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: 6px; background: var(--bg-side); font-size: var(--text-s); }
+.side-sample { display: flex; align-items: center; justify-content: center; gap: var(--space-2); font-size: var(--text-s); cursor: grab; touch-action: none; }
+.side-sample.is-held { border-color: var(--accent); background: var(--accent-soft); }
+.keep-settings { display: contents; }
+.keep-finder { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) 0; }
+.keep-found { display: flex; flex-direction: column; gap: 2px; }
+.keep-found button { text-align: left; border: 0; background: transparent; overflow-wrap: anywhere; }
+.keep-found button:hover { background: var(--bg-hover); }
+.calendar-dot { flex: none; width: 13px; height: 13px; margin: 0 16px; border-radius: 3px; background: var(--accent); }
+.calendar-line { min-height: 44px; }
 .settings-back { display: none; }
-.theme-group-title { margin: var(--space-2) 0 var(--space-1); font-size: 0.9em; font-weight: 600; }
-.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: var(--space-2); }
-.theme-card { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.theme-card:hover { background: var(--bg-hover); }
-.theme-card[aria-checked="true"] { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -2px; font-weight: 600; }
-.theme-swatch { display: flex; flex-direction: column; justify-content: space-between; height: 3rem; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--text); }
-/* A button hidden in Settings, Look. It is not the hidden attribute, which the app uses itself. */
+/* A button hidden in Settings, Layout. It is not the hidden attribute, which the app uses itself. */
 .layout-hidden { display: none !important; }
-/* Order of the page list's lower part: the optional tools, then Settings, then the chosen buttons, then the pen test. */
-.side-tools { order: -2; }
-#openSettings { order: -1; }
-#penTest { order: 99; }
 /* The top bar at the bottom: after the page, with its line on top instead. */
 [data-toolbar="bottom"] .topbar { order: 10; border-bottom: 0; border-top: 1px solid var(--line); }
-.layout-settings, .theme-maker { flex-direction: column; align-items: stretch; }
-.layout-body, .layout-group { display: flex; flex-direction: column; gap: var(--space-2); }
-.layout-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-1); }
-.layout-item { display: flex; align-items: center; gap: var(--space-2); }
-.layout-show { display: flex; align-items: center; gap: var(--space-2); flex: 1; }
 .maker-button:disabled { opacity: 0.5; cursor: default; }
-.theme-maker { flex-direction: column; align-items: stretch; }
+.setting-row.theme-maker { flex-direction: column; align-items: stretch; padding: var(--space-3) 0; }
+.theme-maker > h3 { margin: 0; font-size: var(--text-m); }
 .maker-body { display: flex; flex-direction: column; gap: var(--space-2); }
 .maker-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .maker-row input[type="text"] { flex: 1 1 10rem; min-width: 0; }
@@ -1477,31 +1517,50 @@ body.block-dragging .float-bar { visibility: hidden; }
 .maker-button:hover { background: var(--bg-hover); }
 .maker-body > .maker-button { align-self: flex-start; }
 .maker-subtitle { margin: var(--space-2) 0 0; font-size: 0.9em; font-weight: 600; }
-.maker-check { margin: 0; padding: 0; list-style: none; font-size: 0.9em; }
-.maker-check li { padding: 2px 0; }
+.dialog .maker-check { margin: 0; padding: 0; list-style: none; font-size: 0.9em; }
+.dialog .maker-check li { margin: 0; padding: 2px 0; }
 .maker-fail { color: var(--bad); font-weight: 600; }
 .maker-code { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.swatch-text { display: block; width: 60%; height: 4px; background: var(--text); }
-.swatch-accent { display: block; width: 30%; height: 6px; background: var(--accent); }
 @media (max-width: 640px) {
   /* On a phone the settings fill the screen: first a list of the groups, then one group as its own page. */
   /* It covers the whole screen, so it keeps clear of the clock and the system bars itself. */
   #settings.settings-dialog { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; border-radius: 0; border: 0; box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   .settings-layout { display: flex; flex-direction: column; }
-  .settings-footer { padding: var(--space-2) var(--space-3) var(--space-3); border-top: 1px solid var(--line); }
-  .settings-side { flex: 1 1 auto; border-right: 0; padding: var(--space-2) var(--space-3); gap: var(--space-2); background: transparent; }
-  .settings-tabs { gap: 0; }
-  .settings-tab { padding: var(--space-3); border-bottom: 1px solid var(--line); border-radius: 0; min-height: 44px; }
-  .settings-tab[aria-selected="true"] { background: transparent; border-color: transparent; border-bottom-color: var(--line); font-weight: 400; }
-  .settings-main { padding: var(--space-3); flex: 0 0 auto; }
-  .settings-back { display: none; }
+  .settings-side { flex: 1 1 auto; border-right: 0; padding: var(--space-3); background: transparent; overflow-y: auto; }
+  .settings-name { display: block; font-size: var(--text-xl); font-weight: 600; }
+  .settings-tabs { overflow: visible; gap: var(--space-4); }
+  /* Each group of tabs is a block, as in the settings of a phone itself. */
+  .settings-group { gap: 0; }
+  .settings-tab { min-height: 48px; padding: 0 var(--space-3); background: var(--block); border-radius: 0; gap: var(--space-3); }
+  .settings-tab > span { flex: 1; }
+  .settings-tab > .icon:last-child { display: block; color: var(--text-soft); }
+  .settings-tab:nth-child(2) { border-radius: 6px 6px 0 0; }
+  .settings-tab:last-child { border-radius: 0 0 6px 6px; }
+  .settings-tab:nth-child(2):last-child { border-radius: 6px; }
+  .settings-tab + .settings-tab { border-top: 1px solid var(--line); }
+  .settings-tab[aria-selected="true"] { background: var(--block); font-weight: 400; }
+  .settings-main { flex: 1 1 auto; }
+  .settings-scroll { padding: var(--space-4) var(--space-3) var(--space-5); }
+  .settings-up { display: none; }
+  .settings-footer { position: static; flex: none; display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-3); border-top: 1px solid var(--line); }
+  .settings-close { width: auto; padding: var(--space-1) var(--space-3); border: 1px solid var(--line); min-height: 40px; }
+  .settings-close > .icon { display: none; }
+  .settings-close > span { display: inline; }
+  .settings-back { display: none; min-height: 40px; }
   .settings-layout[data-view="list"] .settings-main { display: none; }
-  .settings-layout[data-view="page"] .settings-tabs { display: none; }
+  .settings-layout[data-view="page"] .settings-tabs, .settings-layout[data-view="page"] .settings-name { display: none; }
   .settings-layout[data-view="page"]:not(.is-searching) .settings-side { display: none; }
   /* While searching, the box stays on screen above the results. */
-  .settings-layout[data-view="page"].is-searching .settings-side { flex: 0 0 auto; }
+  .settings-layout[data-view="page"].is-searching .settings-side { flex: 0 0 auto; padding-bottom: 0; }
   .settings-layout[data-view="page"] .settings-back { display: inline-block; }
-  .settings-layout[data-view="page"] .settings-main { flex: 1 1 auto; min-height: 0; }
+  .setting-block { padding: 2px var(--space-3); }
+  .setting-row { gap: var(--space-3); min-height: 56px; }
+  /* What does not fit beside its words goes under them. */
+  .setting-row:has(> .mode-switch), .setting-row:has(> input[type="range"]), .setting-row:has(> input[type="text"]) { flex-wrap: wrap; }
+  .setting-row > .mode-switch, .setting-row > input[type="range"], .setting-row > input[type="text"] { max-width: none; width: 100%; flex: 1 0 100%; }
+  .setting-row:has(> .mode-switch) > .setting-words, .setting-row:has(> input[type="text"]) > .setting-words { flex: 1 0 100%; }
+  .setting-row > select { max-width: 55%; }
+  .setting-row > .mode-switch .mode-option { flex: 1; min-height: 40px; padding: 0 var(--space-1); }
   /* The two fields of the pairing form stack on a phone: label above, field below. */
   .settings-body .pair-field { flex-direction: column; align-items: stretch; gap: var(--space-1); }
   .settings-body .pair-field input { max-width: none; width: 100%; box-sizing: border-box; }
@@ -2103,11 +2162,10 @@ button.danger:hover { background: var(--bg-hover); }
 .lock-title { margin: 0; font-size: var(--text-l); }
 .lock-input { font-size: var(--text-l); text-align: center; letter-spacing: 0.15em; }
 .lock-message { margin: 0; min-height: 1.5em; color: var(--text-soft); font-size: var(--text-s); }
-.lock-settings, .lock-settings-body, .lock-form-inline { display: flex; flex-direction: column; gap: var(--space-2); }
+.lock-form-inline { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) 0; }
 .lock-form-buttons { display: flex; gap: var(--space-2); }
 .lock-warning { color: var(--text); }
 body.is-locked .toast { display: none; }
-.about-version { margin: 0; font-size: var(--text-l); font-weight: 600; }
 .shortcut-group { display: flex; flex-direction: column; gap: var(--space-1); }
 .shortcut-table { width: 100%; border-collapse: collapse; font-size: var(--text-s); }
 .shortcut-table td { padding: var(--space-1) 0; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -2311,15 +2369,14 @@ body.is-locked .toast { display: none; }
 .job-actions { display: flex; justify-content: flex-end; }
 
 /* Pairing in the Sync tab. */
-.dialog ul.pair-list, .pair-list { list-style: none; margin: 0 0 var(--space-3); padding: 0; font-size: var(--text-s); }
-.pair-list li { padding: var(--space-1) 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.dialog ul.pair-list, .pair-list { list-style: none; margin: 0; padding: 0; }
+.pair-list li { padding: var(--space-2) 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.pair-list li:last-child { border-bottom: 0; }
 .pair-remove { flex: none; white-space: nowrap; }
 .pair-address { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); overflow-wrap: anywhere; }
 .pair-address[hidden] { display: none; }
-.setting-hint.pair-address { margin: var(--space-2) 0; }
 .pair-address > span { flex: 1 1 14rem; min-width: 0; }
 .pair-move { margin-top: var(--space-1); }
-.pair-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .server-row, .join-request { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .server-row span, .join-request span { flex: 1 1 12rem; overflow-wrap: anywhere; }
 .server-row small { display: block; color: var(--text-soft); }
@@ -2337,12 +2394,11 @@ body.is-locked .toast { display: none; }
 .conflicts-button { flex: none; padding: var(--space-1) var(--space-2); font: inherit; font-size: var(--text-s); color: var(--text); background: var(--bg); border: 1px solid var(--kind-warn); border-radius: var(--radius); cursor: pointer; white-space: nowrap; }
 .conflicts-button:hover { background: var(--bg-hover); }
 .conflicts-button[hidden] { display: none; }
-/* Each paired device is a card that stands out from the text around it (0.5.8): the name in the
-   normal text size and bold, the details small under it. */
-.pair-list li.pair-peer { display: block; margin: 0 0 var(--space-2); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); font-size: var(--text-m); }
-.pair-peer .pair-name { font-weight: 600; }
+.pair-list li.pair-peer { display: block; margin: 0; padding: 0; }
+.pair-peer > :not(.setting-row):not(:empty) { margin: 0 0 var(--space-3); }
+.sync-peer-panel:not(:has(> .setting-row)):has(> div:empty) { display: none; }
+.pair-details { display: flex; flex-direction: column; gap: var(--space-1); }
 .pair-fingerprint { margin: 0; font-variant-numeric: tabular-nums; }
-.pair-last { margin: var(--space-1) 0; }
 /* The main Sync buttons side by side, each as wide as its share of the row. */
 /* Pairing a 3DS: the QR code stays black on white in every theme, because the 3DS camera needs
    the contrast; it is shown at its own pixel size so its squares stay sharp. */
@@ -2364,8 +2420,9 @@ body.is-locked .toast { display: none; }
 .pair-join-box[hidden] { display: none; }
 /* A row's own layout would otherwise win over `hidden`. */
 .settings-body .pair-field[hidden], .pair-actions > button[hidden] { display: none; }
-.sync-peer-buttons, .sync-panel-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0; }
-.sync-panel { margin: var(--space-2) 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); }
+.sync-panel-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.sync-panel { margin: var(--space-3) 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); display: flex; flex-direction: column; gap: var(--space-2); }
+.sync-panel p { margin: 0; }
 .sync-panel-title { margin: 0 0 var(--space-2); font-size: var(--text-m); }
 .sync-files { max-height: 12rem; overflow: auto; }
 .sync-error { color: var(--bad); }
@@ -2393,9 +2450,9 @@ body.is-locked .toast { display: none; }
   min-height: 36px;
 }
 .search-miss { display: none !important; }
-.settings-nomatch { margin: 0.5rem 0; }
+.settings-nomatch { margin: 0; }
+.is-searching .settings-body::before { content: attr(data-title); color: var(--text-soft); font-size: var(--text-s); margin-bottom: calc(-1 * var(--space-3)); }
 .icon-button:disabled { opacity: 0.4; cursor: default; }
-.sync-wifi-row { margin-top: 0.5rem; }
 .icon-button[hidden] { display: none; }
 
 /* Offline choices (0.6.3): entries only on other devices, and the Available offline box. */
@@ -2412,18 +2469,17 @@ body.is-locked .toast { display: none; }
 .offline-kinds { margin: var(--space-2) 0 var(--space-2) var(--space-5); }
 .offline-kinds.is-disabled { opacity: 0.55; }
 /* A radio sits right before its words, like a checkbox (it was pushed to the far side). */
-.setting-row.offline-mode { justify-content: flex-start; gap: var(--space-2); cursor: pointer; }
+.setting-row.offline-mode { justify-content: flex-start; gap: var(--space-2); min-height: 0; cursor: pointer; }
 .offline-mode input, .offline-kind input { margin: 0; flex: none; }
 /* The first start on Android and the folder outside the app. */
 .place-choice { align-items: flex-start; margin-bottom: var(--space-3); }
 .place-choice input { margin-top: 4px; }
 .place-choice .setting-hint { display: block; }
-#linkedFolder .setting-hint { margin-bottom: var(--space-2); }
-.folder-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
 /* Settings, Storage (0.6.5). */
 .storage-total { margin: 0 0 var(--space-1); font-weight: 600; }
-.storage-list { display: flex; flex-direction: column; gap: 2px; margin: var(--space-2) 0 var(--space-3); }
+.storage-list { display: flex; flex-direction: column; gap: 2px; padding: var(--space-2) 0; }
+.storage-sum { padding: var(--space-3) 0; }
 .storage-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 5.5em 16px; align-items: center; gap: var(--space-2); padding: 4px 6px; border: none; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: left; }
 button.storage-row { cursor: pointer; }
 button.storage-row:hover { background: var(--bg-hover); }
@@ -2432,7 +2488,6 @@ button.storage-row:hover { background: var(--bg-hover); }
 .storage-bar-fill { display: block; height: 100%; background: var(--accent); }
 .storage-size { color: var(--text-soft); font-variant-numeric: tabular-nums; text-align: right; }
 .storage-more { color: var(--text-soft); }
-.storage-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0; }
 @media (max-width: 640px) {
   .storage-row { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 5em 16px; }
 }
@@ -2930,22 +2985,15 @@ textarea.ev-field { width: 100%; resize: vertical; }
 .ai-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
 .ai-body p { margin: 0; }
 .ai-check { display: flex; align-items: center; gap: var(--space-2); }
-.ai-choose { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-2); }
+.ai-choose { display: flex; flex-direction: column; gap: var(--space-5); }
+.ai-add { margin: var(--space-3) 0; }
+.ai-add-name { font-weight: 600; overflow-wrap: anywhere; }
 .ai-choose p, .ai-choose h3 { margin: 0; }
 .ai-choose > button { align-self: flex-start; }
-.ai-choose .ai-sources { flex-direction: row; flex-wrap: wrap; }
-.ai-choose .ai-models { margin: 0; padding: 0; }
-.ai-choose .ai-warning { padding: var(--space-2) 0; }
+.ai-choose .ai-warning { padding: 0; border: 0; }
 .ai-search { display: flex; gap: var(--space-2); }
 .ai-search input { flex: 1; min-width: 0; }
-.ai-models { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--space-3); }
-.ai-model { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; overflow-wrap: anywhere; }
-.ai-model .setting-actions { margin-top: auto; padding-top: var(--space-2); }
-.ai-model-name { display: flex; gap: var(--space-2); align-items: baseline; font-weight: 600; }
-.ai-tag { font-weight: 400; font-size: var(--text-s); color: var(--accent); }
-.ai-verdict { font-size: var(--text-s); }
-.ai-verdict.is-good { color: var(--kind-ok); }
-.ai-verdict.is-cannot, .ai-problem { color: var(--bad); }
+.ai-problem { color: var(--bad); }
 .ai-progress-row { display: flex; align-items: center; gap: var(--space-2); }
 .ai-progress-row:has(.ai-progress[hidden]):not(:has(button)) { display: none; }
 .ai-progress { flex: 1; min-width: 0; }

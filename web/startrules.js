@@ -26,6 +26,7 @@ export const RESETTABLE = {
   ...DEFAULT_APPEARANCE,
   updates: true,
   penButton: "erase",
+  penEraser: "erase",
   penKeyDown: "none",
   penKeyUp: "none",
   openIn: "text",

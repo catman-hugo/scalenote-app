@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nativePen, penPressure, tipOnly } from "../web/penbridge.js";
+import { heldTool, nativePen, penPressure, tipOnly } from "../web/penbridge.js";
 
 // The event a Linux web view gives for any pointer: always a "mouse".
 const mouse = (buttons) => ({ pointerType: "mouse", buttons });
@@ -71,4 +71,20 @@ test("a Linux pen presses as hard as the system says; anything else keeps its ow
   } finally {
     delete globalThis.scalenoteNativePressure;
   }
+});
+
+test("a held pen button gives the tool chosen for it, on every system", () => {
+  const settings = (side, eraser) => ({ side: () => side, eraser: () => eraser });
+  const pen = (buttons) => ({ pointerType: "pen", buttons });
+  assert.equal(heldTool(pen(1), settings("erase", "erase")), null);
+  assert.equal(heldTool(pen(3), settings("select", "erase")), "select");
+  assert.equal(heldTool(pen(33), settings("select", "erase")), "eraser");
+  assert.equal(heldTool(pen(33), settings("erase", "select")), "select");
+  assert.equal(heldTool(pen(33), settings("erase", "none")), null);
+  assert.equal(heldTool(pen(3), settings("none", "erase")), null);
+  // A right press of a mouse, and a finger, are not pens.
+  assert.equal(heldTool({ pointerType: "mouse", buttons: 3 }, settings("erase", "erase")), null);
+  assert.equal(heldTool({ pointerType: "touch", buttons: 1 }, settings("erase", "erase")), null);
+  assert.equal(as("pen", () => heldTool(mouse(5), settings("select", "erase"))), "select");
+  assert.equal(as("eraser", () => heldTool(mouse(1), settings("select", "select"))), "select");
 });

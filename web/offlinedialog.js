@@ -30,7 +30,7 @@ export function describeKinds(kinds) {
 }
 
 /**
- * Opens the box for `path` ("" is the whole notes folder). `choices` is the list from the backend.
+ * Opens the box for the folder or page `path` (all folders are on Settings, Storage). `choices` is the list from the backend.
  * `save(kinds)` is called with letters, or null to follow the folder above; it resolves when the
  * change is made. Resolves to true when something was saved.
  */
@@ -50,7 +50,7 @@ export function openOfflineDialog(dialog, { path, name, choices, save }) {
     };
     const onCancel = () => finish(false);
 
-    const title = make("h2", "", path ? fill(t.title, { name }) : t.titleWhole);
+    const title = make("h2", "", fill(t.title, { name }));
     const group = `offline-mode-${Math.random().toString(36).slice(2)}`;
     const radio = (value, label, checked) => {
       const row = make("label", "setting-row offline-mode");
@@ -64,7 +64,7 @@ export function openOfflineDialog(dialog, { path, name, choices, save }) {
     };
     const inheritedText = above.from === null ? t.followDefault : fill(t.followFrom, { folder: above.from || t.wholeFolder, what: describeKinds(above.kinds) });
     const follow = radio("follow", inheritedText, !own);
-    const chooseHere = radio("own", path ? t.chooseHere : t.chooseWhole, Boolean(own));
+    const chooseHere = radio("own", t.chooseHere, Boolean(own));
 
     const picked = kindSet(own ? own.kinds : above.kinds);
     const boxes = KINDS.map((kind) => {

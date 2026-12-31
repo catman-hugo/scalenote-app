@@ -35,24 +35,6 @@ function errorSentence(error) {
   return strings.errors[code] || strings.errors.unknown;
 }
 
-function wifiRow(peer, wifi, text, logProblem) {
-  const row = element("label", "", "setting-row sync-wifi-row");
-  const box = element("input");
-  box.type = "checkbox";
-  box.className = "sync-wifi-only";
-  box.checked = peer.wifiOnly === true;
-  box.addEventListener("change", async () => {
-    try {
-      await wifi.change(peer.id, box.checked);
-    } catch (error) {
-      logProblem("changing Wi-Fi only failed", error);
-      box.checked = !box.checked;
-    }
-  });
-  row.append(element("span", text.wifiOnly, "setting-label"), box);
-  return row;
-}
-
 // `ask` holds `start` when the panel asks before a first sync; `close` always hides the panel.
 function previewPanel(peer, preview, ask, close, text) {
   const box = element("div", "", "sync-panel");
@@ -81,29 +63,22 @@ function previewPanel(peer, preview, ask, close, text) {
 }
 
 /**
- * The buttons and the answer panel for one paired device. `done(report)` is called after a sync
- * ran, so the screen and the page list can be refreshed.
+ * The controls of one paired device: { button, panel, actions }: the Sync now button, the panel that
+ * shows the answer, and the entries for its menu. `done(report)` is called after a sync ran, so the
+ * screen and the page list can be refreshed; `changed()` after a choice for this device.
  */
-export function peerControls(peer, { logProblem, done, paused, wifi = null }) {
+export function peerControls(peer, { logProblem, done, paused, wifi = null, changed = async () => {} }) {
   const text = strings.settings;
   const state = views.get(peer.id) || { view: null, busy: false, render: null };
   views.set(peer.id, state);
-  const buttons = element("div", "", "sync-peer-buttons");
   const panel = element("div", "", "sync-peer-panel");
-  panel.setAttribute("role", "status");
-  const wrapper = element("div", "", "sync-peer");
-  wrapper.append(buttons);
-  // Only where the app can tell the kind of network (the Android app).
-  if (wifi && wifi.available) wrapper.append(wifiRow(peer, wifi, text, logProblem));
-  wrapper.append(panel);
+  const answer = element("div");
+  answer.setAttribute("role", "status");
+  panel.append(answer);
 
   const syncButton = button(text.syncNow, () => run(false));
-  const compareButton = button(text.syncCompare, () => compare());
-  const renameButton = button(text.syncRename, () => show({ type: "rename" }));
   syncButton.className = "sync-now";
-  compareButton.className = "sync-compare";
-  renameButton.className = "sync-rename";
-  buttons.append(syncButton, compareButton, renameButton);
+  syncButton.setAttribute("aria-label", fill(text.syncNowWith, { name: peer.name }));
 
   function show(view) {
     state.view = view;
@@ -112,14 +87,14 @@ export function peerControls(peer, { logProblem, done, paused, wifi = null }) {
 
   state.render = () => {
     const disabled = state.busy || paused;
-    for (const node of [syncButton, compareButton]) node.disabled = disabled;
-    panel.replaceChildren();
+    syncButton.disabled = disabled;
+    answer.replaceChildren();
     const view = state.view;
     if (!view) return;
-    if (view.type === "message") panel.append(element("p", view.text, "setting-hint"));
-    if (view.type === "error") panel.append(element("p", view.text, "setting-hint sync-error"));
-    if (view.type === "preview") panel.append(previewPanel(peer, view.preview, view.ask ? { start: () => run(true) } : null, () => show(null), text));
-    if (view.type === "rename") panel.append(renameBox());
+    if (view.type === "message") answer.append(element("p", view.text, "setting-hint"));
+    if (view.type === "error") answer.append(element("p", view.text, "setting-hint sync-error"));
+    if (view.type === "preview") answer.append(previewPanel(peer, view.preview, view.ask ? { start: () => run(true) } : null, () => show(null), text));
+    if (view.type === "rename") answer.append(renameBox());
   };
 
   function renameBox() {
@@ -154,10 +129,9 @@ export function peerControls(peer, { logProblem, done, paused, wifi = null }) {
     return box;
   }
 
-  async function busy(label, work) {
+  async function busy(doing, work) {
     state.busy = true;
-    const old = label.textContent;
-    label.textContent = label === syncButton ? text.syncRunning : text.syncComparing;
+    syncButton.textContent = doing;
     state.render();
     try {
       await work();
@@ -166,17 +140,17 @@ export function peerControls(peer, { logProblem, done, paused, wifi = null }) {
       show({ type: "error", text: errorSentence(error) });
     } finally {
       state.busy = false;
-      label.textContent = old;
+      syncButton.textContent = text.syncNow;
       state.render();
     }
   }
 
   function compare() {
-    return busy(compareButton, async () => show({ type: "preview", preview: await backend.syncCompare(peer.id), ask: false }));
+    return busy(text.syncComparing, async () => show({ type: "preview", preview: await backend.syncCompare(peer.id), ask: false }));
   }
 
   function run(approved) {
-    return busy(syncButton, async () => {
+    return busy(text.syncRunning, async () => {
       const result = await backend.syncRun(peer.id, approved);
       if (result.needsApproval) {
         show({ type: "preview", preview: result.preview, ask: true });
@@ -192,5 +166,19 @@ export function peerControls(peer, { logProblem, done, paused, wifi = null }) {
   }
 
   state.render();
-  return wrapper;
+  // Comparing and renaming are in the menu behind the three dots.
+  const actions = [{ label: text.syncRename, run: () => show({ type: "rename" }) }];
+  if (!paused) actions.unshift({ label: text.syncCompare, run: () => void compare() });
+  // Only where the app can tell the kind of network (the Android app).
+  if (wifi?.available) {
+    actions.push({ label: peer.wifiOnly ? text.wifiAny : text.wifiOnly, run: async () => {
+      try {
+        await wifi.change(peer.id, !peer.wifiOnly);
+      } catch (error) {
+        logProblem("changing Wi-Fi only failed", error);
+      }
+      await changed();
+    } });
+  }
+  return { button: syncButton, panel, actions };
 }

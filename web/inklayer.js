@@ -11,7 +11,7 @@
 // - Like the canvas view, a pen or a mouse draws and a finger scrolls the page, unless "Finger
 //   draws" is on. The bar sits above the text instead of floating over it, so it never covers
 //   the first lines, and it looks and works like the toolbar of the canvas.
-import { nativePen, penPressure, tipOnly } from "./penbridge.js";
+import { heldTool, penPressure, tipOnly } from "./penbridge.js";
 import { toggledTool } from "./penkeys.js";
 import { holdTouches } from "./touchhold.js";
 import { DEFAULT_PEN_WIDTH, DrawingHistory, LIMITS, PEN_COLOURS, PEN_WIDTHS, canAddItem, drawnWidth, nearestWidthStop, pointInLoop, readableInk, strokeRuns, widthAt } from "./canvasrules.js";
@@ -77,9 +77,10 @@ const fixedText = (node) => (node.dataset && node.dataset.inkText !== undefined 
  * `scroller` is the box the text scrolls in, `panes` holds it (the bar goes in front of it),
  * `body()` gives the editor's root element, `drawing()` gives `{ canvas, readOnly }` for the open
  * page or null when none is loaded. `pictureColours()` says whether ink on a picture keeps the
- * colours of a light page in a dark theme (a setting, off by default).
+ * colours of a light page in a dark theme (a setting, off by default). `penButton()` and `penEraser()`
+ * say what the pen's buttons do while held, as on the canvas.
  */
-export function createInkLayer({ scroller, panes, body, drawing, onChange, onNotice, pictureColours = () => false }) {
+export function createInkLayer({ scroller, panes, body, drawing, onChange, onNotice, pictureColours = () => false, penButton = () => "erase", penEraser = () => "erase" }) {
   const t = strings.canvas;
   const s = strings.ink;
   const state = {
@@ -243,6 +244,11 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
   panes.prepend(bar, menuHost);
 
   function drawBar() {
+    // The loop tool was borrowed by the pen's button, and nothing is selected any more.
+    if (state.returnTo && !state.selection.length) {
+      state.tool = state.returnTo;
+      state.returnTo = null;
+    }
     for (const [name, button] of Object.entries(toolButtons)) button.setAttribute("aria-pressed", String(state.tool === name));
     for (const [name, button] of Object.entries(colourButtons)) button.setAttribute("aria-pressed", String(state.colour === name));
     colourButton.show();
@@ -267,6 +273,7 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
   }
   function setTool(name) {
     state.tool = name;
+    state.returnTo = null;
     if (name !== "select") state.selection = [];
     closeMenu();
     scheduleDraw();
@@ -626,15 +633,15 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     event.preventDefault();
     closeMenu();
     capture(event);
-    // The eraser end of a pen erases for as long as it is held.
-    const erasing = state.tool === "eraser" || (event.pointerType === "pen" && (event.buttons & 32) !== 0) || nativePen(event)?.eraser === true;
-    if (erasing) {
+    // A pen's side button and eraser do what Settings says for as long as they are held.
+    const tool = heldTool(event, { side: penButton, eraser: penEraser }) || state.tool;
+    if (tool === "eraser") {
       state.gesture = { kind: "erase", id: event.pointerId, hit: new Set() };
       eraseAt(sheetPoint(event));
-    } else if (state.tool === "select") {
+    } else if (tool === "select") {
       startSelecting(event);
     } else {
-      const stroke = { tool: state.tool, color: state.colour, width: state.width, points: [] };
+      const stroke = { tool, color: state.colour, width: state.width, points: [] };
       state.gesture = { kind: "pen", id: event.pointerId, stroke, last: null };
       addPoint(event);
     }
@@ -831,6 +838,11 @@ export function createInkLayer({ scroller, panes, body, drawing, onChange, onNot
     }
     if (g.kind === "lasso") {
       state.selection = inkInLoop(g.points);
+      // Drawn with the pen's button held: the loop tool stays for as long as something is selected.
+      if (state.selection.length && state.tool !== "select") {
+        state.returnTo = state.tool;
+        state.tool = "select";
+      }
       drawBar();
       return scheduleDraw();
     }
