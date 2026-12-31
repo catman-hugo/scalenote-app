@@ -46,7 +46,10 @@ function miniMonth(chosen, pick) {
       day.dataset.date = date;
       day.setAttribute("aria-label", say(date, { day: "numeric", month: "long", year: "numeric" }));
       if (date.slice(0, 7) !== shown.slice(0, 7)) day.classList.add("is-outside");
-      if (date === isoDate(new Date())) day.classList.add("is-today");
+      if (date === isoDate(new Date())) {
+        day.classList.add("is-today");
+        day.setAttribute("aria-current", "date");
+      }
       if (date === chosen()) day.setAttribute("aria-pressed", "true");
       grid.append(day);
     }

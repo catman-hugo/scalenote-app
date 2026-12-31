@@ -6,7 +6,12 @@ Last updated: 2026-12-31 (1.0.10, see below). 2026-12-30: 1.0.9. 2026-12-30: 1.0
 
 ## For the next version (no release of its own)
 
-- The Delete button of an event has its name on it and is red (branch `fix/event-delete-button`). Goes in the release notes of 1.0.11. Tested in Chromium only.
+- Branch `fix/event-delete-button`, for the release notes of 1.0.11; tested in Chromium only, not on a device or in the packaged app:
+  - The Delete button of an event has its name on it and is red.
+  - Today is a filled round in the calendar.
+  - In the week view the lines of the days run straight on into the hours. On Linux they drifted, because only the hours have a scrollbar.
+  - Keys in the calendar: 1 to 9 show that many days from the chosen day, W the week, M the month. They are in the list of shortcuts.
+  - The assistant's icon is a robot's face; a speech bubble looked like a place for comments.
 
 ## 1.0.10: built, not tried on a real device (new settings, movable buttons, your own model files)
 
