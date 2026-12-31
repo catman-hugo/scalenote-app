@@ -81,6 +81,9 @@ export const gigabytes = (bytes) => (bytes / 1e9).toFixed(bytes < 1e10 ? 1 : 0);
 // read. Its own closing marks are removed so it cannot pretend to end early.
 const fenced = (tag, title, text) => `<${tag} title="${title.replace(/["<>]/g, "")}">\n${text.replace(/<\/?(page|other-page|drawing-notes|slide-text|memory)\b[^>]*>/gi, "")}\n</${tag}>`;
 
+/** Whether anything of the notes goes with a question. `context` is as for buildMessages. */
+export const hasMaterial = (context) => Boolean([context.page, context.drawingNotes, context.slideText].some((text) => text?.trim()) || context.images?.length || context.related?.length);
+
 // Builds the messages for one question. `context` is { title, page, related, drawingNotes,
 // slideText, memory, images }. Returns { messages, cut } where `cut` says the page did not fit whole.
 export function buildMessages({ system, question, history = [], context = {} }) {
@@ -180,7 +183,8 @@ export function readCards(answer) {
   const seen = new Set();
   for (const raw of String(answer).split(/\r?\n/)) {
     const line = raw.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").replace(/\*\*/g, "").trim();
-    const parts = /^(.+?)\s+:::?\s+(.+)$/.exec(line);
+    // Spaces around the colons may miss on one side, or on both after a question mark; "std::vector" is no card.
+    const parts = /^(.+?)(?:\s+:::?\s*|:::?\s+|(?<=\?):::?)(.+)$/.exec(line);
     if (!parts || line.startsWith("#")) continue;
     const question = parts[1].replace(/^(?:Q|Question)\s*:\s*/i, "").trim().slice(0, 500);
     const reply = parts[2].replace(/^(?:A|Answer)\s*:\s*/i, "").trim().slice(0, 500);
