@@ -417,6 +417,81 @@ pub struct FreeReport {
     pub only_here: Vec<String>,
 }
 
+type Files = Vec<(String, super::manifest::FileState)>;
+
+fn saved_lists(root: &Path) -> Vec<(PathBuf, Manifest)> {
+    base_files(root).into_iter().filter_map(|p| read_list(&p).map(|m| (p, m))).collect()
+}
+
+/// The files here that `rules` do not keep: the ones another device has in the same version, which
+/// may go, and the names of the ones only this device has, which stay.
+fn not_kept(rules: &KeepRules, local: &Manifest, bases: &[(PathBuf, Manifest)]) -> (Files, Vec<String>) {
+    let (mut may_go, mut only_here) = (Vec::new(), Vec::new());
+    for (path, state) in &local.files {
+        if rules.keeps(path) {
+            continue;
+        }
+        if bases.iter().any(|(_, base)| base.files.get(path).is_some_and(|b| b.same_content(state))) {
+            may_go.push((path.clone(), state.clone()));
+        } else {
+            only_here.push(path.clone());
+        }
+    }
+    (may_go, only_here)
+}
+
+/// What a list of changed choices would do, worked out without changing anything (1.0.10).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Preview {
+    pub free_files: usize,
+    pub free_bytes: u64,
+    /// Not kept by the choices, but no other device has them in this version, so they stay.
+    pub stays: usize,
+    /// On another device at the last sync and not here, but kept by the new choices.
+    pub bring_files: usize,
+    pub bring_bytes: u64,
+}
+
+fn changed_rules(root: &Path, changes: &[(String, Option<String>)]) -> Result<KeepRules> {
+    let mut rules = KeepRules::load(root);
+    for (path, letters) in changes {
+        let kinds = match letters {
+            Some(text) => Some(Kinds::from_letters(text).ok_or(SyncError::Refused("not a choice"))?),
+            None => None,
+        };
+        rules.set(path, kinds)?;
+    }
+    Ok(rules)
+}
+
+/// Says what `changes` (folder or page, and its kinds as letters or `None` to follow the folder
+/// above) would free and bring, with the same rules as really doing it.
+pub fn preview(root: &Path, changes: &[(String, Option<String>)]) -> Result<Preview> {
+    let mut rules = changed_rules(root, changes)?;
+    let local = Manifest::scan(root)?.manifest;
+    rules.linked = rules.linked_attachments(root, &local);
+    let (may_go, only_here) = not_kept(&rules, &local, &saved_lists(root));
+    let mut found = Preview { free_files: may_go.len(), free_bytes: may_go.iter().map(|(_, s)| s.size).sum(), stays: only_here.len(), ..Preview::default() };
+    let mut coming: BTreeMap<String, u64> = BTreeMap::new();
+    for tree in tree_files(root).iter().filter_map(|file| read_list(file)) {
+        for (path, state) in tree.files {
+            if !local.files.contains_key(&path) && rules.keeps(&path) {
+                coming.insert(path, state.size);
+            }
+        }
+    }
+    found.bring_files = coming.len();
+    found.bring_bytes = coming.values().sum();
+    Ok(found)
+}
+
+/// Saves several choices at once and frees what is no longer kept. All of them are checked first:
+/// with one wrong choice nothing is changed.
+pub fn set_choices(root: &Path, changes: &[(String, Option<String>)]) -> Result<FreeReport> {
+    changed_rules(root, changes)?.save(root)?;
+    free_up_space(root)
+}
+
 /// Removes from this device the files its choices no longer keep, but only those a paired device
 /// had in exactly this version at the last sync. Steps, in the order that keeps a crash harmless:
 /// 1. the files are added to the "removed" list, 2. they are taken out of every saved list,
@@ -429,19 +504,9 @@ pub fn free_up_space(root: &Path) -> Result<FreeReport> {
     if rules.keeps_everything() {
         return Ok(report);
     }
-    let bases: Vec<(PathBuf, Manifest)> = base_files(root).into_iter().filter_map(|p| read_list(&p).map(|m| (p, m))).collect();
-    let mut chosen = Vec::new();
-    for (path, state) in &local.files {
-        if rules.keeps(path) {
-            continue;
-        }
-        let elsewhere = bases.iter().any(|(_, base)| base.files.get(path).is_some_and(|b| b.same_content(state)));
-        if elsewhere {
-            chosen.push((path.clone(), state.clone()));
-        } else {
-            report.only_here.push(path.clone());
-        }
-    }
+    let bases = saved_lists(root);
+    let (chosen, only_here) = not_kept(&rules, &local, &bases);
+    report.only_here = only_here;
     if chosen.is_empty() {
         return Ok(report);
     }
@@ -519,14 +584,7 @@ pub fn choices(root: &Path) -> Vec<(String, String)> {
 /// Sets (or with `None` removes) the choice for one folder or page, saves it, and then frees
 /// what is no longer kept, as "Free up space" does (only files another device has).
 pub fn set_choice(root: &Path, path: &str, letters: Option<&str>) -> Result<FreeReport> {
-    let kinds = match letters {
-        Some(text) => Some(Kinds::from_letters(text).ok_or(SyncError::Refused("not a choice"))?),
-        None => None,
-    };
-    let mut rules = KeepRules::load(root);
-    rules.set(path, kinds)?;
-    rules.save(root)?;
-    free_up_space(root)
+    set_choices(root, &[(path.to_string(), letters.map(str::to_string))])
 }
 
 /// Whether renaming, moving or deleting `relative` (a page or a folder) would leave files behind

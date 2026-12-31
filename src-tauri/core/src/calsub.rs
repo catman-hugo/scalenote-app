@@ -353,6 +353,16 @@ impl Subscriptions {
         Ok(())
     }
 
+    /// The site a calendar comes from ("calendar.example.org"), so the settings can group them. The
+    /// rest of the address is the secret part and never leaves this file. Empty when it is not known.
+    pub fn site(&self, id: &str) -> String {
+        let Ok(Some(url)) = self.urls.load(id) else { return String::new() };
+        let rest = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
+        let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        // A name and password before the "@" are secret as well.
+        host.rsplit('@').next().unwrap_or_default().split(':').next().unwrap_or_default().to_ascii_lowercase()
+    }
+
     /// The last copy of the calendar, or None when there is none.
     pub fn cached(&self, id: &str) -> Option<String> {
         if !valid_id(id) {
@@ -632,6 +642,17 @@ mod tests {
         assert!(subs.list().is_empty() && subs.cached(&sub.id).is_none());
         assert!(!dir.0.join("keys").join(format!("{}.url", sub.id)).exists());
         assert_eq!(subs.remove(&sub.id), Err(CalError::Unknown));
+    }
+
+    #[test]
+    fn only_the_site_of_an_address_is_given_out() {
+        let dir = Temp::new("site");
+        let subs = store(&dir);
+        for (address, site) in [("https://Calendar.example.org/secret-token/basic.ics?key=1", "calendar.example.org"), ("webcal://example.local:8443/a.ics", "example.local")] {
+            let sub = subs.add("Study", "blue", address, &read_ok).expect("added");
+            assert_eq!(subs.site(&sub.id), site);
+        }
+        assert_eq!(subs.site("0000000000000000"), "");
     }
 
     #[test]

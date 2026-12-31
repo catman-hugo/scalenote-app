@@ -38,10 +38,12 @@ pub struct SubReply {
     fetched: u64,
     /// Empty when the last try worked, else a short code.
     error: String,
+    /// The site it comes from; the rest of the address stays secret. Only filled in the list.
+    site: String,
 }
 
 fn reply(sub: Subscription) -> SubReply {
-    SubReply { id: sub.id, name: sub.name, colour: sub.colour, fetched: sub.fetched, error: sub.error }
+    SubReply { id: sub.id, name: sub.name, colour: sub.colour, fetched: sub.fetched, error: sub.error, site: String::new() }
 }
 
 fn open(data_dir: &std::path::Path) -> Subscriptions {
@@ -62,7 +64,8 @@ fn read(url: &str) -> Result<String, CalError> {
 #[tauri::command]
 pub fn calsub_list(state: State<'_, AppState>) -> Result<Vec<SubReply>, String> {
     lock::refuse_if_locked(&state)?;
-    Ok(open(&state.data_dir).list().into_iter().map(reply).collect())
+    let subs = open(&state.data_dir);
+    Ok(subs.list().into_iter().map(|sub| SubReply { site: subs.site(&sub.id), ..reply(sub) }).collect())
 }
 
 #[tauri::command]
