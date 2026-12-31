@@ -259,8 +259,8 @@ export function createAssistant(deps) {
     try {
       const { page, context } = await gather(question, model);
       if ((change || cards) && !page) throw new BackendError("ai_no_page");
-      // A computer's engine holds the answer to the shape of a change; a phone's has to be told it.
-      const changing = status.phone ? `${t.system} ${t.systemChange} ${t.systemShape}` : `${t.system} ${t.systemChange}`;
+      // A computer's engine holds most models to the shape of a change; a phone's, and some models, have to be told it.
+      const changing = `${t.system} ${t.systemChange} ${t.systemShape}`;
       const memory = choice().memory;
       const system = [change ? changing : t.system, choice().tutor && t.systemTutor, cards && t.systemCards, memory && t.systemMemory].filter(Boolean).join("\n\n");
       const { messages, cut } = buildMessages({ system, question, history, context });

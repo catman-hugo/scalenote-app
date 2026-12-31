@@ -20,6 +20,9 @@ Last updated: 2026-12-31 (1.0.10, see below). 2026-12-30: 1.0.9. 2026-12-30: 1.0
 - "Your own questions": a file with questions, pictures and right answers of one's own (`web/ai/testpack.js`), such as old exams. The owner has such a file; it must not go into this repository, since exams and lecture slides belong to others. It can also ask on after an answer, to see whether a model helps without giving the answer away.
 - Everything each model said is written to pages in the folder "Model test answers", also what was marked right.
 - The owner runs it on his computer. From the scores comes what the list of models says about each one, in plain words.
+## Assistant: "Suggest a change" with every model (branch `fix/assistant-change-any-model`, for the release notes of 1.0.11)
+
+- With EuroLLM, "Suggest a change to this page" always ended in "That is more text than this model can read at once". The engine cannot hold that model to a fixed shape of answer and refuses. ScaleNote now asks once more without it; the shape is told in words as well.
 
 ## 1.0.10: built, not tried on a real device (new settings, movable buttons, your own model files)
 

@@ -160,6 +160,13 @@ test("stopping gives nothing, a model that cannot start gives its error, one los
   }));
   assert.equal(result.answers[2].failed, "ai_too_long");
   assert.equal(totals([]).total, null);
+  // One kind of question the engine refuses for this model: those are wrong, the rest counts.
+  const shapeless = await testModel(model, false, deps(async (request) => {
+    if (request.propose) throw Object.assign(new Error("x"), { code: "ai_engine" });
+    return { text: "Answer: 5", speed: 1, cut_off: false };
+  }));
+  assert.equal(shapeless.answers.length, planFor(model, false).length);
+  assert.equal(summary(shapeless).parts.changes, 0);
   // Not enough memory to see pictures: everything before them is kept.
   const seeing = await testModel({ ...model, vision_size: 1 }, false, deps(async (request) => {
     if (request.vision) throw Object.assign(new Error("x"), { code: "ai_engine" });

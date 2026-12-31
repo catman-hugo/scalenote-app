@@ -16,7 +16,7 @@ export const EVERYDAY = { id: "", name: w.everyday, parts: PARTS.map((p) => ({ .
 
 /** What is sent for a question: the same as the panel sends for it. `history` is what was said before it. */
 export function requestFor(question, { pictures = [], think = false, asked = question.question, history = [] } = {}) {
-  const system = [question.change ? `${t.system} ${t.systemChange}` : t.system, question.tutor && t.systemTutor, question.cards && t.systemCards].filter(Boolean).join("\n\n");
+  const system = [question.change ? `${t.system} ${t.systemChange} ${t.systemShape}` : t.system, question.tutor && t.systemTutor, question.cards && t.systemCards].filter(Boolean).join("\n\n");
   const context = { title: question.title, page: question.page, images: pictures };
   return { vision: pictures.length > 0, think, propose: Boolean(question.change), messages: buildMessages({ system, question: asked, history, context }).messages };
 }
@@ -36,6 +36,7 @@ export async function testModel(model, thinkToo, deps, step = () => {}, test = E
   const plan = planFor(model, thinkToo, test);
   const seeing = new Set(test.parts.filter((p) => p.needs === "vision").map((p) => p.id));
   const answers = [];
+  let stopHere = false;
   for (const [at, { part, question, think }] of plan.entries()) {
     if (deps.stopped()) return null;
     step(at, plan.length);
@@ -61,13 +62,18 @@ export async function testModel(model, thinkToo, deps, step = () => {}, test = E
     }
     clearTimeout(clock);
     if (deps.stopped()) return null;
-    // A model that cannot start would fail every question the same way. Loaded again to see pictures it
-    // needs more memory: when only that fails, what it did before still counts.
-    const lost = failed && failed !== "too_slow" && (at === 0 || answers.slice(-2).filter((a) => a.failed && a.failed !== "too_slow").length === 2);
-    if (lost && !seeing.has(part)) throw Object.assign(new Error(failed), { code: failed });
+    // A model that cannot start fails every question the same way, so its first three decide. Later on a
+    // question that fails counts as wrong and the rest goes on: one thing a model cannot do must not cost
+    // everything it did before. Only the pictures stop after three, since the model is loaded for them again.
+    const broken = (a) => a.failed && a.failed !== "too_slow";
+    const row = [...answers.slice(-2), { part, failed }];
+    if (row.length === 3 && row.every(broken)) {
+      if (answers.every(broken)) throw Object.assign(new Error(failed), { code: failed });
+      if (seeing.has(part) && row.every((a) => a.part === part)) stopHere = true;
+    }
     const said = history.filter((m) => m.role === "assistant").map((m) => m.text);
     answers.push({ part, id: question.id, think, mark: failed ? 0 : mark(question, turns.length > 1 ? said : answer.text), points: question.points || 1, text: (turns.length > 1 ? said.map((s, i) => `${i ? `[${turns[i]}] ` : ""}${s}`).join("\n\n") : answer.text).slice(0, 2500), speed: answer.speed, seconds: (deps.now() - began) / 1000, cut: answer.cut_off, failed });
-    if (lost) break;
+    if (stopHere) break;
   }
   return { id: model.id, label: model.label, size: model.size + model.vision_size, answers };
 }
