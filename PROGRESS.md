@@ -8,7 +8,7 @@ Last updated: 2026-12-31 (1.0.10, see below). 2026-12-30: 1.0.9. 2026-12-30: 1.0
 
 A test of ten models showed that several mistakes came from what ScaleNote told them. Changed: general questions are answered without looking for them in the page (when nothing of the notes goes along, the instructions do not mention notes at all); a correction replaces only the wrong word; flashcards get an example, and cards written without spaces around the colons, or without colons after a question mark, are read too.
 
-Tested here with one real model (Gemma 4 E2B, one run): flashcards went from 47 to 97 of 100 and general knowledge from 67 to 83 between two versions of these instructions; Dutch and other languages stayed the same, and "admitting it doesn't know" went from 80 to 60 (one question of five). Not tried with the other models or on a real device.
+Tested here with one real model (Gemma 4 E2B, one run), against the score it had with the old instructions on another computer: correcting a page went from 40 to 100, general knowledge from 67 to 83, flashcards from 100 to 97, Dutch and other languages stayed the same, and "admitting it doesn't know" went from 80 to 60 (one question of five: it made up an enzyme). The marking was made fairer in between, so small differences say nothing. Correcting was measured before the last change to the instructions for general questions. Not tried with the other models or on a real device.
 
 ## Assistant: "Suggest a change" with every model (branch `fix/assistant-change-any-model`, for the release notes of 1.0.11)
 
