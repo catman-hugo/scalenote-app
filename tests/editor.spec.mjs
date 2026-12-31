@@ -13330,7 +13330,7 @@ await test("calendar: add an event with a link that gives it its colour, overrid
   await page.mouse.click(5, 5);
   assert.equal(await page.isVisible("#eventBox"), false);
   await page.click("#calendarPage .cal-event-main", { modifiers: ["Shift"] });
-  await page.click("#eventBox [aria-label='Delete']");
+  await page.click("#eventBox .ev-delete");
   await page.waitForFunction(() => /Nothing on this day/.test(document.getElementById("calendarPage").textContent));
   assert.ok(!("Calendar/Exam cells.md" in (await files(page))));
 }, { settings: calendarUser(), folderIcons: { Biology: { style: "folder", colour: "green" } }, folders: ["Biology"], files: { "Biology/Cells.md": "Cells\n" } });
@@ -13496,12 +13496,12 @@ await test("calendar: a repeating event, changed and deleted for one day or ever
   assert.match((await files(page))["Calendar/Lecture.md"], /color: red/);
   // One day deleted, then all of it.
   await blocks.first().click();
-  await page.click("#eventBox [aria-label='Delete']");
+  await page.click("#eventBox .ev-delete");
   await page.waitForFunction(() => !document.querySelector("#calendarPage .wk-event"));
   await next();
   await blocks.first().click();
   await page.check("#eventBox [value='all']");
-  await page.click("#eventBox [aria-label='Delete']");
+  await page.click("#eventBox .ev-delete");
   await page.waitForFunction(() => !window.__mock.files.has("Calendar/Lecture.md"));
 }, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${new Date().toLocaleDateString("sv-SE")}\nstart: "08:00"\n---\n` } });
 
@@ -13680,6 +13680,66 @@ await test("calendars from the internet: add one, see its events read only, refr
   await page.waitForFunction(() => !document.querySelector("#calendarPage .cal-event:not([data-preview])"));
 }, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
 
+await test("calendar: the lines above the hours meet their columns, whatever the scrollbar takes", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-grid");
+  await page.keyboard.press("w");
+  const straight = async (when) => {
+    const [heads, whole, columns] = await page.evaluate(() => ["wk-head", "wk-allday-cell", "wk-column"].map((name) => [...document.querySelectorAll(`.${name}`)].map((n) => Math.round(n.getBoundingClientRect().left))));
+    assert.equal(columns.length, 7);
+    assert.deepEqual([heads, whole], [columns, columns], when);
+  };
+  await straight("as the system draws it");
+  // The browser of the tests hides its scrollbars, so an edge takes the room one takes on Linux.
+  await page.evaluate(() => document.styleSheets[0].insertRule(".wk-scroll { border-right: 24px solid; scrollbar-gutter: auto !important; }", document.styleSheets[0].cssRules.length));
+  await page.setViewportSize({ width: 1310, height: 800 });
+  await page.waitForFunction(() => document.querySelector(".wk").style.getPropertyValue("--bar") === "24px");
+  await straight("with a wide scrollbar");
+  assert.equal(await page.locator('.wk-head[aria-current="date"]').count(), 1, "today is marked, once");
+}, { settings: calendarUser(), files: { "Alpha.md": "a\n" } });
+
+await test("calendar: the keys 1 to 9, W and M switch the view, but not while typing or under a box", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-grid");
+  const heads = () => page.evaluate(() => [...document.querySelectorAll(".wk-head")].map((n) => n.dataset.date));
+  const chosen = await page.evaluate(() => document.querySelector(".cal-day.is-chosen").dataset.date);
+  for (let n = 1; n <= 9; n++) {
+    await page.keyboard.press(String(n));
+    const days = await heads();
+    assert.equal(days.length, n);
+    assert.equal(days[0], chosen, "starts at the chosen day");
+    assert.equal(await page.textContent("#calendarPage .mode-option[aria-checked='true']"), n === 1 ? "1 day" : `${n} days`);
+  }
+  await page.keyboard.press("3");
+  const three = await heads();
+  await page.click(`.wk-head[data-date="${three[1]}"]`);
+  assert.deepEqual(await heads(), three, "choosing a day on screen moves nothing");
+  await page.click("#calendarPage [aria-label='Later days']");
+  const later = await heads();
+  assert.ok(later[0] > three[2] && later.length === 3);
+  await page.click("#calendarPage [aria-label='Earlier days']");
+  assert.deepEqual(await heads(), three);
+  await page.keyboard.press("Control+4");
+  assert.equal((await heads()).length, 3, "with Ctrl it is another shortcut");
+  await page.click("#calendarPage >> text=Add event");
+  await page.waitForSelector("#eventBox[open]");
+  await page.keyboard.type("5 m w");
+  assert.equal((await heads()).length, 3, "typing a title changes nothing");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#eventBox[open]", { state: "detached" }).catch(() => {});
+  await page.click("#calendarPage h2");
+  await page.keyboard.press("w");
+  assert.equal((await heads()).length, 7);
+  await page.keyboard.press("m");
+  assert.equal(await page.locator(".cal-month").count(), 1);
+  assert.equal(await page.locator("#calendarPage .mode-option").count(), 2, "days leave no trace");
+  // After the calendar is left, the keys do nothing.
+  await page.click("#newNote");
+  await page.waitForSelector("#calendarPage", { state: "hidden" });
+}, { settings: calendarUser(), files: { "Alpha.md": "a\n" } });
+
 await test("calendar: an all-day event over several days is one bar in the week", async (page) => {
   await page.waitForSelector("#tree .tree-button");
   await page.click("#openCalendar");
@@ -13813,7 +13873,7 @@ await test("calendar: this and later days of a repeating event, changed and then
   await next();
   await blocks.first().click();
   await page.check("#eventBox [value='after']");
-  await page.click("#eventBox [aria-label='Delete']");
+  await page.click("#eventBox .ev-delete");
   await page.waitForFunction(() => !document.querySelector("#calendarPage .wk-event"));
   await next();
   assert.equal(await blocks.count(), 0);
