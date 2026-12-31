@@ -11,17 +11,20 @@ const w = t.test;
 export const LONGEST = 4 * 60 * 1000;
 export const LONGEST_THINKING = 10 * 60 * 1000;
 
-/** What is sent for a question: the same as the panel sends for it. */
-export function requestFor(question, { picture = null, think = false } = {}) {
-  const system = [question.change ? `${t.system} ${t.systemChange}` : t.system, question.cards && t.systemCards].filter(Boolean).join("\n\n");
-  const context = { title: question.title, page: question.page, images: picture ? [picture] : [] };
-  return { vision: Boolean(picture), think, propose: Boolean(question.change), messages: buildMessages({ system, question: question.question, context }).messages };
+/** The questions of ScaleNote's own, in the same shape as a file of one's own (testpack.js). */
+export const EVERYDAY = { id: "", name: w.everyday, parts: PARTS.map((p) => ({ ...p, name: w.parts[p.id] })) };
+
+/** What is sent for a question: the same as the panel sends for it. `history` is what was said before it. */
+export function requestFor(question, { pictures = [], think = false, asked = question.question, history = [] } = {}) {
+  const system = [question.change ? `${t.system} ${t.systemChange}` : t.system, question.tutor && t.systemTutor, question.cards && t.systemCards].filter(Boolean).join("\n\n");
+  const context = { title: question.title, page: question.page, images: pictures };
+  return { vision: pictures.length > 0, think, propose: Boolean(question.change), messages: buildMessages({ system, question: asked, history, context }).messages };
 }
 
 /** What a model is asked: [{ part, question, think }]. Pictures come last, since the model is loaded again for them. */
-export function planFor(model, thinkToo) {
-  const plan = PARTS.filter((p) => p.needs !== "vision" || model.vision_size > 0).flatMap((p) => p.questions.map((question) => ({ part: p.id, question, think: false })));
-  if (thinkToo && model.think) plan.splice(plan.findIndex((q) => q.part === "pictures") >>> 0, 0, ...PARTS.filter((p) => p.thinks).flatMap((p) => p.questions.map((question) => ({ part: p.id, question, think: true }))));
+export function planFor(model, thinkToo, test = EVERYDAY) {
+  const plan = test.parts.filter((p) => p.needs !== "vision" || model.vision_size > 0).flatMap((p) => p.questions.map((question) => ({ part: p.id, question, think: false })));
+  if (thinkToo && model.think) plan.splice(plan.findIndex((q) => q.part === "pictures") >>> 0, 0, ...test.parts.filter((p) => p.thinks).flatMap((p) => p.questions.map((question) => ({ part: p.id, question, think: true }))));
   return plan;
 }
 
@@ -29,14 +32,17 @@ export function planFor(model, thinkToo) {
  * Asks one model everything. `deps`: ask(request) -> { text, speed, cut_off }, stop(), draw(name) -> picture,
  * now(), stopped(). `step(done, all)` hears each answer. Returns null when it was stopped halfway.
  */
-export async function testModel(model, thinkToo, deps, step = () => {}) {
-  const plan = planFor(model, thinkToo);
+export async function testModel(model, thinkToo, deps, step = () => {}, test = EVERYDAY) {
+  const plan = planFor(model, thinkToo, test);
+  const seeing = new Set(test.parts.filter((p) => p.needs === "vision").map((p) => p.id));
   const answers = [];
   for (const [at, { part, question, think }] of plan.entries()) {
     if (deps.stopped()) return null;
     step(at, plan.length);
-    const picture = question.picture ? deps.draw(question.picture) : null;
-    const request = { model: model.id, ...requestFor(question, { picture, think }) };
+    const pictures = question.picture ? [deps.draw(question.picture)] : question.images || [];
+    // Some questions go on after the first answer, like someone who is being helped.
+    const turns = [question.question, ...(question.turns || [])];
+    const history = [];
     const began = deps.now();
     let late = false;
     const clock = setTimeout(() => {
@@ -46,7 +52,10 @@ export async function testModel(model, thinkToo, deps, step = () => {}) {
     let answer = { text: "", speed: 0, cut_off: false };
     let failed = "";
     try {
-      answer = await deps.ask(request);
+      for (const asked of turns) {
+        answer = await deps.ask({ model: model.id, ...requestFor(question, { pictures, think, asked, history }) });
+        history.push({ role: "user", text: asked }, { role: "assistant", text: answer.text });
+      }
     } catch (error) {
       failed = late ? "too_slow" : error?.code || "unknown";
     }
@@ -55,8 +64,9 @@ export async function testModel(model, thinkToo, deps, step = () => {}) {
     // A model that cannot start would fail every question the same way. Loaded again to see pictures it
     // needs more memory: when only that fails, what it did before still counts.
     const lost = failed && failed !== "too_slow" && (at === 0 || answers.slice(-2).filter((a) => a.failed && a.failed !== "too_slow").length === 2);
-    if (lost && part !== "pictures") throw Object.assign(new Error(failed), { code: failed });
-    answers.push({ part, id: question.id, think, mark: failed ? 0 : mark(question, answer.text), text: answer.text.slice(0, 1500), speed: answer.speed, seconds: (deps.now() - began) / 1000, cut: answer.cut_off, failed });
+    if (lost && !seeing.has(part)) throw Object.assign(new Error(failed), { code: failed });
+    const said = history.filter((m) => m.role === "assistant").map((m) => m.text);
+    answers.push({ part, id: question.id, think, mark: failed ? 0 : mark(question, turns.length > 1 ? said : answer.text), points: question.points || 1, text: (turns.length > 1 ? said.map((s, i) => `${i ? `[${turns[i]}] ` : ""}${s}`).join("\n\n") : answer.text).slice(0, 2500), speed: answer.speed, seconds: (deps.now() - began) / 1000, cut: answer.cut_off, failed });
     if (lost) break;
   }
   return { id: model.id, label: model.label, size: model.size + model.vision_size, answers };
@@ -68,8 +78,8 @@ const middle = (numbers) => {
 };
 
 /** One line of the table for a result of `testModel`. */
-export function summary(result) {
-  const { parts, total } = totals(result.answers);
+export function summary(result, test = EVERYDAY) {
+  const { parts, total } = totals(result.answers, test.parts);
   const thought = result.answers.filter((a) => a.think);
   const same = result.answers.filter((a) => !a.think && thought.some((x) => x.id === a.id));
   const share = (list) => (list.length ? Math.round((100 * list.reduce((n, a) => n + a.mark, 0)) / list.length) : null);
@@ -81,20 +91,20 @@ export function summary(result) {
 const GOOD = 80;
 const WEAK = 50;
 /** One model in words: what it is good and weak at, and how long one waits. */
-function inWords(m) {
-  const names = (which) => PARTS.filter((p) => m.parts[p.id] !== null && which(m.parts[p.id])).map((p) => w.parts[p.id]).join(", ");
+function inWords(m, test) {
+  const names = (which) => test.parts.filter((p) => m.parts[p.id] !== null && which(m.parts[p.id])).map((p) => p.name).join(", ");
   const good = names((n) => n >= GOOD);
   const weak = names((n) => n < WEAK);
   return [`**${m.label}**: ${w.outOf.replace("{total}", m.total)}`, "", ...[good && `- ${w.goodAt}: ${good}`, weak && `- ${w.weakAt}: ${weak}`].filter(Boolean), `- ${w.waitFor.replace("{seconds}", Math.max(1, Math.round(m.seconds)))}`];
 }
 
 /** The scores as [heads, rows]: a line for each thing one can ask, and a column for each model, the best first. */
-export function scoreTable(all) {
+export function scoreTable(all, test = EVERYDAY) {
   const short = (n) => n.toFixed(n < 10 ? 1 : 0);
   const line = (name, of) => [name, ...all.map(of)];
   return [["", ...all.map((m) => m.label)], [
     line(w.total, (m) => cell(m.total)),
-    ...PARTS.map((p) => line(w.parts[p.id], (m) => cell(m.parts[p.id]))),
+    ...test.parts.map((p) => line(p.name, (m) => cell(m.parts[p.id]))),
     line(w.wait, (m) => short(m.seconds)),
     line(w.tokens, (m) => short(m.speed)),
     line("GB", (m) => gigabytes(m.size)),
@@ -105,16 +115,16 @@ const cell = (n) => (n === null ? "-" : String(n));
 const oneLine = (text) => String(text).replace(/\s+/g, " ").replace(/[|<>`]/g, " ").trim();
 
 /** The report as a page: the scores, what thinking longer changes, and every question. */
-export function report(results, { computer, date, failures = [] }) {
-  const all = results.map(summary).sort((a, b) => b.total - a.total);
+export function report(results, { computer, date, failures = [], test = EVERYDAY }) {
+  const all = results.map((r) => summary(r, test)).sort((a, b) => b.total - a.total);
   const table = (heads, rows) => [`| ${heads.join(" | ")} |`, `| ${heads.map(() => "---").join(" | ")} |`, ...rows.map((r) => `| ${r.join(" | ")} |`)].join("\n");
-  const out = [`${date}. ${computer}`, "", w.reportHow, "", `## ${w.inShort}`, "", ...all.flatMap((m) => [...inWords(m), ""]), `## ${w.scores}`, ""];
-  out.push(table(...scoreTable(all)));
+  const out = [`${date}. ${computer}`, "", w.reportHow, "", `## ${w.inShort}`, "", ...all.flatMap((m) => [...inWords(m, test), ""]), `## ${w.scores}`, ""];
+  out.push(table(...scoreTable(all, test)));
   const thinkers = all.filter((m) => m.withThinking !== null);
   if (thinkers.length) out.push("", `## ${w.thinking}`, "", w.thinkingHow, "", table([w.model, w.without, w.with, w.wait], thinkers.map((m) => [m.label, cell(m.withoutThinking), cell(m.withThinking), m.thinkSeconds.toFixed(0)])));
   if (failures.length) out.push("", `## ${w.failed}`, "", ...failures.map((f) => `- ${f.label}: ${f.why}`));
   out.push("", `## ${w.perQuestion}`, "");
-  const rows = PARTS.flatMap((p) => p.questions.map((q) => [w.parts[p.id], oneLine(q.question.split("\n")[0]).slice(0, 90), ...all.map((m) => {
+  const rows = test.parts.flatMap((p) => p.questions.map((q) => [p.name, oneLine(q.question.split("\n")[0]).slice(0, 90), ...all.map((m) => {
     const got = results.find((r) => r.id === m.id).answers.find((a) => a.id === q.id && a.part === p.id && !a.think);
     return got ? String(Math.round(got.mark * 100)) : "-";
   })]));
@@ -122,19 +132,29 @@ export function report(results, { computer, date, failures = [] }) {
   return `${out.join("\n")}\n`;
 }
 
+// One answer as it is shown to a person: what was asked, what is right, what was said and its mark.
+const shown = (question, got) => {
+  const why = got.failed ? (got.failed === "too_slow" ? w.tooSlow : t.errors[got.failed] || t.errors.unknown) : "";
+  return [`**${oneLine(question.question).slice(0, 300)}**${got.think ? ` (${w.with})` : ""}`, "", `- ${w.right}: ${oneLine(question.right)}`, `- ${w.said}: ${why || oneLine(got.text) || w.nothing}${got.cut ? ` (${w.cut})` : ""}`, `- ${w.mark}: ${Math.round(got.mark * 100)}`, ""];
+};
+const answersOf = (result, part, question) => result.answers.filter((a) => a.part === part.id && a.id === question.id);
+
 /** The answers that did not get full marks, so a person can see whether the marking was fair. */
-export function mistakes(results) {
+export function mistakes(results, test = EVERYDAY) {
   const out = [w.mistakesHow, ""];
   for (const result of results) {
     out.push(`## ${result.label}`, "");
-    for (const part of PARTS) {
-      for (const question of part.questions) {
-        for (const got of result.answers.filter((a) => a.part === part.id && a.id === question.id && a.mark < 1)) {
-          const why = got.failed ? (got.failed === "too_slow" ? w.tooSlow : t.errors[got.failed] || t.errors.unknown) : "";
-          out.push(`**${oneLine(question.question).slice(0, 160)}**${got.think ? ` (${w.with})` : ""}`, "", `- ${w.right}: ${oneLine(question.right)}`, `- ${w.said}: ${why || oneLine(got.text).slice(0, 500) || w.nothing}${got.cut ? ` (${w.cut})` : ""}`, `- ${w.mark}: ${Math.round(got.mark * 100)}`, "");
-        }
-      }
-    }
+    for (const part of test.parts) for (const question of part.questions) for (const got of answersOf(result, part, question)) if (got.mark < 1) out.push(...shown(question, got));
+  }
+  return `${out.join("\n")}\n`;
+}
+
+/** Everything one model said, the right answers too: a rule can also be fooled by a wrong answer with the right words. */
+export function everything(result, test = EVERYDAY) {
+  const out = [w.allHow, ""];
+  for (const part of test.parts) {
+    const said = part.questions.flatMap((question) => answersOf(result, part, question).flatMap((got) => shown(question, got)));
+    if (said.length) out.push(`## ${part.name}`, "", ...said);
   }
   return `${out.join("\n")}\n`;
 }

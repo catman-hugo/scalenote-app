@@ -17,6 +17,8 @@ Last updated: 2026-12-31 (1.0.10, see below). 2026-12-30: 1.0.9. 2026-12-30: 1.0
 
 - Settings, Assistant, "Test the models": every picked model gets the same questions, one model after another; what is missing is downloaded first. The scores and the wrong answers become two pages in the notes ("Model test" and "Model test, wrong answers").
 - The questions and the marking are in `web/ai/testquestions.js`. Tried here with the real 0.8B model only (an earlier set of the questions: 35 out of 100). Larger models did not fit in the memory of the build machine.
+- "Your own questions": a file with questions, pictures and right answers of one's own (`web/ai/testpack.js`), such as old exams. The owner has such a file; it must not go into this repository, since exams and lecture slides belong to others. It can also ask on after an answer, to see whether a model helps without giving the answer away.
+- Everything each model said is written to pages in the folder "Model test answers", also what was marked right.
 - The owner runs it on his computer. From the scores comes what the list of models says about each one, in plain words.
 
 ## 1.0.10: built, not tried on a real device (new settings, movable buttons, your own model files)

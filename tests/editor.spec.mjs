@@ -14482,6 +14482,19 @@ await test("model test: downloads what is missing, asks one model after another 
   await page.waitForSelector(".ai-scores thead th:nth-child(3)");
   assert.match(await page.textContent("#aiTestSays"), /The test is finished/);
   assert.match(await page.textContent("[data-test='small'] .setting-hint"), /Tested, \d+ out of 100/);
+  // A file with questions of one's own has its own results and pages.
+  const pack = { scalenoteTest: 1, id: "try", name: "Old exam", parts: [{ id: "exam", name: "Exam", inTotal: true, questions: [{ id: "1", question: "One?", points: 3, right: "A", rule: { type: "choice", answer: "A" } }, { id: "2", question: "Two?", right: "5", rule: { type: "number", answer: 5 } }] }] };
+  await page.setInputFiles("#aiTestFile", { name: "x.json", mimeType: "application/json", buffer: Buffer.from("{}") });
+  await page.waitForFunction(() => /not a file with questions/.test(document.querySelector("#aiTestSays").textContent));
+  await page.setInputFiles("#aiTestFile", { name: "exam.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(pack)) });
+  await page.waitForSelector('#aiTestWhich [data-mode="try"][aria-checked="true"]');
+  assert.equal(await page.locator(".ai-scores").count(), 0);
+  await page.click("#aiTestStart");
+  await page.waitForFunction(() => /The test is finished/.test(document.querySelector("#aiTestSays").textContent));
+  assert.match(await page.evaluate(() => window.__mock.files.get("Model test, Old exam.md")), /\| Exam \| 25 \| 25 \|/);
+  assert.match(await page.evaluate(() => window.__mock.files.get("Model test answers/Old exam, Small model.md")), /One\?[\s\S]*Two\?[\s\S]*Mark: 100/);
+  await page.click('#aiTestWhich [data-mode=""]');
+  await page.waitForSelector(".ai-scores thead th:nth-child(3)");
   // Again, and stopped halfway: what was there stays.
   await page.check("#aiTestAgain");
   await page.evaluate(() => { window.__before = window.__ai.asked.length; });

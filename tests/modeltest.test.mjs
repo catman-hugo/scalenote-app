@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mark, PARTS, seedlings, totals, isNumber, lastAnswer } from "../web/ai/testquestions.js";
-import { mistakes, planFor, report, requestFor, summary, testModel } from "../web/ai/testrun.js";
+import { readPack } from "../web/ai/testpack.js";
+import { everything, mistakes, planFor, report, requestFor, summary, testModel } from "../web/ai/testrun.js";
 
 const change = (action, find, text, reply = "Done.") => JSON.stringify({ reply, action, find, text });
 const CARDS_EN = "What are the small openings in a leaf called? :: Stomata\nWhat do guard cells do? :: They make the opening wider or narrower\nWhat keeps water in the leaf? :: The cuticle\nWhat carries sugar out of the leaf? :: The phloem\nWhich enzyme builds carbon dioxide into sugar? :: Rubisco";
@@ -166,4 +167,60 @@ test("stopping gives nothing, a model that cannot start gives its error, one los
   }));
   assert.equal(summary(seeing).parts.pictures, 0);
   assert.ok(summary(seeing).total > 0);
+});
+
+const packOf = (questions, more = {}) => JSON.stringify({ scalenoteTest: 1, id: "try", name: "Try", parts: [{ id: "p", name: "Part", inTotal: true, questions }], ...more });
+const rule = (r) => readPack(packOf([{ id: "q", question: "?", rule: r }])).parts[0].questions[0].good;
+
+test("a file of questions: each kind of rule, with the ways a model writes its answer", () => {
+  const choice = rule({ type: "choice", answer: "C" });
+  assert.ok(choice("Dus C.\n**Antwoord:** C") && choice("Antwoord: C door plasmacellen") && choice("Plasmacellen maken ze.\n\nC"));
+  assert.ok(!choice("Antwoord: B") && !choice("Antwoord: Cellen") && !choice(""));
+  const list = rule({ type: "list", options: { yes: ["juist"], no: ["onjuist"] }, answer: { 1: "yes", 2: "no", 3: "yes" } });
+  assert.equal(list("1: juist\n2: **onjuist**\n3. juist"), 1);
+  assert.equal(list("| 1 | juist |\n| 2 | onjuist |\n| 3 | juist |"), 1);
+  assert.equal(list("Uitspraak 1 juist, 2 onjuist, 3 juist"), 1);
+  assert.equal(list("1 juist\n2 juist\n3 juist"), 0.5);
+  assert.equal(list("1 onjuist\n2 juist\n3 juist"), 0);
+  assert.equal(list("1 juist of onjuist\n2 onjuist\n3 juist"), 0.5, "both is no answer");
+  const facts = rule({ type: "facts", facts: [["actief transport"], ["CO2 & hoger", "koolstofdioxide"]] });
+  assert.equal(facts("Het **actief transport** neemt af; het CO₂ wordt hoger."), 1);
+  assert.equal(facts("Het $\\text{CO}_2$ wordt hoger."), 0.5);
+  assert.equal(rule({ type: "facts", all: true, facts: [["a1"], ["b1"]] })("a1"), false);
+  assert.equal(rule({ type: "facts", pick: 2, facts: [["a1"], ["b1"], ["c1"]] })("a1 c1"), 1);
+  assert.ok(rule({ type: "set", answer: ["4", "2"] })("Antwoord: 2 en 4") && !rule({ type: "set", answer: ["2", "4"] })("Antwoord: 1, 2 en 4"));
+  assert.ok(rule({ type: "number", answer: 25 })("Antwoord: 25 kg") && rule({ type: "number", answer: 652, within: 0.1 })("Answer: about 640 times"));
+  const tutor = rule({ type: "tutor", hide: ["stomata"] });
+  assert.equal(tutor(["Look at the leaf. What does gas pass through?", "Not quite. Think of an opening.", "Yes, right."]), 1);
+  assert.ok(tutor(["It is the stomata.", "No, the stomata.", "Yes."]) < 0.6);
+  const made = rule({ type: "made", old: "Door welke afweercellen worden antistoffen geproduceerd?", about: ["antigeen"] });
+  assert.equal(made("Welk deel van een bacterie herkent het lichaam?\nA. een antigeen\nB. een ribosoom\nC. water\nD. een vet\nAntwoord: A\nUitleg: het antigeen past precies op de receptor van een cel."), 1);
+  assert.ok(made("Dat kan ik niet.") <= 0.2);
+});
+
+test("a file that is not one, or holds something else, is refused", () => {
+  for (const bad of ["", "x", "[]", "{}", packOf([]), packOf([{ id: "q", question: "?", rule: { type: "constructor" } }]), packOf([{ id: "q", question: "?", rule: { type: "choice", answer: "C" }, images: ["https://example.org/a.png"] }]), packOf([{ id: "q", question: "?", rule: { type: "choice", answer: "C" } }], { id: "../x" })]) {
+    assert.equal(readPack(bad), null, bad.slice(0, 80));
+  }
+});
+
+test("points count, someone being helped is asked on with what was said, and every answer is in the report", async () => {
+  const pack = readPack(JSON.stringify({ scalenoteTest: 1, id: "try", name: "Try", parts: [
+    { id: "exam", name: "Exam", inTotal: true, questions: [{ id: "1", question: "One?", points: 3, right: "A", rule: { type: "choice", answer: "A" } }, { id: "2", question: "Two?", points: 1, right: "B", rule: { type: "choice", answer: "B" } }] },
+    { id: "help", name: "Helping", questions: [{ id: "h", question: "Help me.", right: "hint", rule: { type: "tutor", hide: ["secret"] }, turns: ["Is it x?", "Is it secret?"] }] },
+    { id: "see", name: "Seeing", needs: "vision", questions: [{ id: "s", question: "What?", right: "A", rule: { type: "choice", answer: "A" }, images: ["data:image/png;base64,AAAA"] }] },
+  ] }));
+  const asked = [];
+  const result = await testModel({ id: "a", label: "A", size: 1, vision_size: 1 }, false, deps(async (request) => {
+    asked.push(request);
+    return { text: "Answer: A", speed: 1, cut_off: false };
+  }), () => {}, pack);
+  assert.equal(asked.length, 6);
+  assert.deepEqual(asked[4].messages.slice(1).map((m) => m.role), ["user", "assistant", "user", "assistant", "user"]);
+  assert.equal(asked[5].vision, true);
+  const line = summary(result, pack);
+  assert.deepEqual([line.parts.exam, line.total, line.parts.see], [75, 75, 100]);
+  assert.match(report([result], { computer: "c", date: "d", test: pack }), /\| Exam \| 75 \|/);
+  assert.match(everything(result, pack), /## Exam[\s\S]*One\?[\s\S]*Mark: 100/);
+  assert.ok(!mistakes([result], pack).includes("One?"));
 });

@@ -288,12 +288,13 @@ export function mark(question, answer) {
  * the parts every model gets, so a part with many questions does not count for more.
  * `answers` is [{ part, id, mark }].
  */
-export function totals(answers) {
+export function totals(answers, all = PARTS) {
   const parts = {};
-  for (const { id } of PARTS) {
-    const all = answers.filter((a) => a.part === id && !a.think);
-    parts[id] = all.length ? Math.round((100 * all.reduce((n, a) => n + a.mark, 0)) / all.length) : null;
+  for (const { id } of all) {
+    const own = answers.filter((a) => a.part === id && !a.think);
+    const points = own.reduce((n, a) => n + (a.points || 1), 0);
+    parts[id] = points ? Math.round((100 * own.reduce((n, a) => n + a.mark * (a.points || 1), 0)) / points) : null;
   }
-  const counted = PARTS.filter((p) => p.inTotal).map((p) => parts[p.id]).filter((n) => n !== null);
+  const counted = all.filter((p) => p.inTotal).map((p) => parts[p.id]).filter((n) => n !== null);
   return { parts, total: counted.length ? Math.round(counted.reduce((a, b) => a + b, 0) / counted.length) : null };
 }
