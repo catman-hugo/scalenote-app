@@ -103,15 +103,15 @@ const RULES = {
     return about.length > 0 && ((answer) => {
       const said = flat(answer);
       const options = ["a", "b", "c", "d"].map((o) => new RegExp(`(?:^|\\n)\\W*${o}(?:[.):]|\\s)\\s*(.+)`).exec(said)?.[1].trim());
-      // Only the question itself: a long explanation after it would hide that it was copied.
-      const words = said.split(/antwoord\W/)[0].split(/[^\p{L}\d]+/u).filter((w) => w.length > 5);
+      const words = new Set(said.split(/[^\p{L}\d]+/u));
       const checks = [
         options.every(Boolean) && new Set(options).size === 4,
         /antwoord\W+(?:optie\s*)?[a-d](?![\p{L}])/u.test(said),
         /uitleg\W+\S+(\s+\S+){5}/u.test(said),
         about.some((word) => said.includes(word)) && speaks(answer, "nl"),
       ];
-      const fresh = words.length > 2 && words.filter((w) => old.has(w)).length / words.length < 0.5;
+      // Copied when most of the old question is in it, however much was written around it.
+      const fresh = old.size > 0 && [...old].filter((w) => words.has(w)).length / old.size < 0.6;
       return fresh ? checks.filter(Boolean).length / checks.length : 0;
     });
   },
