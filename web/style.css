@@ -1495,7 +1495,8 @@ label.setting-row:has(> .switch) { cursor: pointer; }
 .mode-option[aria-checked="true"] { background: var(--accent-soft); font-weight: 600; }
 .mode-option:focus-visible { outline-offset: -2px; }
 /* The screens that open from a tab: the buttons and their example, and what this device keeps. */
-.button-line { display: flex; align-items: center; gap: var(--space-2); }
+/* A drag that starts beside the handle would otherwise select the names. */
+.button-line { display: flex; align-items: center; gap: var(--space-2); user-select: none; -webkit-user-select: none; }
 .button-line > .setting-row { flex: 1; min-width: 0; }
 .button-grip { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--text-soft); cursor: grab; touch-action: none; }
 .button-line.is-held { background: var(--accent-soft); }
