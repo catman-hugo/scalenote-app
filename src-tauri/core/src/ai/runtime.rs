@@ -125,6 +125,9 @@ impl Server {
             .arg("--api-key-file")
             .arg(&key_file)
             .args(["--ctx-size", &start.context.to_string(), "--parallel", "1", "--no-ui", "--no-slots", "--offline"])
+            // The engine otherwise keeps earlier questions in memory, up to 8 GB on top of the model. One
+            // conversation at a time gains nothing by it: what it shares with the last question is still reused.
+            .args(["--cache-ram", "0"])
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         if let Some(vision) = start.vision {

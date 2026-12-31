@@ -11164,75 +11164,91 @@ await test("the theme lists: each has the themes of its kind, a choice for the k
   assert.equal(await page.isVisible("#fontSize"), false);
 }, { settings: existingUser({ updates: false }) });
 
-await test("the theme maker: a made theme shows in the list, is checked for contrast, takes a pasted code, and can be removed", async (page) => {
+await test("own themes: made in a box with a preview, nothing changes until Save, and changed, shared, copied and removed from the list", async (page) => {
   await page.waitForSelector("#newNote");
   await page.click("#openSettings");
   await page.waitForSelector("#settings[open]");
   await page.click("#ownThemes");
-  const lists = async () => {
-    await page.click(".settings-up");
-    const names = { light: await page.locator("#lightTheme option").allTextContents(), dark: await page.locator("#darkTheme option").allTextContents(), chosen: [await page.inputValue("#lightTheme"), await page.inputValue("#darkTheme")] };
-    await page.click("#ownThemes");
-    return names;
-  };
-  assert.equal(await page.isVisible("#settings .maker-check"), false);
-  await page.click('#settings .maker-button:has-text("Make a theme")');
-  // It starts from the colours on the page, sits on the built-in theme of its kind, and is the chosen theme.
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.custom), "true");
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
-  let shown = await lists();
-  assert.deepEqual(shown.light, ["Light", "Sepia", "Sage", "Lavender", "True white", "My theme"]);
-  assert.equal(shown.chosen[0], "custom-1");
-  assert.equal(await page.locator("#settings .maker-check li").count(), 10);
-  assert.equal(await page.locator("#settings .maker-fail").count(), 0);
-  // Changing a colour changes the page at once and keeps the check honest.
-  await page.evaluate(() => {
-    const input = document.querySelectorAll("#settings .maker-colour input")[0];
-    input.value = "#e8f0e4";
+  const root = (what) => page.evaluate((w) => (w.startsWith("--") ? document.documentElement.style.getPropertyValue(w) : document.documentElement.dataset[w] ?? "none"), what);
+  const shown = (token) => page.evaluate((t) => document.querySelector("#themeBox .maker-preview").style.getPropertyValue(t), token);
+  const set = (key, value) => page.evaluate(([k, v]) => {
+    const input = document.querySelector(`#themeBox [data-colour="${k}"] input`);
+    input.value = v;
     input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "#e8f0e4");
-  assert.equal(await page.locator("#settings .maker-fail").count(), 0);
-  // A code from someone else is used; a bad one says so and changes nothing.
-  const code = encodeThemeCode({ name: "Night ink", kind: "dark", bg: "#10141c", text: "#dfe6f0", accent: "#4aa3ff" });
-  await page.fill('#settings input[aria-label="Use a theme code"]', "SN1.not-a-code");
-  await page.click('#settings .maker-button:has-text("Use this code")');
-  assert.equal(await page.locator("#settings .maker-note").last().textContent(), "That is not a theme code.");
-  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "#e8f0e4");
-  await page.fill('#settings input[aria-label="Use a theme code"]', code);
-  await page.click('#settings .maker-button:has-text("Use this code")');
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
-  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "#10141c");
-  shown = await lists();
-  assert.deepEqual(shown.dark, ["Dark", "Midnight", "Forest", "Dusk", "True black", "Night ink"]);
-  // The first made theme is still there: a code adds a theme, it does not replace one.
-  assert.equal(shown.light.length, 6);
-  // With two made themes the maker offers a list to choose which one to change, and a third can be made.
-  assert.equal(await page.locator('#settings select[aria-label="Theme to change"] option').count(), 2);
-  await page.click('#settings .maker-button:has-text("Make another theme")');
-  assert.equal(await page.locator('#settings select[aria-label="Theme to change"] option').count(), 3);
-  const names = await page.locator('#settings select[aria-label="Theme to change"] option').allTextContents();
-  assert.equal(new Set(names).size, 3, "the names differ: " + names.join(", "));
-  // Choosing another one in the list changes the page to it, and its colours are what the pickers show.
-  await page.selectOption('#settings select[aria-label="Theme to change"]', "custom-2");
-  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "#10141c");
-  if (process.env.SHOTS_DIR_0810) await page.screenshot({ path: `${process.env.SHOTS_DIR_0810}/v0810-theme-list-dark.png` });
-  // The look is kept in the settings as a list.
-  assert.equal(await page.evaluate(() => JSON.parse(window.__mock.getSettings() || "{}").customThemes?.length ?? -1), 3);
-  if (shots) await page.screenshot({ path: `${shots}/v087-theme-maker-dark.png` });
-  // A built-in card takes the page back and clears the made colours; removing the theme takes its card away.
+  }, [key, value]);
+  const kept = () => page.evaluate(() => JSON.parse(window.__mock.getSettings() || "{}").customThemes || []);
+  const menu = async (id, label) => {
+    await page.click(`.theme-row[data-theme="${id}"] [aria-haspopup="menu"]`);
+    await page.click(`[role="menuitem"]:has-text("${label}")`);
+  };
+
+  // It starts as an exact copy of what is on the screen.
+  await page.click("#newTheme");
+  await page.waitForSelector("#themeBox[open]");
+  assert.equal(await shown("--bg"), "#f9f7f4");
+  assert.equal(await shown("--bg-side"), "#e8e5e1");
+  assert.match(await page.textContent(".maker-reading-line"), /Easy to read/);
+  // A colour changes the preview and not the app; Cancel leaves nothing.
+  await set("bg", "#e8f0e4");
+  assert.equal(await shown("--bg"), "#e8f0e4");
+  assert.equal(await root("custom"), "none");
+  await page.click('#themeBox button:has-text("Cancel")');
+  assert.equal((await kept()).length, 0);
+  assert.equal(await page.isVisible("#settings"), true, "Settings is still open under it");
+
+  await page.click("#newTheme");
+  await page.selectOption("#themeStart", "forest");
+  assert.equal(await page.getAttribute('#themeKind [data-mode="dark"]', "aria-checked"), "true");
+  await page.selectOption("#themeStart", "sage");
+  // A colour given back to ScaleNote says Auto.
+  await page.click('#themeBox [data-colour="side"] .maker-reset');
+  assert.equal(await page.isVisible('#themeBox [data-colour="side"] .setting-hint'), true);
+  // A grey that is too faint is said in words, and Fix it repairs it.
+  const good = await shown("--text-soft");
+  await set("soft", "#d8dcd4");
+  assert.match(await page.textContent(".maker-reading-line"), /Hard to read: grey text on the page/);
+  await page.click("#themeFix");
+  assert.match(await page.textContent(".maker-reading-line"), /Easy to read/);
+  assert.notEqual(await shown("--text-soft"), "#d8dcd4");
+  await set("soft", good);
+  await page.fill("#themeName", "Garden");
+  await page.click('#themeBox button:has-text("Save")');
+  assert.equal(await page.locator("#themeBox[open]").count(), 0);
+  assert.deepEqual([await root("custom"), await root("theme")], ["true", "light"]);
+  assert.equal(await page.locator('.theme-row[data-theme="custom-1"] .setting-chip').textContent(), "In use");
+
+  // Changing it: the name of the list and the page follow after Save.
+  await page.click('.theme-row[data-theme="custom-1"] button:has-text("Edit")');
+  assert.equal(await page.locator("#themeStart").count(), 0);
+  await set("bg", "#eef4ea");
+  await page.keyboard.press("Escape");
+  assert.notEqual((await kept())[0].bg, "#eef4ea");
+  await page.click('.theme-row[data-theme="custom-1"] button:has-text("Edit")');
+  await set("bg", "#eef4ea");
+  await page.click('#themeBox button:has-text("Save")');
+  assert.equal(await root("--bg"), "#eef4ea");
+
+  // Codes: a wrong one says so, an old one with three colours still works and is added next to the others.
+  await page.fill("#themeCode", "SN2.not-a-code");
+  await page.click('.maker-row button:has-text("Add")');
+  assert.match(await page.locator(".maker-note").textContent(), /not a theme code/);
+  await page.fill("#themeCode", encodeThemeCode({ name: "Night ink", kind: "dark", bg: "#10141c", text: "#dfe6f0", accent: "#4aa3ff" }));
+  await page.click('.maker-row button:has-text("Add")');
+  assert.deepEqual([await root("theme"), await root("--bg")], ["dark", "#10141c"]);
+  await menu("custom-2", "Make a copy");
+  assert.deepEqual((await kept()).map((t) => t.name), ["Garden", "Night ink", "Night ink copy"]);
+  await page.click('.theme-row[data-theme="custom-1"] button:has-text("Use")');
+  assert.equal(await root("--bg"), "#eef4ea");
+  // They are in the lists on Look, and a built-in theme clears the made colours.
   await page.click(".settings-up");
-  await page.click('#themeMode [data-mode="light"]');
+  assert.deepEqual(await page.locator("#darkTheme option").allTextContents(), ["Dark", "Midnight", "Forest", "Dusk", "True black", "Night ink", "Night ink copy"]);
   await page.selectOption("#lightTheme", "sepia");
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.custom ?? "none"), "none");
-  assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "");
+  assert.deepEqual([await root("custom"), await root("--bg")], ["none", ""]);
   await page.selectOption("#lightTheme", "custom-1");
   await page.click("#ownThemes");
-  await page.click('#settings .maker-button:has-text("Remove this theme")');
-  shown = await lists();
-  assert.equal([...shown.light, ...shown.dark].length, 12, "the ten of ScaleNote and the two others stay");
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.custom ?? "none"), "none");
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+  await menu("custom-1", "Remove");
+  assert.equal((await kept()).length, 2);
+  assert.deepEqual([await root("custom"), await root("theme")], ["none", "light"]);
 }, { settings: existingUser({ updates: false }) });
 
 await test("Settings, Layout: hide and move buttons, the top bar at the bottom, and a hidden button still works from the search box", async (page) => {
@@ -13314,7 +13330,7 @@ await test("calendar: add an event with a link that gives it its colour, overrid
   await page.mouse.click(5, 5);
   assert.equal(await page.isVisible("#eventBox"), false);
   await page.click("#calendarPage .cal-event-main", { modifiers: ["Shift"] });
-  await page.click("#eventBox [aria-label='Delete']");
+  await page.click("#eventBox .ev-delete");
   await page.waitForFunction(() => /Nothing on this day/.test(document.getElementById("calendarPage").textContent));
   assert.ok(!("Calendar/Exam cells.md" in (await files(page))));
 }, { settings: calendarUser(), folderIcons: { Biology: { style: "folder", colour: "green" } }, folders: ["Biology"], files: { "Biology/Cells.md": "Cells\n" } });
@@ -13480,12 +13496,12 @@ await test("calendar: a repeating event, changed and deleted for one day or ever
   assert.match((await files(page))["Calendar/Lecture.md"], /color: red/);
   // One day deleted, then all of it.
   await blocks.first().click();
-  await page.click("#eventBox [aria-label='Delete']");
+  await page.click("#eventBox .ev-delete");
   await page.waitForFunction(() => !document.querySelector("#calendarPage .wk-event"));
   await next();
   await blocks.first().click();
   await page.check("#eventBox [value='all']");
-  await page.click("#eventBox [aria-label='Delete']");
+  await page.click("#eventBox .ev-delete");
   await page.waitForFunction(() => !window.__mock.files.has("Calendar/Lecture.md"));
 }, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${new Date().toLocaleDateString("sv-SE")}\nstart: "08:00"\n---\n` } });
 
@@ -13664,6 +13680,66 @@ await test("calendars from the internet: add one, see its events read only, refr
   await page.waitForFunction(() => !document.querySelector("#calendarPage .cal-event:not([data-preview])"));
 }, { settings: calendarUser(), files: { "Alpha.md": "a\n" }, timezoneId: "Europe/Amsterdam" });
 
+await test("calendar: the lines above the hours meet their columns, whatever the scrollbar takes", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-grid");
+  await page.keyboard.press("w");
+  const straight = async (when) => {
+    const [heads, whole, columns] = await page.evaluate(() => ["wk-head", "wk-allday-cell", "wk-column"].map((name) => [...document.querySelectorAll(`.${name}`)].map((n) => Math.round(n.getBoundingClientRect().left))));
+    assert.equal(columns.length, 7);
+    assert.deepEqual([heads, whole], [columns, columns], when);
+  };
+  await straight("as the system draws it");
+  // The browser of the tests hides its scrollbars, so an edge takes the room one takes on Linux.
+  await page.evaluate(() => document.styleSheets[0].insertRule(".wk-scroll { border-right: 24px solid; scrollbar-gutter: auto !important; }", document.styleSheets[0].cssRules.length));
+  await page.setViewportSize({ width: 1310, height: 800 });
+  await page.waitForFunction(() => document.querySelector(".wk").style.getPropertyValue("--bar") === "24px");
+  await straight("with a wide scrollbar");
+  assert.equal(await page.locator('.wk-head[aria-current="date"]').count(), 1, "today is marked, once");
+}, { settings: calendarUser(), files: { "Alpha.md": "a\n" } });
+
+await test("calendar: the keys 1 to 9, W and M switch the view, but not while typing or under a box", async (page) => {
+  await page.waitForSelector("#tree .tree-button");
+  await page.click("#openCalendar");
+  await page.waitForSelector("#calendarPage .cal-grid");
+  const heads = () => page.evaluate(() => [...document.querySelectorAll(".wk-head")].map((n) => n.dataset.date));
+  const chosen = await page.evaluate(() => document.querySelector(".cal-day.is-chosen").dataset.date);
+  for (let n = 1; n <= 9; n++) {
+    await page.keyboard.press(String(n));
+    const days = await heads();
+    assert.equal(days.length, n);
+    assert.equal(days[0], chosen, "starts at the chosen day");
+    assert.equal(await page.textContent("#calendarPage .mode-option[aria-checked='true']"), n === 1 ? "1 day" : `${n} days`);
+  }
+  await page.keyboard.press("3");
+  const three = await heads();
+  await page.click(`.wk-head[data-date="${three[1]}"]`);
+  assert.deepEqual(await heads(), three, "choosing a day on screen moves nothing");
+  await page.click("#calendarPage [aria-label='Later days']");
+  const later = await heads();
+  assert.ok(later[0] > three[2] && later.length === 3);
+  await page.click("#calendarPage [aria-label='Earlier days']");
+  assert.deepEqual(await heads(), three);
+  await page.keyboard.press("Control+4");
+  assert.equal((await heads()).length, 3, "with Ctrl it is another shortcut");
+  await page.click("#calendarPage >> text=Add event");
+  await page.waitForSelector("#eventBox[open]");
+  await page.keyboard.type("5 m w");
+  assert.equal((await heads()).length, 3, "typing a title changes nothing");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#eventBox[open]", { state: "detached" }).catch(() => {});
+  await page.click("#calendarPage h2");
+  await page.keyboard.press("w");
+  assert.equal((await heads()).length, 7);
+  await page.keyboard.press("m");
+  assert.equal(await page.locator(".cal-month").count(), 1);
+  assert.equal(await page.locator("#calendarPage .mode-option").count(), 2, "days leave no trace");
+  // After the calendar is left, the keys do nothing.
+  await page.click("#newNote");
+  await page.waitForSelector("#calendarPage", { state: "hidden" });
+}, { settings: calendarUser(), files: { "Alpha.md": "a\n" } });
+
 await test("calendar: an all-day event over several days is one bar in the week", async (page) => {
   await page.waitForSelector("#tree .tree-button");
   await page.click("#openCalendar");
@@ -13797,7 +13873,7 @@ await test("calendar: this and later days of a repeating event, changed and then
   await next();
   await blocks.first().click();
   await page.check("#eventBox [value='after']");
-  await page.click("#eventBox [aria-label='Delete']");
+  await page.click("#eventBox .ev-delete");
   await page.waitForFunction(() => !document.querySelector("#calendarPage .wk-event"));
   await next();
   assert.equal(await blocks.count(), 0);
@@ -14105,7 +14181,7 @@ if (shots087) {
     await page.click("#openSettings");
     await page.waitForSelector("#settings[open]");
     await page.click("#settings >> text=Look");
-    await page.locator("#settings .layout-settings, #settings .maker-button >> nth=0").first().scrollIntoViewIfNeeded().catch(() => {});
+    await page.locator("#settings .layout-settings, #newTheme").first().scrollIntoViewIfNeeded().catch(() => {});
     await page.screenshot({ path: `${shots087}/v087-${scheme}-4-settings-look.png` });
     await context.close();
   }

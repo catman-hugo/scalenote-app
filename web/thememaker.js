@@ -1,214 +1,275 @@
-// The theme maker on the Look tab: make a theme from three colours, see the contrast check as it
-// changes, share it as a code, or use a code someone sent. The rules are in themerules.js; this file
-// only draws them. Every sentence comes from strings.js.
+// One's own themes on Settings > Look: a list of them, a box to make or change one with a preview, and
+// codes to share them. The rules are in themerules.js; this file only draws them. Nothing on the page
+// changes while a theme is being made: the preview shows it, and Save keeps it.
 
-import { MAX_MADE, madeTheme, nextMadeId, normalizeAppearance } from "./appearance.js";
-import { checkContrast, decodeThemeCode, deriveTheme, encodeThemeCode, NAME_MAX_LENGTH } from "./themerules.js";
+import { DARK_THEMES, LIGHT_THEMES, MAX_MADE, madeTheme, nextMadeId, normalizeAppearance } from "./appearance.js";
+import { openContextMenu } from "./contextmenu.js";
+import { icon } from "./icons.js";
+import { button, make, row, section, segments } from "./settingparts.js";
+import { checkContrast, decodeThemeCode, deriveTheme, encodeThemeCode, EXTRAS, fixTheme, NAME_MAX_LENGTH, normalizeCustomTheme } from "./themerules.js";
 import { strings } from "./strings.js";
 
-function make(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
+const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
+const BACKGROUNDS = ["bg", "side", "row", "code", "mark"];
+const TEXTS = ["text", "soft", "line", "accent"];
+const TOKEN = { bg: "--bg", text: "--text", accent: "--accent", ...Object.fromEntries(EXTRAS.map(([key, token]) => [key, token])) };
+
+// Every colour of a theme as it is on `node`, all picked, so the start looks exactly like it.
+function coloursOf(node) {
+  const style = getComputedStyle(node);
+  const kind = style.colorScheme.includes("dark") ? "dark" : "light";
+  return normalizeCustomTheme({ kind, ...Object.fromEntries(Object.entries(TOKEN).map(([key, token]) => [key, style.getPropertyValue(token).trim().toLowerCase()])) });
 }
 
-// The three colours the page shows now, as the starting point of a new theme.
-function currentColours() {
-  const style = getComputedStyle(document.documentElement);
-  const read = (token, fallback) => {
-    const value = style.getPropertyValue(token).trim().toLowerCase();
-    return /^#[0-9a-f]{6}$/.test(value) ? value : fallback;
-  };
-  const dark = style.colorScheme.includes("dark");
-  return { kind: dark ? "dark" : "light", bg: read("--bg", dark ? "#181818" : "#f9f7f4"), text: read("--text", dark ? "#e8e6e3" : "#1a1816"), accent: read("--accent", dark ? "#c879ff" : "#805c29") };
+// A built-in theme's colours, read from themes.css by way of a node that nobody sees.
+function builtIn(name) {
+  const node = make("span", "theme-swatch");
+  node.dataset.card = name;
+  node.hidden = true;
+  document.body.append(node);
+  const colours = coloursOf(node);
+  node.remove();
+  return colours;
 }
 
-function colourInput(label, value, onInput) {
-  const row = make("label", "maker-colour");
-  const input = make("input");
-  input.type = "color";
-  input.value = value;
-  input.addEventListener("input", () => onInput(input.value));
-  row.append(make("span", "setting-label", label), input);
-  return row;
+/** A small ScaleNote in the colours of `theme`; decoration, so it is hidden from screen readers. */
+function preview(theme) {
+  const t = strings.settings.maker.sample;
+  const box = make("div", "maker-preview");
+  box.setAttribute("aria-hidden", "true");
+  for (const [token, value] of Object.entries(deriveTheme(theme) || {})) box.style.setProperty(token, value);
+  const side = make("div", "maker-preview-side");
+  t.list.forEach((name, i) => side.append(make("div", i === 1 ? "is-chosen" : "", name)));
+  const page = make("div", "maker-preview-page");
+  const line = make("p");
+  line.append(t.before, make("mark", "", t.mark), t.after, make("span", "maker-preview-link", t.link));
+  const last = make("div", "maker-preview-last");
+  last.append(make("code", "", t.code), make("span", "maker-preview-button", t.button));
+  page.append(make("strong", "", t.heading), make("small", "", t.grey), line, last);
+  box.append(side, page);
+  return box;
 }
 
 /**
- * `state()` returns the look settings and `change(patch)` saves a change, as in settings.js. `onShape` is
- * called after a change that adds or removes the made theme, so the picker can redraw its cards.
+ * The box to make or change a theme. `theme` is what it starts with, `save(theme)` keeps it. The dialog is
+ * the app's own #themeBox, on top of Settings.
  */
-export function themeMaker(state, change, onShape) {
+function openMaker({ title, theme, fresh, save }) {
   const s = strings.settings.maker;
-  const box = make("div", "setting-row theme-maker");
-  const body = make("div", "maker-body");
-  box.append(body);
+  const dialog = document.getElementById("themeBox");
+  let now = normalizeCustomTheme(theme);
+  let details = false;
 
-  // The made theme being changed: the chosen one when it is a made theme, else the last one looked at.
-  let editing = null;
-  const current = (a) => madeTheme(a.customThemes, a.theme) || madeTheme(a.customThemes, editing) || a.customThemes[0] || null;
+  const name = make("input");
+  name.type = "text";
+  name.id = "themeName";
+  name.maxLength = NAME_MAX_LENGTH;
+  name.value = now.name;
+  name.placeholder = s.defaultName;
+  name.setAttribute("aria-label", s.name);
+  const kind = segments(s.kind, ["light", "dark"].map((k) => [k, s.kinds[k]]), now.kind, (k) => change({ kind: k }), { id: "themeKind" });
+  const groups = make("div", "maker-groups");
+  const seen = make("div", "maker-seen");
+  const check = make("div", "maker-reading");
+  check.setAttribute("role", "status");
+  const swatches = {};
 
-  // Saves the list with one theme replaced, and makes that theme the chosen one so the page shows it.
-  const update = (id, patch) => {
-    const a = normalizeAppearance(state());
-    editing = id;
-    change({ customThemes: a.customThemes.map((t) => (t.id === id ? { ...t, ...patch } : t)), theme: id });
-    draw();
-  };
-
-  // Adds a theme to the list (the id is made here) and chooses it.
-  const add = (theme) => {
-    const a = normalizeAppearance(state());
-    const id = nextMadeId(a.customThemes);
-    editing = id;
-    change({ customThemes: [...a.customThemes, { id, ...theme }], theme: id });
-    draw();
-    onShape();
-  };
-
-  function drawCode(t) {
-    const code = make("div", "maker-code");
-    const copy = make("button", "maker-button", s.copyCode);
-    copy.type = "button";
-    const note = make("span", "setting-hint maker-note");
-    note.setAttribute("role", "status");
-    copy.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(encodeThemeCode(t));
-        note.textContent = s.copied;
-      } catch {
-        note.textContent = s.copyFailed;
-      }
-    });
-    code.append(copy, note);
-    return code;
+  function change(patch) {
+    now = normalizeCustomTheme({ ...now, ...patch });
+    paint();
   }
 
-  function drawCheck(t) {
+  function swatch(key) {
+    const line = make("div", "maker-colour");
+    line.dataset.colour = key;
+    const label = make("label");
+    const input = make("input");
+    input.type = "color";
+    input.addEventListener("input", () => change({ [key]: input.value }));
+    label.append(input, make("span", "", s.colours[key]));
+    line.append(label);
+    swatches[key] = { input };
+    // Page, text and accent are always the person's; the others are ScaleNote's until they are picked.
+    if (EXTRAS.some(([extra]) => extra === key)) {
+      const auto = make("span", "setting-hint", s.auto);
+      const reset = button(s.reset, () => {
+        change({ [key]: undefined });
+        input.focus();
+      }, { className: "maker-reset" });
+      reset.setAttribute("aria-label", fill(s.resetLabel, { name: s.colours[key] }));
+      line.append(auto, reset);
+      Object.assign(swatches[key], { auto, reset });
+    }
+    return line;
+  }
+
+  // What is on the screen after a change. The inputs themselves stay: a colour window is open on one of them.
+  function paint() {
+    const colours = deriveTheme(now);
+    kind.paint(now.kind);
+    for (const [key, { input, auto, reset }] of Object.entries(swatches)) {
+      const value = now[key] || colours[TOKEN[key]];
+      if (input.value !== value) input.value = value;
+      if (auto) auto.hidden = Boolean(now[key]);
+      if (reset) reset.hidden = !now[key];
+    }
+    seen.replaceChildren(preview(now));
+    const rows = checkContrast(colours);
+    const wrong = rows.filter((r) => !r.ok);
+    const says = make("span", wrong.length ? "maker-fail" : "maker-pass", wrong.length ? fill(s.unreadable, { pairs: wrong.map((r) => s.pairs[r.id].toLowerCase()).join(", ") }) : s.readable);
+    const line = make("div", "maker-reading-line");
+    line.append(says);
+    if (wrong.length) {
+      line.append(button(s.fix, () => {
+        now = fixTheme(now);
+        paint();
+      }, { id: "themeFix" }));
+    }
+    const more = make("details");
+    more.open = details;
+    more.addEventListener("toggle", () => (details = more.open));
     const list = make("ul", "maker-check");
-    list.setAttribute("aria-label", s.checkTitle);
-    for (const row of checkContrast(deriveTheme(t))) {
-      const item = make("li", row.ok ? "maker-pass" : "maker-fail");
-      // Words as well as colour, so a pass and a fail do not depend on seeing the colour.
-      item.textContent = `${s.pairs[row.id]}: ${row.ratio.toFixed(1)} (${row.need} ${s.needed}) ${row.ok ? s.pass : s.fail}`;
-      list.append(item);
-    }
-    return list;
+    for (const r of rows) list.append(make("li", r.ok ? "maker-pass" : "maker-fail", `${s.pairs[r.id]}: ${r.ratio.toFixed(1)} (${r.need} ${s.needed}) ${r.ok ? s.pass : s.fail}`));
+    more.append(make("summary", "", s.details), list);
+    check.replaceChildren(line, more);
   }
 
-  function drawEditor(a, t) {
-    if (a.customThemes.length > 1) {
-      const which = make("select");
-      for (const item of a.customThemes) {
-        const option = make("option", "", item.name || s.defaultName);
-        option.value = item.id;
-        which.append(option);
-      }
-      which.value = t.id;
-      which.setAttribute("aria-label", s.which);
-      which.addEventListener("change", () => {
-        editing = which.value;
-        change({ theme: which.value });
-        draw();
-        onShape();
-      });
-      body.append(which);
-    }
-    const name = make("input");
-    name.type = "text";
-    name.maxLength = NAME_MAX_LENGTH;
-    name.value = t.name;
-    name.setAttribute("aria-label", s.name);
-    name.placeholder = s.name;
-    name.addEventListener("change", () => update(t.id, { name: name.value }));
-    const kind = make("select");
-    for (const k of ["light", "dark"]) {
-      const option = make("option", "", s.kinds[k]);
-      option.value = k;
-      kind.append(option);
-    }
-    kind.value = t.kind;
-    kind.setAttribute("aria-label", s.kind);
-    kind.addEventListener("change", () => {
-      update(t.id, { kind: kind.value });
-      onShape();
-    });
-    const remove = make("button", "maker-button", s.remove);
-    remove.type = "button";
-    remove.addEventListener("click", () => {
-      // The made theme goes; if it was the chosen one the app goes back to the plain theme of its kind.
-      change({ customThemes: a.customThemes.filter((item) => item.id !== t.id), theme: a.theme === t.id ? (t.kind === "dark" ? "dark" : "light") : a.theme });
-      editing = null;
-      draw();
-      onShape();
-    });
-    const row = make("div", "maker-row");
-    row.append(name, kind, remove);
-    body.append(
-      row,
-      colourInput(s.page, t.bg, (v) => update(t.id, { bg: v })),
-      colourInput(s.text, t.text, (v) => update(t.id, { text: v })),
-      colourInput(s.accent, t.accent, (v) => update(t.id, { accent: v })),
-      make("h4", "maker-subtitle", s.checkTitle),
-      drawCheck(t),
-      drawCode(t),
-    );
+  for (const [heading, keys] of [[s.backgrounds, BACKGROUNDS], [s.textAndLines, TEXTS]]) {
+    const group = make("fieldset", "maker-group");
+    group.append(make("legend", "", heading), ...keys.map(swatch));
+    groups.append(group);
   }
 
-  // The names are unique in the list ("My theme", "My theme 2", ...) so the cards can be told apart.
-  const newName = (a) => {
-    const names = new Set(a.customThemes.map((t) => t.name));
-    let name = s.defaultName;
-    for (let n = 2; names.has(name); n++) name = `${s.defaultName} ${n}`;
+  const form = make("form", "maker-form");
+  form.append(make("h2", "", title), name);
+  if (fresh) {
+    const from = make("select");
+    from.id = "themeStart";
+    from.append(new Option(s.startNow, ""), ...[...LIGHT_THEMES, ...DARK_THEMES].map((id) => new Option(strings.settings.themes[id], id)));
+    from.addEventListener("change", () => {
+      now = { ...(from.value ? builtIn(from.value) : normalizeCustomTheme(theme)), name: "" };
+      paint();
+    });
+    form.append(row(s.startFrom, from));
+  }
+  const actions = make("div", "dialog-actions");
+  const keep = make("button", "primary", s.save);
+  keep.type = "submit";
+  actions.append(button(s.cancel, () => dialog.close()), keep);
+  form.append(kind, groups, make("h3", "maker-subtitle", s.preview), seen, check, actions);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    save(normalizeCustomTheme({ ...now, name: name.value }));
+    dialog.close();
+  });
+  dialog.classList.add("theme-dialog");
+  dialog.replaceChildren(form);
+  dialog.setAttribute("aria-label", title);
+  paint();
+  dialog.showModal();
+}
+
+/**
+ * The sections of the "Your own themes" page. `state()` returns the look settings and `change(patch)` saves a
+ * change, as in settings.js.
+ */
+export function themePage(state, change) {
+  const s = strings.settings.maker;
+  const box = make("div", "settings-part theme-page");
+  let note = "";
+  const looks = () => normalizeAppearance(state());
+  const nameOf = (t) => t.name || s.defaultName;
+
+  // The names are unique in the list ("My theme", "My theme 2", ...) so they can be told apart.
+  const freeName = (wanted, but = "") => {
+    const names = new Set(looks().customThemes.filter((t) => t.id !== but).map((t) => t.name));
+    let name = wanted;
+    // The number takes the place of the last letters of a name that is as long as it may be.
+    for (let n = 2; names.has(name); n++) name = `${wanted.slice(0, NAME_MAX_LENGTH - String(n).length - 1).trimEnd()} ${n}`;
     return name;
   };
+  const use = (id) => {
+    change({ theme: id });
+    draw();
+  };
+  const add = (theme) => {
+    const list = looks().customThemes;
+    const id = nextMadeId(list);
+    change({ customThemes: [...list, { ...theme, id, name: freeName(theme.name || s.defaultName) }], theme: id });
+    note = "";
+    draw();
+  };
+  const replace = (id, theme) => {
+    change({ customThemes: looks().customThemes.map((t) => (t.id === id ? { ...theme, id, name: freeName(theme.name || s.defaultName, id) } : t)) });
+    draw();
+  };
+  const remove = (t) => {
+    const a = looks();
+    // If it was the chosen one the app goes back to the plain theme of its kind.
+    change({ customThemes: a.customThemes.filter((item) => item.id !== t.id), theme: a.theme === t.id ? t.kind : a.theme });
+    draw();
+  };
+  const copyCode = async (t) => {
+    try {
+      await navigator.clipboard.writeText(encodeThemeCode(t));
+      note = s.copied;
+    } catch {
+      note = s.copyFailed;
+    }
+    draw();
+  };
 
-  function drawStart(made) {
-    const start = make("button", "maker-button", made ? s.makeAnother : s.make);
-    start.type = "button";
-    start.addEventListener("click", () => add({ name: newName(normalizeAppearance(state())), ...currentColours() }));
-    return start;
+  function themeRow(a, t) {
+    const inUse = document.documentElement.dataset.custom === "true" && [a.theme, a.theme === "system" ? a[`${t.kind}Theme`] : ""].includes(t.id) && t.kind === document.documentElement.dataset.theme;
+    const name = nameOf(t);
+    const more = button("", () => {
+      const spot = more.getBoundingClientRect();
+      const items = [{ label: s.copyCode, run: () => void copyCode(t) }];
+      if (a.customThemes.length < MAX_MADE) items.push({ label: s.copy, run: () => add({ ...t, name: fill(s.copyName, { name }).slice(0, NAME_MAX_LENGTH) }) });
+      items.push({ label: s.remove, run: () => remove(t) });
+      openContextMenu(spot.right - 200, spot.bottom + 4, items, { returnFocus: more, label: fill(strings.settings.moreFor, { name }) });
+    }, { className: "icon-button" });
+    more.setAttribute("aria-label", fill(strings.settings.moreFor, { name }));
+    more.setAttribute("aria-haspopup", "menu");
+    more.append(icon("more"));
+    const edit = button(s.edit, () => openMaker({ title: fill(s.editTitle, { name }), theme: madeTheme(looks().customThemes, t.id), save: (theme) => replace(t.id, theme) }));
+    const line = row(name, [inUse ? null : button(s.use, () => use(t.id)), edit, more], { hint: s.kinds[t.kind], chip: inUse ? s.inUse : "", ok: inUse });
+    line.classList.add("theme-row");
+    line.dataset.theme = t.id;
+    line.prepend(preview(t));
+    return line;
   }
 
-  function drawImport() {
+  function codeRow() {
     const input = make("input");
     input.type = "text";
+    input.id = "themeCode";
     input.placeholder = s.codePlaceholder;
     input.setAttribute("aria-label", s.codeLabel);
     input.autocomplete = "off";
-    const use = make("button", "maker-button", s.useCode);
-    use.type = "button";
-    const note = make("span", "setting-hint maker-note");
-    note.setAttribute("role", "status");
-    use.addEventListener("click", () => {
+    const go = button(s.useCode, () => {
       const theme = decodeThemeCode(input.value);
-      if (!theme) {
-        note.textContent = s.badCode;
-        return;
-      }
-      if (normalizeAppearance(state()).customThemes.length >= MAX_MADE) {
-        note.textContent = s.tooMany.replace("{n}", String(MAX_MADE));
-        return;
-      }
-      add(theme);
+      const full = looks().customThemes.length >= MAX_MADE;
+      if (theme && !full) return add(theme);
+      status.textContent = theme ? fill(s.tooMany, { n: MAX_MADE }) : s.badCode;
     });
-    const row = make("div", "maker-row");
-    row.append(input, use);
-    body.append(make("h4", "maker-subtitle", s.codeLabel), row, note);
+    const status = make("p", "setting-hint maker-note", note);
+    status.setAttribute("role", "status");
+    const line = make("div", "maker-row");
+    line.append(input, go);
+    return [make("p", "setting-hint", s.codeHint), line, status];
   }
 
   function draw() {
-    body.replaceChildren();
-    const a = normalizeAppearance(state());
-    const t = current(a);
-    if (t) drawEditor(a, t);
-    else body.append(make("p", "setting-hint", s.hint));
-    // A new theme can be made until the list is full.
-    if (a.customThemes.length < MAX_MADE) body.append(drawStart(Boolean(t)));
-    else body.append(make("p", "setting-hint", s.tooMany.replace("{n}", String(MAX_MADE))));
-    drawImport();
+    const a = looks();
+    const full = a.customThemes.length >= MAX_MADE;
+    const fresh = button(s.make, () => openMaker({ title: s.newTitle, theme: { ...coloursOf(document.documentElement), name: "" }, fresh: true, save: add }), { id: "newTheme", className: "primary" });
+    fresh.disabled = full;
+    box.replaceChildren(
+      section(strings.settings.ownThemes, a.customThemes.length ? a.customThemes.map((t) => themeRow(a, t)) : [make("p", "setting-hint", s.none)], { press: fresh, lead: full ? fill(s.tooMany, { n: MAX_MADE }) : "" }),
+      section(s.codeLabel, codeRow()),
+    );
   }
   draw();
-  box.redraw = draw;
-  return box;
+  return [box];
 }

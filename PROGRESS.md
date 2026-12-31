@@ -8,6 +8,25 @@ Last updated: 2026-12-31 (1.0.10, see below). 2026-12-30: 1.0.9. 2026-12-30: 1.0
 
 - With EuroLLM, "Suggest a change to this page" always ended in "That is more text than this model can read at once". The engine cannot hold that model to a fixed shape of answer and refuses. ScaleNote now asks once more without it; the shape is told in words as well.
 
+## Own themes (branch `feature/theme-maker`, for the release notes of 1.0.11)
+
+- Settings, Look, "Your own themes" is a list with small pictures: Use, Edit, and copy, share or remove behind the three dots. A theme is made in a box of its own (`web/thememaker.js`): start from any built-in theme, nine colours, a preview, one line that says whether it is easy to read with "Fix it". Nothing changes until Save.
+- Page list, chosen row, code, highlight, grey text and lines are worked out until they are picked (`EXTRAS` in `web/themerules.js`). A code with such colours starts with `SN2.`; ScaleNote 1.0.10 and older refuse it, saying it is not a theme code. Themes with three colours still give `SN1.`.
+- Tested in Chromium only; the colour window of Linux, Windows and Android was not tried.
+
+## Assistant: less memory (branch `fix/assistant-memory`, for the release notes of 1.0.11)
+
+- On a computer the engine kept earlier questions in memory, up to 8 GB on top of the model (its own default). That is off now. Seen with the real engine: 2.9 GB in use with a model of 0.5 GB after some seventy questions. How much is left with the change was not measured.
+
+## For the next version (no release of its own)
+
+- Branch `fix/event-delete-button`, for the release notes of 1.0.11; tested in Chromium only, not on a device or in the packaged app:
+  - The Delete button of an event has its name on it and is red.
+  - Today is a filled round in the calendar.
+  - In the week view the lines of the days run straight on into the hours. On Linux they drifted, because only the hours have a scrollbar.
+  - Keys in the calendar: 1 to 9 show that many days from the chosen day, W the week, M the month. They are in the list of shortcuts.
+  - The assistant's icon is a robot's face; a speech bubble looked like a place for comments.
+
 ## 1.0.10: built, not tried on a real device (new settings, movable buttons, your own model files)
 
 Branch `feature/settings-clean-up`; 1.0.9 is merged and released. The owner found the settings chaotic, compared other apps, and approved a sketch of every screen before this was built.

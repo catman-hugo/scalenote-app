@@ -57,6 +57,12 @@ export const SHORTCUTS = [
     ["pan", "Space + drag"],
     ["zoomSheet", "Ctrl + wheel"],
   ]],
+  // The calendar page (calendarview.js).
+  ["calendar", [
+    ["viewDays", "1 … 9"],
+    ["viewWeek", "W"],
+    ["viewMonth", "M"],
+  ]],
 ];
 
 /** The list as a table per group, ready to put on a page. */

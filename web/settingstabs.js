@@ -25,7 +25,7 @@ import { normalizeStats } from "./statsrules.js";
 import { storageSections } from "./storagepanel.js";
 import { strings } from "./strings.js";
 import { pairingSections, privacyLines } from "./syncpairing.js";
-import { themeMaker } from "./thememaker.js";
+import { themePage } from "./thememaker.js";
 import { whenText } from "./whentext.js";
 
 export const PEN_BUTTONS = ["erase", "select", "none"];
@@ -71,7 +71,7 @@ export function settingsGroups(ctx) {
           segments(s.mode, named(["auto", "light", "dark"], s.modes), modeOf(a), (mode) => changeLook(pickMode(look(), mode)), { id: "themeMode", hint: isAndroid ? s.modeHintPhone : s.modeHint }),
           choice(s.lightTheme, themes(LIGHT_THEMES, "light"), a.lightTheme, pick("light"), { id: "lightTheme" }),
           choice(s.darkTheme, themes(DARK_THEMES, "dark"), a.darkTheme, pick("dark"), { id: "darkTheme" }),
-          door(s.ownThemes, () => openSettingsPage({ title: s.ownThemes, content: [section("", [themeMaker(look, changeLook, () => {})])], onLeave: draw }), { id: "ownThemes", hint: s.ownThemesHint }),
+          door(s.ownThemes, () => openSettingsPage({ title: s.ownThemes, content: themePage(look, changeLook), onLeave: draw }), { id: "ownThemes", hint: s.ownThemesHint }),
         ]),
         section(s.size, [
           choice(s.fontSize, named(FONT_SIZES, s.fontSizes), a.fontSize, (v) => changeLook({ fontSize: Number(v) }), { id: "fontSize" }),
