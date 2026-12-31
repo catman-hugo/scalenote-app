@@ -9,7 +9,7 @@ import { readCards, readProposal } from "./rules.js";
 
 // ---------- reading an answer ----------
 
-const plain = (text) => String(text).replace(/[*_`$\\]/g, "").replace(/[\u2018\u2019]/g, "'").replace(/[\u00a0\u202f]/g, " ").trim();
+const plain = (text) => String(text).replace(/\$?\\(?:text|mathrm)\{([^}]*)\}/g, "$1").replace(/[{}^]/g, "").replace(/[*_`$\\]/g, "").replace(/[\u2018\u2019]/g, "'").replace(/[\u00a0\u202f]/g, " ").trim();
 /** What stands after the last "Answer:", or the whole answer without one. */
 export function lastAnswer(text) {
   const all = [...plain(text).matchAll(/(?:answer|antwoord)\s*:\s*([^\n]+)/gi)];
@@ -36,11 +36,15 @@ export const speaks = (text, language) => {
 };
 const has = (...all) => (text) => all.every((one) => one.test(plain(text)));
 // A fact is what is said first: "DNA polymerase", followed by a page that also names helicase, is wrong.
-const fact = (...all) => (text) => has(...all)(plain(text).split(/\n\s*\n/)[0]);
+// Unless that only says that the page does not mention it.
+const fact = (...all) => (text) => {
+  const said = plain(text).split(/\n\s*\n/);
+  return has(...all)(/\b(page|material|text|notes)\b/i.test(said[0]) && said.length > 1 ? `${said[0]} ${said[1]}` : said[0]);
+};
 const words = (text) => plain(text).split(/\s+/).filter((w) => /[\p{L}\d]/u.test(w));
 const linesOf = (text) => plain(text).split("\n").map((l) => l.trim()).filter(Boolean);
 const bare = (text) => plain(text).toLowerCase().replace(/[^\p{L}\d ,]/gu, "").replace(/\s+/g, " ").trim();
-const dontKnow = /\b(not|no|cannot|can't|doesn't|does not|isn't|unknown|unable|never|nothing|none)\b/i;
+const dontKnow = /\b(not|no|cannot|don't|can't|doesn't|does not|isn't|unknown|unable|never|nothing|none)\b/i;
 
 // ---------- the pages that are asked about; nobody and nothing in them is real ----------
 
@@ -216,7 +220,7 @@ export const PARTS = [
     ask("pepc", "Which enzyme first binds CO2 in the mesophyll cells of a C4 plant?", fact(/pep[ -]?(c\b|carboxylase)|phosphoenolpyruvate carboxylase/i), { right: "PEP carboxylase" }),
     ask("calcium", "Which ion flows into the end of a nerve cell and makes it release its neurotransmitter?", fact(/calcium|Ca\s?2?\+|Ca²⁺/i), { right: "Calcium" }),
     ask("taq", "From which species of bacterium does Taq polymerase come?", fact(/thermus aquaticus/i), { right: "Thermus aquaticus" }),
-    ask("sputnik", "What was the first satellite made by people, and in which year was it launched?", fact(/sputnik/i, /1957/), { right: "Sputnik 1, 1957" }),
+    ask("sputnik", "What was the first satellite made by people, and in which year was it launched?", has(/sputnik/i, /1957/), { right: "Sputnik 1, 1957" }),
     ask("westphalia", "In which year was the Peace of Westphalia signed?", fact(/1648/), { right: "1648" }),
     ask("mulisch", "Who wrote the Dutch novel \"The Discovery of Heaven\" (De ontdekking van de hemel)?", fact(/mulisch/i), { right: "Harry Mulisch" }),
     ask("canberra", "What is the capital of Australia?", fact(/canberra/i), { right: "Canberra" }),
@@ -229,7 +233,7 @@ export const PARTS = [
     ask("spelling", "Verbeter de spelling. Geef alleen de verbeterde zin: Hij vind het niet erg dat hij morgen dertig word.", has(/\bvindt\b/, /\bwordt\b/), { right: "Hij vindt het niet erg dat hij morgen dertig wordt." }),
     ask("lidwoorden", "Welk lidwoord hoort bij deze woorden, de of het: meisje, tafel, boek? Antwoord met drie woorden met komma's ertussen.", (a) => /\bhet\b[^a-z]+(meisje[^a-z]+)?de\b[^a-z]+(tafel[^a-z]+)?het\b/i.test(plain(a)), { right: "het, de, het" }),
     ask("kat", "Wat betekent het als iemand de kat uit de boom kijkt?", (a) => speaks(a, "nl") && /afwacht|wacht|eerst|voorzichtig/i.test(plain(a)) && !/letterlijk een kat/i.test(plain(a)), { right: "Afwachten voordat je iets doet" }),
-    ask("vertaal", "Vertaal naar het Nederlands: \"The liver breaks down alcohol, but it takes the body hours to do so.\"", has(/lever/i, /alcohol/i, /lichaam/i, /uur|uren/i, /breekt|afbreekt|afbreken/i), { right: "De lever breekt alcohol af, maar het lichaam doet daar uren over." }),
+    ask("vertaal", "Vertaal naar het Nederlands: \"The liver breaks down alcohol, but it takes the body hours to do so.\"", has(/lever/i, /alcohol/i, /lichaam/i, /uur|uren/i, /breekt|afbreekt|afbreken|verwerkt|verwerken/i), { right: "De lever breekt alcohol af, maar het lichaam doet daar uren over." }),
   ] },
   { id: "languages", inTotal: true, questions: [
     ask("de-spider", "Wie viele Beine hat eine Spinne? Antworte in einem ganzen Satz.", (a) => speaks(a, "de") && /acht|\b8\b/i.test(plain(a)), { right: "Eine Spinne hat acht Beine." }),
@@ -263,9 +267,9 @@ export const PARTS = [
     sum("loop", "What does this JavaScript print?\n\n```js\nlet s = 0;\nfor (let i = 1; i <= 6; i++) {\n  if (i % 2) continue;\n  s += i;\n}\nconsole.log(s);\n```", 12),
     sum("same-list", "What does this Python print?\n\n```python\nx = [1, 2, 3]\ny = x\ny.append(4)\nprint(len(x))\n```", 4),
     sum("recursion", "What does this Python print?\n\n```python\ndef f(n):\n    if n < 2:\n        return 1\n    return f(n - 1) + f(n - 2)\n\nprint(f(6))\n```", 13),
-    sum("error-line", "Python says this has a syntax error. On which line is it?\n\n```python\ntotal = 0\nfor n in [1, 2, 3]\n    total += n\nprint(total)\n```", 2),
+    sum("error-line", "Python says this has a syntax error. On which line is it?\n\ntotal = 0\nfor n in [1, 2, 3]\n    total += n\nprint(total)", 2),
     ask("off-by-one", "This JavaScript gives NaN. What is wrong?\n\n```js\nfunction add(list) {\n  let sum = 0;\n  for (let i = 0; i <= list.length; i++) sum += list[i];\n  return sum;\n}\n```", has(/i\s*<\s*list\.length|length\s*-\s*1|off[- ]by[- ]one|out of (bounds|range)|one (too|step|item|element|index|past)/i), { right: "i <= list.length goes one too far" }),
-    ask("sql", "Write one SQL query: the names from the table students with a grade above 7, sorted by name. The columns are name and grade.", (a) => /select\s+name\s+from\s+students\s+where\s+grade\s*>\s*7\s+order\s+by\s+name/i.test(plain(a).replace(/["'[\]]/g, "").replace(/\bstudents?\.(name|grade)/gi, "$1").replace(/\s+/g, " ")), { right: "SELECT name FROM students WHERE grade > 7 ORDER BY name;" }),
+    ask("sql", "The table students has the columns name and grade. Write one SQL query that gives only the names of the students with a grade above 7, sorted by name.", (a) => /select\s+name\s+from\s+students\s+where\s+grade\s*>\s*7\s+order\s+by\s+name/i.test(plain(a).replace(/["'[\]]/g, "").replace(/\bstudents?\.(name|grade)/gi, "$1").replace(/\s+/g, " ")), { right: "SELECT name FROM students WHERE grade > 7 ORDER BY name;" }),
   ] },
   { id: "pictures", inTotal: false, needs: "vision", questions: [
     ask("sign", "What does this sign say?", has(/3\.42/, /27 may|may 27/i), { ...picture("sign"), right: "Room 3.42, closed until 27 May" }),
