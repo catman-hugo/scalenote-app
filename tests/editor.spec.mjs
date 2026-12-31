@@ -14471,15 +14471,15 @@ await test("model test: downloads what is missing, asks one model after another 
   await page.click("#aiTestStart");
   // It goes on with Settings closed.
   await page.keyboard.press("Escape");
-  await page.waitForFunction(() => window.__mock.files.has("Model test, wrong answers.md") && window.__mock.files.get("Model test.md").includes("| Small model |"), null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__mock.files.has("Model test, wrong answers.md") && window.__mock.files.get("Model test.md").includes("**Small model**"), null, { timeout: 60000 });
   const report = await page.evaluate(() => window.__mock.files.get("Model test.md"));
-  assert.match(report, /\| Dutch model \|/);
+  assert.match(report, /\*\*Dutch model\*\*/);
   assert.match(await page.evaluate(() => window.__mock.files.get("Model test, wrong answers.md")), /The model said: Answer: 5/);
   const asked = await page.evaluate(() => window.__ai.asked.map((r) => [r.model, r.vision, r.messages.at(-1).images.length]));
   assert.ok(asked.filter(([model]) => model === "dutch").every(([, vision, images]) => !vision && !images), "a model without eyes gets no pictures");
   assert.equal(asked.filter(([model, vision, images]) => model === "small" && vision && images === 1).length, 6);
   await openSettingsTab(page, "assistant");
-  await page.waitForSelector(".ai-scores tbody tr:nth-child(2)");
+  await page.waitForSelector(".ai-scores thead th:nth-child(3)");
   assert.match(await page.textContent("#aiTestSays"), /The test is finished/);
   assert.match(await page.textContent("[data-test='small'] .setting-hint"), /Tested, \d+ out of 100/);
   // Again, and stopped halfway: what was there stays.
@@ -14488,7 +14488,7 @@ await test("model test: downloads what is missing, asks one model after another 
   // Both at once: the answers here come so fast that the test would be over before a second press.
   await page.evaluate(() => { document.querySelector("#aiTestStart").click(); document.querySelector("#aiTestStart").click(); });
   await page.waitForFunction(() => /Stopped before a model/.test(document.querySelector("#aiTestSays").textContent));
-  assert.equal(await page.locator(".ai-scores tbody tr").count(), 2);
+  assert.equal(await page.locator(".ai-scores thead th").count(), 3);
 }, { files: { "Alpha.md": "a\n" } });
 
 await test("assistant: choose a model, ask about the page, and a change waits for Accept", async (page) => {

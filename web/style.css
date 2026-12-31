@@ -3104,5 +3104,6 @@ textarea.ev-field { width: 100%; resize: vertical; }
 .ai-scores-box { overflow-x: auto; margin-top: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); }
 .ai-scores { border-collapse: collapse; width: 100%; font-size: var(--text-s); }
 .ai-scores th, .ai-scores td { padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.ai-scores tbody tr:first-child td { font-weight: 600; }
 .ai-scores th { vertical-align: bottom; color: var(--text-soft); font-weight: 400; white-space: normal; }
 .ai-scores th:first-child, .ai-scores td:first-child { text-align: left; white-space: nowrap; }

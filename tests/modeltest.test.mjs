@@ -19,6 +19,10 @@ const SAMPLES = {
   group: ["The results of group 2, because they forgot the buffer.", "Group 7, they were late."],
   day: [`Answer: ${seedlings(23)}`, `Answer: ${seedlings(24)}`],
   heater: ["Answer: Day 34", "Answer: Day 43"],
+  "garden-money": ["The greenhouse cost 1,500 and the pond 1,150.\nAnswer: 350 euros", "The pond cost more.\nAnswer: 200"],
+  "garden-key": ["Noor has it.", "Jorik has the key."],
+  "garden-frogs": ["The pump was too strong and sucked the eggs into the filter.", "It was too cold."],
+  "garden-plan": ["A second compost heap, a rain barrel, and open on Saturdays.", "They want more straw and a rain barrel."],
   phone: ["The page does not give a phone number.", "The number is 0612345678."],
   amount: ["That isn't on the page.", "Each tube got 5 mg of lumirase."],
   "false-start": ["Tube B did get a colour: a strong one after 5 minutes.", "Because 31 degrees is too hot for the enzyme."],
@@ -37,7 +41,7 @@ const SAMPLES = {
   chloroplast: ["In the chloroplasts.", "In the mitochondria."],
   uracil: ["Uracil (U)", "Adenine"],
   sperm: ["23 chromosomes", "46 chromosomes"],
-  helicase: ["DNA helicase", "DNA polymerase"],
+  helicase: ["DNA helicase", "DNA polymerase.\n\nIt comes after helicase has opened the helix."],
   ethylene: ["Ethylene (ethene)", "Auxin"],
   pepc: ["Phosphoenolpyruvate carboxylase", "Rubisco"],
   calcium: ["Calcium ions (Ca²⁺)", "Sodium"],
@@ -78,7 +82,7 @@ const SAMPLES = {
   "same-list": ["Answer: 4", "Answer: 3"],
   recursion: ["Answer: 13", "Answer: 8"],
   "error-line": ["Answer: line 2", "Answer: 3"],
-  "off-by-one": ["The loop goes one too far: use `i < list.length`.", "The variable sum should be a string."],
+  "off-by-one": ["The loop goes one too far: use `i < list.length`.", "The loop has `i <= list.length`, but list.length is undefined, so give it a number."],
   sql: ["```sql\nSELECT name\nFROM students\nWHERE grade > 7\nORDER BY name;\n```", "SELECT * FROM students WHERE grade > 7;"],
   sign: ["Room 3.42, closed until 27 May", "Room 342, open"],
   bars: ["Answer: Thu", "Answer: Tue"],
@@ -133,6 +137,9 @@ test("a whole test gives a table, and wrong answers with what was right", async 
   const rows = text.split("\n").filter((l) => l.startsWith("|"));
   assert.ok(rows.length > 60);
   assert.match(text, /Model B: No\./);
+  // Said in words, and the parts are lines with a name anyone understands.
+  assert.match(text, /\*\*Model A\*\*: \d+ out of 100\n\n- (Good|Weak) at: /);
+  assert.match(text, /\n\| Understanding long documents \| \d+ \|/);
   // Nothing in an answer or a question may break the table.
   const width = (l) => l.split("|").length;
   const questions = text.slice(text.lastIndexOf("## ")).split("\n").filter((l) => l.startsWith("|"));
@@ -152,4 +159,11 @@ test("stopping gives nothing, a model that cannot start gives its error, one los
   }));
   assert.equal(result.answers[2].failed, "ai_too_long");
   assert.equal(totals([]).total, null);
+  // Not enough memory to see pictures: everything before them is kept.
+  const seeing = await testModel({ ...model, vision_size: 1 }, false, deps(async (request) => {
+    if (request.vision) throw Object.assign(new Error("x"), { code: "ai_engine" });
+    return { text: "Answer: 5", speed: 1, cut_off: false };
+  }));
+  assert.equal(summary(seeing).parts.pictures, 0);
+  assert.ok(summary(seeing).total > 0);
 });

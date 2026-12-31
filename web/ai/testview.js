@@ -7,7 +7,7 @@ import { strings } from "../strings.js";
 import { row, section, toggle } from "../settingparts.js";
 import { gigabytes } from "./rules.js";
 import { button, fill, make, sentence } from "./parts.js";
-import { mistakes, report, summary, testModel } from "./testrun.js";
+import { mistakes, report, scoreTable, summary, testModel } from "./testrun.js";
 import { drawTestPicture } from "./testpictures.js";
 import { PARTS } from "./testquestions.js";
 
@@ -105,13 +105,14 @@ export function createModelTest(deps, modelsChanged) {
   const names = (text) => fill(text, { report: w.reportPage, mistakes: w.mistakesPage });
 
   function scores() {
+    const [heads, rows] = scoreTable(results.map(summary).sort((a, b) => b.total - a.total));
     const table = make("table", "ai-scores");
     const head = table.createTHead().insertRow();
-    for (const name of [w.model, w.total, ...PARTS.map((p) => w.parts[p.id]), w.tokens]) head.append(make("th", "", name));
+    for (const name of heads) head.append(make("th", "", name));
     const body = table.createTBody();
-    for (const m of results.map(summary).sort((a, b) => b.total - a.total)) {
+    for (const values of rows) {
       const line = body.insertRow();
-      for (const value of [m.label, m.total, ...PARTS.map((p) => m.parts[p.id] ?? "-"), m.speed.toFixed(m.speed < 10 ? 1 : 0)]) line.insertCell().textContent = value;
+      for (const value of values) line.insertCell().textContent = value;
     }
     const box = make("div", "ai-scores-box");
     box.tabIndex = 0;

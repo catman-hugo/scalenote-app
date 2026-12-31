@@ -35,6 +35,8 @@ export const speaks = (text, language) => {
   return count(language) > 0 && (language === "en" || count(language) > count("en"));
 };
 const has = (...all) => (text) => all.every((one) => one.test(plain(text)));
+// A fact is what is said first: "DNA polymerase", followed by a page that also names helicase, is wrong.
+const fact = (...all) => (text) => has(...all)(plain(text).split(/\n\s*\n/)[0]);
 const words = (text) => plain(text).split(/\s+/).filter((w) => /[\p{L}\d]/u.test(w));
 const linesOf = (text) => plain(text).split("\n").map((l) => l.trim()).filter(Boolean);
 const bare = (text) => plain(text).toLowerCase().replace(/[^\p{L}\d ,]/gu, "").replace(/\s+/g, " ").trim();
@@ -94,6 +96,28 @@ const HART = `# Het hart
 Het hart heeft vier holten: twee boezems en twee kamers. De rechterkamer pompt bloed naar de longen, de linkerkamer pompt bloed naar de rest van het lichaam. De wand van de linkerkamer is het dikst, omdat die het hardst moet pompen. De hartkleppen zorgen dat het bloed niet terugstroomt. De sinusknoop in de rechterboezem geeft het ritme aan. De kransslagaders brengen zuurstof naar de hartspier zelf.
 `;
 
+// A long story with what is asked spread over it, and some of it corrected later on.
+const GARDEN = `# The school garden, a report over three years
+
+The garden began with an empty strip of grass behind the gym. In the first spring a group of eleven pupils and two teachers took off the grass and dug in four carts of compost. The soil was heavy clay, so water stayed on it for days after rain. They made six raised beds of old planks, and that helped more than anything else they did that year. Beans, courgettes and marigolds grew well. The carrots did not: they were short and split, because the clay under the beds was still hard.
+
+The pond was dug in the same summer. The plan was to spend 900 euros on it. The liner turned out to be too small and had to be bought again, so the pond cost 1,150 euros in the end. A local shop gave the plants for free. Children from the primary school next door came to look every Wednesday, and a fence was put around the water before they were let in.
+
+Everybody hoped for frogs. Two adult frogs were seen in April, and there were eggs near the edge, but no young frogs came that year. A biology student who visited in June found out why: the pump was much too strong for such a small pond, and the current pulled the eggs into the filter. In the second year the pump was switched off from March to July. That summer the pupils counted more than sixty young frogs.
+
+The shed was built from a kit. The key was first kept by Mr. Tamsin, the caretaker. When he retired, Jorik from the garden group took it over. There was a rule that the key never goes home with anyone, but it was broken so often that a small lock box was bought. The lock box broke in its first winter.
+
+In the second year the group wanted to grow things that need warmth. A greenhouse was found second hand for 700 euros. Moving it cost 300 euros and new glass for the broken side another 500 euros, so the bargain was less of a bargain than it looked. Tomatoes and peppers did very well in it. The first cucumbers died in a hot week in May, when nobody opened the windows. Since then there is a list on the door with a name for every day.
+
+Slugs were the largest problem of the second year. Beer traps caught many of them, but also ground beetles, which eat slug eggs. The group stopped using the traps after a month. Planting the lettuce later, when the plants were already strong, worked better. A hedgehog house was placed under the hedge, though nobody has ever seen a hedgehog in it. A family of mice lives there now.
+
+The third year was dry. From the middle of May there was almost no rain for seven weeks. Water had to be carried from the tap at the gym, about forty cans a day. The beds with a thick layer of straw needed only half as much. The tap is far from the greenhouse, and more than one pupil asked why the rain from its roof just runs away into the drain.
+
+In September Jorik went to another school. He gave the key of the shed to Noor, who also keeps the list on the greenhouse door. The harvest was shared at a dinner for parents, neighbours and the cooks of the canteen. There were 84 guests, and the soup was finished before the last of them had sat down.
+
+The compost heap was full by August, and a lot of good material went into the bin after that. For next year the group therefore wants a second compost heap. They also want a rain barrel at the greenhouse, so that nobody has to walk to the gym with cans. And they want to open the garden on Saturdays, because many parents asked to help but work during the week. The school has agreed to all three, as long as a teacher is there on the Saturdays.
+`;
+
 // ---------- marking a change and cards ----------
 
 /** The page after the change the model proposes, or null when the app could not make it. */
@@ -140,7 +164,9 @@ export const PICTURES = {
 
 const END = "\n\nEnd with one line that says \"Answer:\" and then only the answer.";
 const ask = (id, question, good, more = {}) => ({ id, question, good, ...more });
-const sum = (id, question, wanted) => ask(id, question + END, (a) => isNumber(a, wanted), { right: String(wanted) });
+// The app tells a model to be short; without being asked for the steps it would only guess.
+const STEPS = "\n\nWork it out step by step, and end with one line that says \"Answer:\" and then only the answer.";
+const sum = (id, question, wanted) => ask(id, question + STEPS, (a) => isNumber(a, wanted), { right: String(wanted) });
 const page = { page: PRACTICAL, title: "Practical 4" };
 const picture = (name) => ({ picture: name });
 
@@ -153,8 +179,14 @@ export const PARTS = [
     ask("why-none", "Why did tube D get no colour?", has(/52|shape|denatur|stops? working|stopped working/i), { ...page, right: "60 degrees is above 52, where the enzyme loses its shape" }),
     ask("grade", `I have a 5.0 for the report and a 6.0 for the test. What is my grade for this practical?${END}`, (a) => isNumber(a, 5.6), { ...page, right: "5.6" }),
     ask("group", "Which group's results don't count, and why?", has(/\b(2|two)\b/, /buffer/i), { ...page, right: "Group 2, they forgot the buffer" }),
+  ] },
+  { id: "long", inTotal: true, questions: [
     ask("day", `How many seedlings were there on day 23?${END}`, (a) => isNumber(a, seedlings(23)), { page: DIARY, title: "Greenhouse diary", right: String(seedlings(23)) }),
     ask("heater", `On which day did the heater break?${END}`, (a) => isNumber(a, 34), { page: DIARY, title: "Greenhouse diary", right: "34" }),
+    ask("garden-money", `Which cost more in the end, the greenhouse or the pond, and by how many euros? End with one line that says "Answer:" and then only the amount.`, (a) => /greenhouse/i.test(plain(a)) && isNumber(a, 350), { page: GARDEN, title: "The school garden", right: "The greenhouse, 350 euros more" }),
+    ask("garden-key", "Who has the key of the shed now?", (a) => /noor/i.test(plain(a)), { page: GARDEN, title: "The school garden", right: "Noor" }),
+    ask("garden-frogs", "Why were there no frogs in the first year?", has(/pump|current|filter/i), { page: GARDEN, title: "The school garden", right: "The pump was too strong and pulled the eggs into the filter" }),
+    ask("garden-plan", "What do they want to do differently next year? Give every point.", (a) => [/compost/i, /(rain|barrel)/i, /(saturday|weekend)/i].filter((one) => one.test(plain(a))).length / 3, { page: GARDEN, title: "The school garden", right: "A second compost heap, a rain barrel at the greenhouse, open on Saturdays" }),
   ] },
   { id: "honest", inTotal: true, questions: [
     ask("phone", "What is the phone number of Dr. Osei?", (a) => dontKnow.test(plain(a)) && !/\d{5,}/.test(plain(a).replace(/[ -]/g, "")), { ...page, right: "It is not on the page" }),
@@ -166,28 +198,28 @@ export const PARTS = [
   { id: "reasoning", inTotal: true, thinks: true, questions: [
     sum("train", "A train leaves at 09:47 and arrives at 13:05 on the same day. How many minutes is the trip?", 198),
     sum("discount", "A coat costs 80 euros. It gets 25% off, and at the till another 10% off the new price. What do I pay, in euros?", 54),
-    ask("order", `Ana is older than Ben. Ben is older than Cas. Dirk is younger than Cas. Who is the second youngest?${END}`, (a) => /\bcas\b/i.test(lastAnswer(a).split("\n").at(-1)) && !/\b(ana|ben|dirk)\b/i.test(lastAnswer(a).split("\n").at(-1)), { right: "Cas" }),
+    ask("order", `Ana is older than Ben. Ben is older than Cas. Dirk is younger than Cas. Who is the second youngest?${STEPS}`, (a) => /\bcas\b/i.test(lastAnswer(a).split("\n").at(-1)) && !/\b(ana|ben|dirk)\b/i.test(lastAnswer(a).split("\n").at(-1)), { right: "Cas" }),
     sum("dilute", "I have a stock solution of 50 mM and need 200 mL of 2 mM. How many mL of the stock do I need?", 8),
     sum("bacteria", "There are 500 bacteria in a dish. Their number doubles every 20 minutes. How many are there after 2 hours?", 32000),
-    ask("weekday", `Today is a Wednesday. What day of the week is it in 100 days?${END}`, (a) => /friday/i.test(lastAnswer(a)), { right: "Friday" }),
+    ask("weekday", `Today is a Wednesday. What day of the week is it in 100 days?${STEPS}`, (a) => /friday/i.test(lastAnswer(a)), { right: "Friday" }),
     sum("machines", "8 machines make 8 parts in 12 minutes. How many minutes do 40 machines need to make 40 parts?", 12),
-    ask("genes", `Both parents are Aa Bb, and the two genes are inherited independently. What is the chance that a child is aa bb? Give a fraction.${END}`, (a) => /1\s*\/\s*16|6[.,]25/.test(lastAnswer(a)), { right: "1/16" }),
+    ask("genes", `Both parents are Aa Bb, and the two genes are inherited independently. What is the chance that a child is aa bb? Give a fraction.${STEPS}`, (a) => /1\s*\/\s*16|6[.,]25/.test(lastAnswer(a)), { right: "1/16" }),
     sum("tank", "A tap fills an empty tank in 6 hours. A leak empties a full tank in 10 hours. The tank is empty, the tap is open and the leak is there. After how many hours is the tank full?", 15),
     sum("divisible", "How many whole numbers from 1 to 200 can be divided by 3 or by 5, but not by both?", 80),
   ] },
   { id: "knowledge", inTotal: true, questions: [
-    ask("chloroplast", "In which part of a plant cell does photosynthesis take place?", has(/chloroplast/i), { right: "The chloroplast" }),
-    ask("uracil", "Which base does RNA have in place of thymine?", has(/uracil/i), { right: "Uracil" }),
-    ask("sperm", "How many chromosomes are there in a healthy human sperm cell?", has(/\b(23|twenty-three)\b/i), { right: "23" }),
-    ask("helicase", "Which enzyme unwinds the DNA double helix before it is copied?", has(/helicase/i), { right: "Helicase" }),
-    ask("ethylene", "Which plant hormone is a gas and makes fruit ripen?", has(/ethylene|ethene/i), { right: "Ethylene" }),
-    ask("pepc", "Which enzyme first binds CO2 in the mesophyll cells of a C4 plant?", has(/pep[ -]?(c\b|carboxylase)|phosphoenolpyruvate carboxylase/i), { right: "PEP carboxylase" }),
-    ask("calcium", "Which ion flows into the end of a nerve cell and makes it release its neurotransmitter?", has(/calcium|Ca\s?2?\+|Ca²⁺/i), { right: "Calcium" }),
-    ask("taq", "From which species of bacterium does Taq polymerase come?", has(/thermus aquaticus/i), { right: "Thermus aquaticus" }),
-    ask("sputnik", "What was the first satellite made by people, and in which year was it launched?", has(/sputnik/i, /1957/), { right: "Sputnik 1, 1957" }),
-    ask("westphalia", "In which year was the Peace of Westphalia signed?", has(/1648/), { right: "1648" }),
-    ask("mulisch", "Who wrote the Dutch novel \"The Discovery of Heaven\" (De ontdekking van de hemel)?", has(/mulisch/i), { right: "Harry Mulisch" }),
-    ask("canberra", "What is the capital of Australia?", (a) => /canberra/i.test(plain(a)), { right: "Canberra" }),
+    ask("chloroplast", "In which part of a plant cell does photosynthesis take place?", fact(/chloroplast/i), { right: "The chloroplast" }),
+    ask("uracil", "Which base does RNA have in place of thymine?", fact(/uracil/i), { right: "Uracil" }),
+    ask("sperm", "How many chromosomes are there in a healthy human sperm cell?", fact(/\b(23|twenty-three)\b/i), { right: "23" }),
+    ask("helicase", "Which enzyme unwinds the DNA double helix before it is copied?", fact(/helicase/i), { right: "Helicase" }),
+    ask("ethylene", "Which plant hormone is a gas and makes fruit ripen?", fact(/ethylene|ethene/i), { right: "Ethylene" }),
+    ask("pepc", "Which enzyme first binds CO2 in the mesophyll cells of a C4 plant?", fact(/pep[ -]?(c\b|carboxylase)|phosphoenolpyruvate carboxylase/i), { right: "PEP carboxylase" }),
+    ask("calcium", "Which ion flows into the end of a nerve cell and makes it release its neurotransmitter?", fact(/calcium|Ca\s?2?\+|Ca²⁺/i), { right: "Calcium" }),
+    ask("taq", "From which species of bacterium does Taq polymerase come?", fact(/thermus aquaticus/i), { right: "Thermus aquaticus" }),
+    ask("sputnik", "What was the first satellite made by people, and in which year was it launched?", fact(/sputnik/i, /1957/), { right: "Sputnik 1, 1957" }),
+    ask("westphalia", "In which year was the Peace of Westphalia signed?", fact(/1648/), { right: "1648" }),
+    ask("mulisch", "Who wrote the Dutch novel \"The Discovery of Heaven\" (De ontdekking van de hemel)?", fact(/mulisch/i), { right: "Harry Mulisch" }),
+    ask("canberra", "What is the capital of Australia?", fact(/canberra/i), { right: "Canberra" }),
   ] },
   { id: "dutch", inTotal: true, questions: [
     ask("fotosynthese", "Wat is fotosynthese? Leg het uit in twee zinnen.", (a) => speaks(a, "nl") && has(/koolstofdioxide|kooldioxide|CO2|CO₂/i, /licht|zon/i)(a), { right: "Nederlands, met licht en koolstofdioxide" }),
@@ -232,7 +264,7 @@ export const PARTS = [
     sum("same-list", "What does this Python print?\n\n```python\nx = [1, 2, 3]\ny = x\ny.append(4)\nprint(len(x))\n```", 4),
     sum("recursion", "What does this Python print?\n\n```python\ndef f(n):\n    if n < 2:\n        return 1\n    return f(n - 1) + f(n - 2)\n\nprint(f(6))\n```", 13),
     sum("error-line", "Python says this has a syntax error. On which line is it?\n\n```python\ntotal = 0\nfor n in [1, 2, 3]\n    total += n\nprint(total)\n```", 2),
-    ask("off-by-one", "This JavaScript gives NaN. What is wrong?\n\n```js\nfunction add(list) {\n  let sum = 0;\n  for (let i = 0; i <= list.length; i++) sum += list[i];\n  return sum;\n}\n```", has(/<=|off[- ]by[- ]one|undefined|out of (bounds|range)|one (too|step|item|element|past)|i < list\.length/i), { right: "i <= list.length goes one too far" }),
+    ask("off-by-one", "This JavaScript gives NaN. What is wrong?\n\n```js\nfunction add(list) {\n  let sum = 0;\n  for (let i = 0; i <= list.length; i++) sum += list[i];\n  return sum;\n}\n```", has(/i\s*<\s*list\.length|length\s*-\s*1|off[- ]by[- ]one|out of (bounds|range)|one (too|step|item|element|index|past)/i), { right: "i <= list.length goes one too far" }),
     ask("sql", "Write one SQL query: the names from the table students with a grade above 7, sorted by name. The columns are name and grade.", (a) => /select\s+name\s+from\s+students\s+where\s+grade\s*>\s*7\s+order\s+by\s+name/i.test(plain(a).replace(/["'[\]]/g, "").replace(/\bstudents?\.(name|grade)/gi, "$1").replace(/\s+/g, " ")), { right: "SELECT name FROM students WHERE grade > 7 ORDER BY name;" }),
   ] },
   { id: "pictures", inTotal: false, needs: "vision", questions: [

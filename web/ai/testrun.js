@@ -32,7 +32,6 @@ export function planFor(model, thinkToo) {
 export async function testModel(model, thinkToo, deps, step = () => {}) {
   const plan = planFor(model, thinkToo);
   const answers = [];
-  const tooLong = [];
   for (const [at, { part, question, think }] of plan.entries()) {
     if (deps.stopped()) return null;
     step(at, plan.length);
@@ -53,12 +52,12 @@ export async function testModel(model, thinkToo, deps, step = () => {}) {
     }
     clearTimeout(clock);
     if (deps.stopped()) return null;
-    if (failed === "too_slow") tooLong.push(question.id);
-    // A model that cannot start would fail every question the same way.
-    if (failed && failed !== "too_slow" && (at === 0 || answers.slice(-2).filter((a) => a.failed && a.failed !== "too_slow").length === 2)) {
-      throw Object.assign(new Error(failed), { code: failed });
-    }
+    // A model that cannot start would fail every question the same way. Loaded again to see pictures it
+    // needs more memory: when only that fails, what it did before still counts.
+    const lost = failed && failed !== "too_slow" && (at === 0 || answers.slice(-2).filter((a) => a.failed && a.failed !== "too_slow").length === 2);
+    if (lost && part !== "pictures") throw Object.assign(new Error(failed), { code: failed });
     answers.push({ part, id: question.id, think, mark: failed ? 0 : mark(question, answer.text), text: answer.text.slice(0, 1500), speed: answer.speed, seconds: (deps.now() - began) / 1000, cut: answer.cut_off, failed });
+    if (lost) break;
   }
   return { id: model.id, label: model.label, size: model.size + model.vision_size, answers };
 }
@@ -78,6 +77,30 @@ export function summary(result) {
   return { id: result.id, label: result.label, size: result.size, parts, total, speed: middle(quick.map((a) => a.speed)), seconds: middle(quick.map((a) => a.seconds)), first: result.answers[0]?.seconds || 0, withoutThinking: share(same), withThinking: share(thought), thinkSeconds: middle(thought.map((a) => a.seconds)) };
 }
 
+// From this score on a model is called good at something, and under the other one weak.
+const GOOD = 80;
+const WEAK = 50;
+/** One model in words: what it is good and weak at, and how long one waits. */
+function inWords(m) {
+  const names = (which) => PARTS.filter((p) => m.parts[p.id] !== null && which(m.parts[p.id])).map((p) => w.parts[p.id]).join(", ");
+  const good = names((n) => n >= GOOD);
+  const weak = names((n) => n < WEAK);
+  return [`**${m.label}**: ${w.outOf.replace("{total}", m.total)}`, "", ...[good && `- ${w.goodAt}: ${good}`, weak && `- ${w.weakAt}: ${weak}`].filter(Boolean), `- ${w.waitFor.replace("{seconds}", Math.max(1, Math.round(m.seconds)))}`];
+}
+
+/** The scores as [heads, rows]: a line for each thing one can ask, and a column for each model, the best first. */
+export function scoreTable(all) {
+  const short = (n) => n.toFixed(n < 10 ? 1 : 0);
+  const line = (name, of) => [name, ...all.map(of)];
+  return [["", ...all.map((m) => m.label)], [
+    line(w.total, (m) => cell(m.total)),
+    ...PARTS.map((p) => line(w.parts[p.id], (m) => cell(m.parts[p.id]))),
+    line(w.wait, (m) => short(m.seconds)),
+    line(w.tokens, (m) => short(m.speed)),
+    line("GB", (m) => gigabytes(m.size)),
+  ]];
+}
+
 const cell = (n) => (n === null ? "-" : String(n));
 const oneLine = (text) => String(text).replace(/\s+/g, " ").replace(/[|<>`]/g, " ").trim();
 
@@ -85,8 +108,8 @@ const oneLine = (text) => String(text).replace(/\s+/g, " ").replace(/[|<>`]/g, "
 export function report(results, { computer, date, failures = [] }) {
   const all = results.map(summary).sort((a, b) => b.total - a.total);
   const table = (heads, rows) => [`| ${heads.join(" | ")} |`, `| ${heads.map(() => "---").join(" | ")} |`, ...rows.map((r) => `| ${r.join(" | ")} |`)].join("\n");
-  const out = [`${date}. ${computer}`, "", w.reportHow, "", `## ${w.scores}`, ""];
-  out.push(table([w.model, w.total, ...PARTS.map((p) => w.parts[p.id]), w.tokens, w.wait, "GB"], all.map((m) => [m.label, cell(m.total), ...PARTS.map((p) => cell(m.parts[p.id])), m.speed.toFixed(m.speed < 10 ? 1 : 0), m.seconds.toFixed(m.seconds < 10 ? 1 : 0), gigabytes(m.size)])));
+  const out = [`${date}. ${computer}`, "", w.reportHow, "", `## ${w.inShort}`, "", ...all.flatMap((m) => [...inWords(m), ""]), `## ${w.scores}`, ""];
+  out.push(table(...scoreTable(all)));
   const thinkers = all.filter((m) => m.withThinking !== null);
   if (thinkers.length) out.push("", `## ${w.thinking}`, "", w.thinkingHow, "", table([w.model, w.without, w.with, w.wait], thinkers.map((m) => [m.label, cell(m.withoutThinking), cell(m.withThinking), m.thinkSeconds.toFixed(0)])));
   if (failures.length) out.push("", `## ${w.failed}`, "", ...failures.map((f) => `- ${f.label}: ${f.why}`));
