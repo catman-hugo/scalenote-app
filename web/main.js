@@ -1557,7 +1557,6 @@ async function openMissing(path, button) {
   }
 }
 
-// The Available offline box for a folder or page ("" is the whole notes folder).
 // What a change of the offline choices did, in words; "" when nothing went.
 function freedWords(freed) {
   const said = [];
@@ -1566,6 +1565,7 @@ function freedWords(freed) {
   return said.join(" ");
 }
 
+// The box for one folder or page. All folders together are on Settings, Storage (keepsettings.js).
 async function chooseOffline(path, name) {
   const saved = await openOfflineDialog(el("offlineBox"), {
     path,

@@ -151,7 +151,7 @@
     ai_own_rename: ({ model, name }) => { window.__ai.mine.find((m) => m.id === model).label = name; },
     ai_sign_in: ({ token }) => { if (!token.startsWith("hf_")) fail("ai_hf_token"); window.__ai.account = "alice"; return "alice"; },
     ai_sign_out: () => { window.__ai.account = ""; },
-    ai_remove: ({ model }) => { window.__ai.downloaded.delete(model); },
+    ai_remove: ({ model }) => { window.__ai.downloaded.delete(model); window.__ai.mine = (window.__ai.mine || []).filter((m) => m.id !== model); },
     ai_cancel: () => {},
     ai_off: () => { window.__ai.off++; },
     ai_related: () => [{ path: "Other.md", title: "Other", excerpt: "Something else." }],
@@ -807,7 +807,7 @@
     invoke: async (cmd, args) => {
       if (cmd === "plugin:event|listen") { listeners.push({ event: args.event, handler: args.handler }); return args.handler; }
       if (cmd.startsWith("plugin:event|")) return 1;
-      if (cmd === "plugin:dialog|open") return "/picked/folder";
+      if (cmd === "plugin:dialog|open") return window.__pickFile || "/picked/folder";
       if (cmd === "plugin:opener|open_url") {
         // A test can make some addresses fail, to check the fallback.
         if (window.__mock.failOpen && args.url.includes(window.__mock.failOpen)) throw "not allowed";

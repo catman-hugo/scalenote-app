@@ -111,6 +111,19 @@ async function openSettingsTab(page, tab) {
   await page.click("#openSettings");
   await page.click(`#settings [role="tab"][id="settingsTab-${tab}"]`);
 }
+// What a paired device can do sits in the menu behind its three dots (1.0.10).
+async function peerMenu(page, entry, at = 0) {
+  await page.locator("#pairList .pair-more").nth(at).click();
+  await page.click(`.context-menu .menu-item:text-is("${entry}")`);
+}
+// What happened with syncing has a screen of its own, folded away under Advanced.
+async function syncActivity(page) {
+  await page.evaluate(() => { document.getElementById("syncAdvanced").open = true; });
+  await page.click("#activityOpen");
+  const text = await page.textContent("#pairActivity");
+  await page.click(".settings-up");
+  return text;
+}
 
 // A new folder now starts with its name ready to type (0.8.6). Most tests only press "New folder" to
 // have the list drawn again, so they leave that box the way a person would who changed their mind.
@@ -984,10 +997,11 @@ await test("settings: theme, text size, note width and list width apply at once 
   await page.click("#openSettings");
   await page.waitForSelector("#settings[open]");
   await page.click('#settings .mode-option[data-mode="light"]');
-  await page.click('#settings .theme-card[data-theme="sage"]');
-  await page.selectOption('#settings select >> nth=0', "125");
-  await page.selectOption('#settings select >> nth=2', "wide");
-  await page.locator('#settings input[type="range"]').fill("360");
+  await page.selectOption('#lightTheme', "sage");
+  await page.selectOption('#fontSize', "125");
+  await page.click('#editorWidth [data-mode="wide"]');
+  await page.click('#settingsTab-layout');
+  await page.locator('#sidebarWidth').fill("360");
   const look = await page.evaluate(() => ({
     theme: document.documentElement.dataset.theme,
     size: document.documentElement.style.fontSize,
@@ -1003,11 +1017,12 @@ await test("settings: theme, text size, note width and list width apply at once 
   const saved = JSON.parse(await page.evaluate(() => window.__mock.getSettings()));
   assert.deepEqual([saved.theme, saved.lightTheme, saved.fontSize, saved.editorWidth, saved.sidebarWidth], ["sage", "sage", 125, "wide", 360]);
   assert.equal(saved.vaultPath !== undefined, true);
-  await page.click("#settings button.primary");
+  await page.click("#settings .settings-close");
   await page.waitForSelector("#settings", { state: "hidden" });
   // back to the system choice removes the attribute
   await page.click("#openSettings");
   // Auto follows the system (light here), and the light card chosen for it is Sage, so Sage stays.
+  await page.click('#settingsTab-look');
   await page.click('#settings .mode-option[data-mode="auto"]');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "sage");
   const autoSaved = JSON.parse(await page.evaluate(() => window.__mock.getSettings()));
@@ -1221,7 +1236,7 @@ await test("with Show what's new off, an update shows no box but is still rememb
   await page.waitForSelector("#newNote");
   assert.equal(await page.isVisible("#whatsnew"), false);
   assert.equal(JSON.parse(await page.evaluate(() => window.__mock.getSettings())).lastSeenVersion, VERSION);
-  await openSettingsTab(page, "updates");
+  await openSettingsTab(page, "about");
   const box = page.locator('#settings label.setting-row:has-text("Show what\'s new after an update") input');
   assert.equal(await box.isChecked(), false);
   await box.check();
@@ -1232,7 +1247,7 @@ await test("Show what's new is on unless turned off, and turning it off is saved
   await page.waitForSelector("#whatsnew[open]");
   await page.click("#whatsnew .dialog-actions .primary");
   await page.waitForSelector("#newNote");
-  await openSettingsTab(page, "updates");
+  await openSettingsTab(page, "about");
   const box = page.locator('#settings label.setting-row:has-text("Show what\'s new after an update") input');
   assert.equal(await box.isChecked(), true);
   await box.uncheck();
@@ -1359,7 +1374,7 @@ await test("in the Android app Download shows a progress bar and the buttons res
   await page.evaluate(() => document.querySelector("#updateDownload").click());
   assert.equal(await page.evaluate(() => window.__installCalls.length), 1);
   // The same bar is in Settings, already showing where the download is.
-  await page.click("#openSettings");
+  await openSettingsTab(page, "about");
   assert.match(await page.textContent("#settings .install-bar-text"), /20 of 100 MB/);
   await page.evaluate(() => window.__scalenoteInstallProgress(60 * 1048576, 100 * 1048576));
   assert.match(await page.textContent("#settings .install-bar-text"), /60 of 100 MB \(60%\)/);
@@ -1431,7 +1446,7 @@ await test("a file address from another site is not offered; the release page is
 
 await test("Check now shows Download and the release page inside Settings, where the banner is hidden", async (page) => {
   await page.waitForSelector("#newNote");
-  await openSettingsTab(page, "updates");
+  await openSettingsTab(page, "about");
   await page.click('#settings button:has-text("Check now")');
   await page.waitForSelector('#settings .setting-actions button:has-text("Download")');
   assert.match(await page.textContent("#settings"), /Version 9\.9\.9 is available/);
@@ -1442,7 +1457,7 @@ await test("Check now shows Download and the release page inside Settings, where
 
 await test("in Settings with no matching file there is one button, for the release page", async (page) => {
   await page.waitForSelector("#newNote");
-  await openSettingsTab(page, "updates");
+  await openSettingsTab(page, "about");
   await page.click('#settings button:has-text("Check now")');
   await page.waitForSelector('#settings .setting-actions button');
   assert.equal(await page.locator("#settings .setting-actions button").count(), 1);
@@ -1486,17 +1501,18 @@ await test("with the update setting off, nothing is requested and no notice appe
 
 await test("the update setting is one switch in Settings and is saved", async (page) => {
   await page.waitForSelector("#newNote");
-  await openSettingsTab(page, "updates");
+  await openSettingsTab(page, "about");
   const box = page.locator('#settings .setting-row:has-text("new versions") input');
   assert.equal(await box.isChecked(), true);
   await box.uncheck();
   assert.equal(JSON.parse(await page.evaluate(() => window.__mock.getSettings())).updates, false);
+  await page.click("#aboutContacts");
   assert.match(await page.textContent("#settings"), /Nothing from your pages is sent/);
 }, { settings: existingUser(), before: githubReturns([]) });
 
 await test("Check now says when the version is current, and a failed check is calm", async (page) => {
   await page.waitForSelector("#newNote");
-  await openSettingsTab(page, "updates");
+  await openSettingsTab(page, "about");
   await page.click('#settings button:has-text("Check now")');
   await page.waitForFunction(() => /latest version/.test(document.querySelector("#settings").textContent));
   await page.unroute(GITHUB);
@@ -1517,7 +1533,7 @@ await test("after an update the new notes are shown once; a new install sees not
 await test("a fresh install shows the disclosure with the update line and no what's new screen", async (page) => {
   await page.waitForSelector("#disclosure[open]");
   assert.match(await page.textContent("#disclosure"), /looks for new versions on GitHub/);
-  assert.match(await page.textContent("#disclosure"), /turn this off in Settings, under Updates/);
+  assert.match(await page.textContent("#disclosure"), /turn this off in Settings, under About/);
   await page.click("#disclosure button");
   await page.waitForSelector("#welcome[open]");
   assert.equal(await page.isVisible("#whatsnew"), false);
@@ -1571,7 +1587,7 @@ await test("Ctrl + and Ctrl - zoom the window a step at a time between 80% and 2
   assert.equal((await settingsNow(page)).zoom, 100);
   // The same from Settings, and the text size is not touched by it.
   await page.click("#openSettings");
-  await page.selectOption('#settings label:has-text("Zoom") select', "150");
+  await page.selectOption('#zoomSize', "150");
   await page.waitForFunction(() => window.__zoom === 1.5);
   assert.equal((await settingsNow(page)).fontSize, 100);
 }, { settings: FOLDER_SETTINGS });
@@ -1601,8 +1617,10 @@ await test("About shows the version and build day, its notes, the releases page,
   await page.click("#openSettings");
   await page.click("#settingsTab-about");
   assert.equal(await page.textContent("#aboutVersion"), `ScaleNote ${VERSION}`);
-  assert.match(await page.textContent("#settingsPanel-about"), /Built on \d{4}-\d{2}-\d{2}/);
-  assert.match(await page.textContent("#settingsPanel-about"), /written by AI tools/);
+  assert.match(await page.textContent("#settingsPanel-about"), /Built on \d{1,2} [A-Z][a-z]+ \d{4}/);
+  await page.click("#aboutHowMade");
+  assert.match(await page.textContent(".settings-inner"), /written by AI tools/);
+  await page.click(".settings-up");
   await page.click("#aboutAllChanges");
   await page.waitForFunction(() => window.__mock.opened.length === 1);
   assert.deepEqual(await page.evaluate(() => window.__mock.opened), ["https://github.com/catman-hugo/scalenote-app/releases"]);
@@ -1855,12 +1873,12 @@ await test("there are five text sizes, the smallest is 80 percent, and the icons
   const iconWidth = () => page.evaluate(() => document.querySelector("#newNote svg").getBoundingClientRect().width);
   const normal = await iconWidth();
   await page.click("#openSettings");
-  const options = await page.locator("#settings select").nth(0).locator("option").allTextContents();
+  const options = await page.locator("#fontSize").locator("option").allTextContents();
   assert.deepEqual(options, ["Smallest", "Small", "Normal", "Large", "Largest"]);
-  await page.locator("#settings select").nth(0).selectOption("80");
+  await page.locator("#fontSize").selectOption("80");
   assert.equal(await page.evaluate(() => document.documentElement.style.fontSize || getComputedStyle(document.documentElement).fontSize), "calc(80% * var(--screen-scale, 1) * var(--zoom, 1))");
   const small = await iconWidth();
-  await page.locator("#settings select").nth(0).selectOption("125");
+  await page.locator("#fontSize").selectOption("125");
   const large = await iconWidth();
   assert.ok(small < normal && normal < large, `icon widths ${small}, ${normal}, ${large}`);
   assert.equal((await settingsNow(page)).fontSize, 125);
@@ -2160,17 +2178,22 @@ await test("Keep on this device: a folder follows the one above, or keeps the ki
   assert.deepEqual((await page.evaluate(() => window.__mock.offline.sets))[1], { path: "Biology", kinds: null });
 }, ctxOpts);
 
-await test("Settings, Files chooses what this device keeps of the whole folder, and says what was freed", async (page) => {
+await test("Settings, Storage chooses what this device keeps of all folders, says beforehand what goes, and what was freed", async (page) => {
   await page.waitForSelector("#newNote");
   await page.evaluate(() => { window.__offlineFreed = { removed: 3, bytes: 5 * 1024 * 1024, onlyHere: 1 }; });
-  await openSettingsTab(page, "files");
+  await page.evaluate(() => window.__mock.peerPairs());
+  await openSettingsTab(page, "storage");
   await page.click("#offlineWhole");
-  await page.waitForSelector("#offlineBox[open]");
-  assert.match(await page.textContent("#offlineBox h2"), /What this device keeps/);
-  assert.equal(await page.locator("#offlineBox input[value=follow]").count(), 0, "nothing above the whole folder to follow");
-  await page.uncheck('#offlineBox input[data-kind="i"]');
-  await page.click("#offlineSave");
-  await page.waitForFunction(() => /5 MB freed on this device\. 1 changed or new files stay here/.test(document.body.innerText));
+  await page.waitForSelector("#keep-i");
+  assert.equal(await page.textContent("#settings h2"), "What this device keeps");
+  assert.equal(await page.isVisible("#keepSave"), false, "nothing to save yet");
+  // What it would do is said before anything is done.
+  await page.evaluate(() => { window.__keepPreview = { freeFiles: 3, freeBytes: 5 * 1024 * 1024, stays: 1, bringFiles: 0, bringBytes: 0 }; });
+  await page.uncheck("#keep-i");
+  await page.waitForSelector("#keepOutcome >> text=Frees about 5.0 MB");
+  assert.deepEqual(await page.evaluate(() => window.__mock.offline.sets), []);
+  await page.click("#keepSave");
+  await page.waitForFunction(() => /5 MB freed on this device\. 1 changed or new files stay here/.test(document.querySelector("#keepResult").textContent));
   assert.deepEqual(await page.evaluate(() => window.__mock.offline.sets), [{ path: "", kinds: "tdf" }]);
 }, ctxOpts);
 
@@ -2699,15 +2722,15 @@ for (const [label, scheme, theme, bg, text] of [
 await test("Settings can make a copy for Obsidian, shows where it is, and reports a problem calmly", async (page) => {
   await openSeeded(page, "O.md", "plain\n");
   await openSettingsTab(page, "files");
-  const button = page.locator('#settings button:has-text("Make a copy for Obsidian")');
+  const button = page.locator("#obsidianCopy");
   await button.waitFor();
-  assert.match(await page.textContent("#settings"), /background colours become a plain highlight/);
+  assert.match(await page.textContent("#settings"), /Text colours are left out there/);
   await button.click();
   await page.waitForFunction(() => /copy is ready/.test(document.getElementById("settings").textContent));
   const done = await page.textContent("#settings");
   assert.match(done, /ready in \/home\/alice\/ScaleNote \(Obsidian copy\)/);
   assert.match(done, /3 pages \(1 had colours converted\) and 2 other files/);
-  assert.doesNotMatch(done, /left out/);
+  assert.doesNotMatch(done, /files were left out/);
   assert.equal(await page.evaluate(() => window.__exports), 1);
   // Files that were left out are mentioned.
   await page.evaluate(() => { window.__skippedExport = 4; });
@@ -2722,15 +2745,15 @@ await test("Settings can make a copy for Obsidian, shows where it is, and report
   assert.equal((await files(page))["O.md"], "plain\n");
 }, { viewport: { width: 1100, height: 760 } });
 
-await test("the Privacy tab explains in three cards where pages live and who can reach them, and makes no promise it cannot keep", async (page) => {
+await test("About explains in three parts where pages live and who can reach them, and makes no promise it cannot keep", async (page) => {
   await openSeeded(page, "S.md", "plain\n");
-  await openSettingsTab(page, "privacy");
-  await page.waitForSelector("#securityCards");
-  const titles = await page.$$eval("#securityCards .security-card-title", (n) => n.map((x) => x.textContent));
-  assert.deepEqual(titles, ["Only on your devices", "Your own home server", "Device to device"]);
-  const text = await page.textContent("#securityCards");
+  await openSettingsTab(page, "about");
+  await page.click("#aboutPrivacy");
+  const titles = await page.$$eval(".settings-inner .setting-head h3", (n) => n.map((x) => x.textContent));
+  assert.deepEqual(titles.slice(0, 3), ["Only on your devices", "Your own home server", "Device to device"]);
+  const text = await page.textContent(".settings-inner");
   assert.match(text, /no ScaleNote account/);
-  assert.match(text, /optional check for a new version/);
+  assert.match(text, /listed under What ScaleNote connects to/);
   assert.doesNotMatch(text, /cloud|unhackable|100%|guarantee/i);
 }, { viewport: { width: 1100, height: 760 } });
 
@@ -2790,15 +2813,15 @@ await test("the tray and login switches are not offered on an Android phone", as
   assert.equal(await page.evaluate(() => window.__tray), undefined);
 }, { userAgent: ANDROID_UA, viewport: { width: 412, height: 860 } });
 
-await test("in Auto, the Light card looks the same whichever dark card is chosen (it never turns into True white)", async (page) => {
+await test("in Auto, the Light theme looks the same whichever dark theme is chosen (it never turns into True white)", async (page) => {
   await openSeeded(page, "A.md", "plain\n");
   await page.click("#openSettings");
   await page.click('#settings .mode-option[data-mode="auto"]');
-  await page.click('#settings .theme-card[data-theme="light"]');
+  await page.selectOption("#lightTheme", "light");
   const bg = () => page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--bg").trim());
   const seen = [];
   for (const dark of ["dark", "midnight", "forest", "dusk", "black"]) {
-    await page.click(`#settings .theme-card[data-theme="${dark}"]`);
+    await page.selectOption("#darkTheme", dark);
     seen.push(await bg());
   }
   assert.deepEqual([...new Set(seen)], ["#f9f7f4"], "Light's own page colour every time: " + seen);
@@ -2809,18 +2832,18 @@ await test("Settings can make a backup, lists backups newest first, and restores
   await openSettingsTab(page, "files");
   const make = page.locator("#backupMake");
   await make.waitFor();
-  assert.match(await page.textContent("#backupLast"), /No backup yet/);
+  assert.match(await page.textContent("#settings .setting-row:has(#backupMake)"), /No backup yet/);
   await make.click();
   await page.waitForFunction(() => /backup is ready: 4 files/.test(document.getElementById("settings").textContent));
-  assert.match(await page.textContent("#backupLast"), /Last backup: 2026-11-18 12:00:01 \(UTC\)/);
+  assert.match(await page.textContent("#settings .setting-row:has(#backupMake)"), /Last backup: 18 November 2026 at 13:00/);
   await make.click();
-  await page.waitForFunction(() => document.querySelectorAll("#backupList li").length === 2);
-  const times = await page.$$eval("#backupList li .setting-label", (n) => n.map((x) => x.textContent));
-  assert.deepEqual(times, ["2026-11-18 12:00:02", "2026-11-18 12:00:01"]);
+  await page.waitForFunction(() => document.querySelectorAll("#backupList .setting-row").length === 2);
+  const times = await page.$$eval("#backupList .setting-row .setting-label", (n) => n.map((x) => x.textContent));
+  assert.deepEqual(times, ["18 November 2026 at 13:00", "18 November 2026 at 13:00"]);
   // One press only asks; nothing is restored yet.
-  const restore = page.locator("#backupList li button").first();
+  const restore = page.locator("#backupList .setting-row button").first();
   await restore.click();
-  assert.match(await restore.textContent(), /Click again to restore/);
+  assert.match(await restore.textContent(), /Press again to restore/);
   assert.equal(await page.evaluate(() => (window.__restored || []).length), 0);
   await restore.click();
   await page.waitForFunction(() => /Restored: 1 put back, 2 replaced/.test(document.getElementById("settings").textContent));
@@ -2831,7 +2854,7 @@ await test("Settings can make a backup, lists backups newest first, and restores
   await page.waitForFunction(() => /could not read or write/.test(document.getElementById("settings").textContent));
   assert.equal(await make.isDisabled(), false);
   assert.equal((await files(page))["B.md"], "plain\n");
-}, { viewport: { width: 1100, height: 760 } });
+}, { viewport: { width: 1100, height: 760 }, timezoneId: "Europe/Amsterdam" });
 
 await test("backups are not offered on an Android phone", async (page) => {
   await openSeeded(page, "O.md", "plain\n");
@@ -2846,7 +2869,7 @@ await test("the Obsidian copy button is not offered on an Android phone", async 
   await page.click("#toggle"); // on a phone the page list (with Settings) is closed after a page opens
   await page.click("#openSettings");
   await page.waitForSelector('#settings [role="tab"]');
-  assert.equal(await page.locator('#settings button:has-text("Make a copy for Obsidian")').count(), 0);
+  assert.equal(await page.locator("#obsidianCopy").count(), 0);
   assert.doesNotMatch(await page.textContent("#settings"), /Obsidian/);
 }, { userAgent: ANDROID_UA, viewport: { width: 412, height: 860 } });
 
@@ -3134,7 +3157,7 @@ await test("commands can be found by typing and run with Enter", async (page) =>
   await page.waitForSelector('#palette .palette-command:has-text("Open settings")');
   await page.keyboard.press("Enter");
   await page.waitForSelector("#settings[open]");
-  await page.click('#settings button:has-text("Close")');
+  await page.click("#settings .settings-close");
   await openPaletteBox(page);
   await page.keyboard.type("trash");
   await page.keyboard.press("Enter");
@@ -4090,7 +4113,7 @@ if (shots && !process.env.SHOTS_ONLY) {
       await prepare(page, { releases: WITH_FILES });
       await page.goto(url);
       await page.waitForSelector("#newNote");
-      await openSettingsTab(page, "updates");
+      await openSettingsTab(page, "about");
       await page.click('#settings button:has-text("Check now")');
       await page.waitForSelector("#settings .setting-actions button");
       await page.screenshot({ path: `${shots}/v027-${label}-${scheme}-settings-update.png` });
@@ -4547,11 +4570,11 @@ await test("typing # suggests tags that already exist, once it is switched on in
   await page.waitForTimeout(250);
   assert.equal(await menu.count(), 0, "off by default");
   await page.click("#openSettings");
-  await page.click("#settingsTab-look");
+  await page.click("#settingsTab-writing");
   assert.equal(await page.isChecked("#tagSuggest"), false);
   await page.check("#tagSuggest");
   await page.waitForFunction(() => JSON.parse(window.__mock.getSettings()).tagSuggest === true);
-  await page.click("#settings button.primary");
+  await page.click("#settings .settings-close");
   await typeAtEnd("her");
   // "#other" is typed in full by now, so it is not offered again; "#oth" shows it.
   await page.keyboard.press("Backspace");
@@ -5089,10 +5112,10 @@ await test("a link update that cannot be written is reported, and the rename sta
 await test("deleting all history asks twice", async (page) => {
   await historyVault(page);
   await openSettingsTab(page, "files");
-  const button = page.locator("button", { hasText: "Delete all history" });
+  const button = page.locator("#historyClear");
   await button.click();
   assert.equal(await page.evaluate(() => window.__mock.history.size), 1, "one click only asks");
-  await page.locator("button", { hasText: "Click again to delete all history" }).click();
+  await page.locator("button", { hasText: "Press again to delete all" }).click();
   await page.waitForFunction(() => window.__mock.history.size === 0);
 }, ctxOpts);
 
@@ -5928,7 +5951,7 @@ await test("the pen button erases by default, can select with a loop, or can be 
   await waitSaved(page);
   const setting = async (value) => {
     await openSettingsTab(page, "drawing");
-    await page.selectOption('select[aria-label="Pen button"]', value);
+    await page.selectOption('#penButton', value);
     await page.keyboard.press("Escape");
     await page.waitForSelector("#settings", { state: "hidden" });
   };
@@ -5945,12 +5968,17 @@ await test("the pen button erases by default, can select with a loop, or can be 
   await barrelEvents(page, [[30, 50], [290, 50], [290, 120], [30, 120], [30, 52]], 2);
   assert.equal(await page.locator('[data-action="delete-selection"]').isDisabled(), false, "selects with a loop");
   assert.equal((await items(page)).length, 2, "and nothing is drawn or erased");
-  // The eraser end always erases, whatever the setting.
+  // The eraser button has a setting of its own.
   await barrelEvents(page, [[200, 80], [210, 80]], 32);
   await waitSaved(page);
   assert.equal((await items(page)).length, 1);
-  await page.click("#openSettings");
-  assert.equal(await page.locator('select[aria-label="Pen button"]').inputValue(), "select", "the choice is kept");
+  await openSettingsTab(page, "drawing");
+  assert.equal(await page.inputValue("#penButton"), "select", "the choice is kept");
+  await page.selectOption("#penEraser", "none");
+  await page.keyboard.press("Escape");
+  await barrelEvents(page, [[40, 300], [100, 320], [160, 300]], 33);
+  await waitSaved(page);
+  assert.equal((await items(page)).length, 2, "set to do nothing, the eraser button draws");
 }, ctxOpts);
 
 await test("a loop drawn with the pen button can be recoloured and moved, then the pen comes back", async (page) => {
@@ -5958,7 +5986,7 @@ await test("a loop drawn with the pen button can be recoloured and moved, then t
   await openCanvas(page);
   await drawLine(page, [60, 80], [260, 80]);
   await openSettingsTab(page, "drawing");
-  await page.selectOption('select[aria-label="Pen button"]', "select");
+  await page.selectOption('#penButton', "select");
   await page.keyboard.press("Escape");
   await page.waitForSelector("#settings", { state: "hidden" });
   const pressed = (label) => page.getAttribute(`.canvas-toolbar button[aria-label="${label}"]`, "aria-pressed");
@@ -6068,7 +6096,7 @@ await test("shapes snap to a grid by default, so shapes drawn at different times
   assert.equal(saved[0].a[1], saved[1].a[1], "and their tops match");
 
   await openSettingsTab(page, "drawing");
-  const box = page.locator('#settings label:has-text("Snap shapes to a grid") input');
+  const box = page.locator("#snapShapes");
   assert.equal(await box.isChecked(), true, "on by default");
   await box.uncheck();
   await page.keyboard.press("Escape");
@@ -6714,9 +6742,9 @@ await test("on a phone the shape, colour and width menus are inside the window",
   }
 }, { viewport: { width: 390, height: 800 }, settings: existingUser({ updates: false }) });
 
-await test("Settings, Tags and Trash are buttons like New page and New folder: icon and label on one line, label hidden when the list is narrow", async (page) => {
+await test("Tags, Settings and Trash are buttons like New page and New folder: icon and label on one line, label hidden when the list is narrow", async (page) => {
   await page.waitForSelector("#openSettings");
-  const names = ["openSettings", "openTags", "openTrash"];
+  const names = ["openTags", "openSettings", "openTrash"];
   const boxes = [];
   for (const id of names) {
     const button = page.locator(`#${id}`);
@@ -6727,11 +6755,11 @@ await test("Settings, Tags and Trash are buttons like New page and New folder: i
   }
   const sidebarBox = await page.locator("#sidebar").boundingBox();
   assert.ok(boxes.every((b) => b.x >= sidebarBox.x && b.x + b.width <= sidebarBox.x + sidebarBox.width), "all three fit in the list");
-  assert.ok(boxes.every((b) => Math.abs(b.y - boxes[0].y) < 2), "on one line");
+  assert.ok(Math.abs(boxes[1].y - boxes[0].y) < 2 && Math.abs(boxes[1].width - boxes[0].width) <= 1, "two next to each other, equally wide");
   const newPage = await page.locator("#newNote").boundingBox();
   assert.ok(Math.abs(newPage.height - boxes[0].height) < 2, "the same height as New page");
   // Narrow the list: the label goes, the icon and the accessible name stay.
-  const narrow = await page.evaluate(() => { const s = document.querySelector("#sidebar"); s.style.width = "15rem"; return s.getBoundingClientRect().width; });
+  const narrow = await page.evaluate(() => { const s = document.querySelector("#sidebar"); s.style.width = "13rem"; return s.getBoundingClientRect().width; });
   assert.ok(narrow < 260);
   for (const id of names) {
     // The label is clipped to a single pixel (so it stays a screen reader's name), not removed.
@@ -6885,7 +6913,7 @@ if (shots && !process.env.SHOTS_ONLY) {
       // On a phone the settings button is in the sidebar, which was closed to give the sheet room.
       await page.evaluate(() => document.body.classList.add("sidebar-open"));
       await openSettingsTab(page, "drawing");
-      await page.waitForSelector('select[aria-label="Pen button"]');
+      await page.waitForSelector('#penButton');
       await page.screenshot({ path: name("5-settings-pen-button") });
       await context.close();
     }
@@ -7420,7 +7448,7 @@ await test("opening another page from Split shows that page's own drawing, and t
 
 await test("the Open pages in setting makes pages open as a drawing or as Split, and is saved", async (page) => {
   await canvasVault(page);
-  await openSettingsTab(page, "drawing");
+  await openSettingsTab(page, "writing");
   await page.waitForSelector("#settings[open]");
   assert.deepEqual(await page.locator('#settings select[aria-label="Open pages in"] option').allTextContents(), ["Text", "Canvas", "Split"]);
   await page.selectOption('#settings select[aria-label="Open pages in"]', "split");
@@ -7441,7 +7469,7 @@ await test("the Open pages in setting makes pages open as a drawing or as Split,
 await test("a damaged Open pages in setting means Text", async (page) => {
   await canvasVault(page);
   assert.equal((await splitBoxes(page)).canvas.shown, false, "the page opened as text");
-  await page.click("#openSettings");
+  await openSettingsTab(page, "writing");
   assert.equal(await page.inputValue('#settings select[aria-label="Open pages in"]'), "text");
 }, { settings: existingUser({ updates: false, openIn: "everything" }) });
 
@@ -7929,13 +7957,13 @@ const blockBox = (page, n) => page.evaluate((i) => {
   return { x: r.x, y: r.y, w: r.width, h: r.height };
 }, n);
 // A pen stroke on the ink sheet, from page coordinates.
-const inkPen = (page, points, pointerType = "pen", id = 7) => page.evaluate(([pts, type, pid]) => {
+const inkPen = (page, points, pointerType = "pen", id = 7, held = 1) => page.evaluate(([pts, type, pid, down]) => {
   const surface = document.querySelector(".ink-surface");
   const fire = (t, [x, y, pressure], buttons) => surface.dispatchEvent(new PointerEvent(t, { pointerId: pid, pointerType: type, isPrimary: true, clientX: x, clientY: y, pressure, button: 0, buttons, bubbles: true, cancelable: true }));
-  fire("pointerdown", pts[0], 1);
-  for (const p of pts.slice(1)) fire("pointermove", p, 1);
+  fire("pointerdown", pts[0], down);
+  for (const p of pts.slice(1)) fire("pointermove", p, down);
   fire("pointerup", pts[pts.length - 1], 0);
-}, [points, pointerType, id]);
+}, [points, pointerType, id, held]);
 // How much ink is painted in a box of the page (alpha of the sheet), to see that it is really on screen.
 const inkPixels = (page, box) => page.evaluate((b) => {
   const surface = document.querySelector(".ink-surface");
@@ -7970,6 +7998,39 @@ await test("a pen stroke over a paragraph is saved with the paragraph it belongs
   assert.equal(drawing.items.length, 0);
   assert.equal((await files(page))["Sketch.md"], INK_PAGE, "the page text is untouched");
   assert.ok((await inkPixels(page, second)) > 50, "the stroke is on screen");
+}, ctxOpts);
+
+await test("the pen's side button and eraser do what Settings says over the text too, and the pen comes back (1.0.10)", async (page) => {
+  await inkVault(page);
+  await startInk(page);
+  const [first, second] = [await blockBox(page, 0), await blockBox(page, 1)];
+  await inkPen(page, horizontalLine(first));
+  await inkPen(page, horizontalLine(second));
+  await waitInkSaved(page);
+  const count = async () => (await savedDrawing(page)).ink.length;
+  assert.equal(await count(), 2);
+  // The side button erases unless something else is chosen; it did nothing here before.
+  await inkPen(page, horizontalLine(second), "pen", 7, 3);
+  await page.waitForFunction(() => (JSON.parse(window.__mock.canvases.get("Sketch.md")).ink || []).length === 1);
+  const choose = async (id, value) => {
+    await openSettingsTab(page, "drawing");
+    await page.selectOption(id, value);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#settings", { state: "hidden" });
+  };
+  await choose("#penButton", "select");
+  const pressed = () => page.locator('.ink-bar button[aria-pressed="true"][data-tool]').first().getAttribute("data-tool");
+  const around = [[first.x - 6, first.y - 4, 0.5], [first.x + first.w + 6, first.y - 4, 0.5], [first.x + first.w + 6, first.y + first.h + 4, 0.5], [first.x - 6, first.y + first.h + 4, 0.5], [first.x - 6, first.y - 2, 0.5]];
+  await inkPen(page, around, "pen", 7, 3);
+  assert.equal(await pressed(), "select", "the loop tool stays while something is selected");
+  assert.equal(await count(), 1, "nothing is drawn or erased");
+  await page.focus(".ink-surface");
+  await page.keyboard.press("Delete");
+  await page.waitForFunction(() => (JSON.parse(window.__mock.canvases.get("Sketch.md")).ink || []).length === 0);
+  assert.equal(await pressed(), "pen", "the pen is back");
+  await choose("#penEraser", "none");
+  await inkPen(page, horizontalLine(second), "pen", 7, 33);
+  await page.waitForFunction(() => (JSON.parse(window.__mock.canvases.get("Sketch.md")).ink || []).length === 1);
 }, ctxOpts);
 
 await test("Split shows the ink over the text beside the canvas, and drawing on either keeps the other", async (page) => {
@@ -8154,15 +8215,15 @@ async function settingsButtons(page) {
   return page.evaluate(() => {
     const box = (sel) => { const n = document.querySelector(sel); if (!n || !n.offsetParent) return null; const r = n.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) }; };
     const dialog = document.querySelector("#settings").getBoundingClientRect();
-    return { close: box("#settings .settings-footer .primary"), back: box("#settings .settings-back"), dialog: { right: Math.round(dialog.right), bottom: Math.round(dialog.bottom) } };
+    return { close: box("#settings .settings-close"), back: box("#settings .settings-back"), dialog: { right: Math.round(dialog.right), top: Math.round(dialog.top), bottom: Math.round(dialog.bottom) } };
   });
 }
 
-await test("Settings has Close at the bottom right on every screen, and on a phone Back just left of it", async (page) => {
+await test("Settings closes with a cross at the top right on a computer; on a phone Close is at the bottom right with Back just left of it", async (page) => {
   await start(page);
   await page.click("#openSettings");
   let at = await settingsButtons(page);
-  assert.ok(at.close && at.dialog.right - at.close.right < 40 && at.dialog.bottom - at.close.bottom < 40, "computer: bottom right " + JSON.stringify(at));
+  assert.ok(at.close && at.dialog.right - at.close.right < 40 && at.close.top - at.dialog.top < 40, "computer: top right " + JSON.stringify(at));
   assert.equal(at.back, null, "no Back on a computer");
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 390, height: 800 });
@@ -9661,6 +9722,7 @@ await test("a pen button that sends Page Down or Page Up switches to the eraser 
   await inkVault(page);
   // Off until chosen: Page Down keeps its normal job.
   await openSettingsTab(page, "drawing");
+  await page.click("#settingsPanel-drawing summary");
   assert.equal(await page.inputValue("#penKeyDown"), "none");
   await page.selectOption("#penKeyDown", "eraser");
   await page.selectOption("#penKeyUp", "undo");
@@ -10173,25 +10235,23 @@ await test("the Sync tab shows the paired devices first, then the pair buttons; 
   await openSettingsTab(page, "sync");
   await page.waitForSelector("#pairList .pair-peer");
   const top = async (selector) => (await page.locator(selector).first().boundingBox()).y;
-  assert.ok((await top("#pairList .pair-peer")) < (await top("#pairStart")), "devices above the pair button");
-  assert.ok((await top("#pairStart")) < (await top("#syncEnabled")), "the buttons above this device's switch");
+  assert.ok((await top("#syncEnabled")) < (await top("#pairList .pair-peer")), "this device first, then the paired ones");
+  assert.ok((await top("#pairList .pair-peer")) < (await top("#pairStart")), "devices above the pair buttons");
   assert.equal(await page.isHidden("#pairJoinBox"), true);
   await page.click("#pairJoinOpen");
   assert.equal(await page.isVisible("#pairJoinCode"), true);
-  // The name stands out: bold and in the normal text size, the details smaller.
-  const weight = await page.$eval("#pairList .pair-name", (n) => getComputedStyle(n).fontWeight);
-  assert.ok(Number(weight) >= 600, weight);
-  // A tick box sits in front of its words and is big enough to hit.
+  assert.equal(await page.isVisible("#syncPause"), false, "what is rarely needed is folded away");
+  // A switch sits at the end of its row, big enough to hit, and its words switch it too.
   const box = await page.locator("#syncEnabled").boundingBox();
-  const words = await page.locator('#settings .setting-row:has(#syncEnabled) .setting-label').boundingBox();
-  assert.ok(box.x < words.x && words.x - (box.x + box.width) < 24, JSON.stringify({ box, words }));
-  assert.ok(box.width >= 18, String(box.width));
+  const words = await page.locator("#settings .setting-row:has(#syncEnabled) .setting-label").boundingBox();
+  assert.ok(words.x < box.x && Math.abs((box.y + box.height / 2) - (words.y + words.height / 2)) < 30, JSON.stringify({ box, words }));
+  assert.ok(box.width >= 36 && box.height >= 22, JSON.stringify(box));
   if (shots) {
     for (const scheme of ["light", "dark"]) {
       await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), scheme);
       await page.click("#settingsTab-sync");
       await page.screenshot({ path: `${shots}/v058-${scheme}-sync.png` });
-      for (const tab of ["drawing", "privacy", "device"]) {
+      for (const tab of ["drawing", "about", "device"]) {
         await page.click(`#settingsTab-${tab}`);
         await page.screenshot({ path: `${shots}/v058-${scheme}-${tab}.png` });
       }
@@ -10243,23 +10303,22 @@ await test("Settings has tabs: Look first, one tab shown at a time, arrow keys m
   await page.click("#openSettings");
   await page.waitForSelector("#settings[open]");
   const names = await page.locator('#settings [role="tab"]').allTextContents();
-  assert.deepEqual(names, ["Look", "Drawing", "Updates", "Sync", "Files", "Assistant", "Storage", "This device", "Shortcuts", "About", "Privacy"]);
+  assert.deepEqual(names, ["Look", "Layout", "Writing", "Drawing", "Features", "Sync", "Files", "Storage", "This device", "Shortcuts", "About"]);
   assert.equal(await page.getAttribute('#settingsTab-look', "aria-selected"), "true");
   assert.equal(await page.locator('#settings .settings-body:visible').count(), 1, "one tab shown at a time");
   assert.equal(await page.locator("#settings h2").textContent(), "Look");
-  assert.equal(await page.locator('#settings .settings-body:visible select').count(), 7, "text size, zoom, page width, the top bar position and the date format, clock and first day of the week are on Look, next to the theme cards");
-  assert.equal(await page.locator("#settings .settings-body:visible .theme-card").count(), 10, "the theme cards are on Look");
+  assert.deepEqual(await page.locator("#settings .settings-group-name").allTextContents(), ["ScaleNote", "Extra", "Your notes", "This app"]);
   await page.focus("#settingsTab-look");
   await page.keyboard.press("ArrowDown");
-  assert.equal(await page.locator("#settings h2").textContent(), "Drawing");
-  assert.equal(await page.evaluate(() => document.activeElement.id), "settingsTab-drawing");
+  assert.equal(await page.locator("#settings h2").textContent(), "Layout");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "settingsTab-layout");
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowUp");
-  assert.equal(await page.locator("#settings h2").textContent(), "Privacy", "it wraps round");
-  await page.click("#settings button.primary");
+  assert.equal(await page.locator("#settings h2").textContent(), "About", "it wraps round");
+  await page.click("#settings .settings-close");
   await page.waitForSelector("#settings", { state: "hidden" });
   await page.click("#openSettings");
-  assert.equal(await page.locator("#settings h2").textContent(), "Privacy", "it opens where it was left");
+  assert.equal(await page.locator("#settings h2").textContent(), "About", "it opens where it was left");
 }, { settings: existingUser({ updates: false }) });
 
 await test("Settings has a Sync tab: on by default, the name is kept clean, and both choices are saved and shown as saved", async (page) => {
@@ -10268,8 +10327,8 @@ await test("Settings has a Sync tab: on by default, the name is kept clean, and 
   await page.waitForSelector("#syncEnabled:not([disabled])");
   assert.equal(await page.isChecked("#syncEnabled"), true, "sync is on by default");
   assert.equal(await page.inputValue("#syncName"), "this-device");
-  // What the app contacts is on the Privacy tab now, so Sync is devices and buttons.
-  assert.ok(!(await page.locator("#settings .settings-body:visible").textContent()).includes("What ScaleNote contacts"));
+  // What the app contacts is under About, so Sync is devices and buttons.
+  assert.ok(!(await page.locator("#settings .settings-body:visible").textContent()).includes("GitHub"));
   await page.fill("#syncName", "  Alice's Phone / 2 ");
   await page.dispatchEvent("#syncName", "change");
   await page.waitForFunction(() => document.querySelector("#syncName").value === "Alices-Phone-2");
@@ -10278,7 +10337,7 @@ await test("Settings has a Sync tab: on by default, the name is kept clean, and 
   await page.waitForFunction(() => window.__syncSaves >= 2);
   assert.equal(await page.isChecked("#syncEnabled"), false);
   // Closing and opening again shows what was saved, not what was typed.
-  await page.click("#settings button.primary");
+  await page.click("#settings .settings-close");
   await page.waitForSelector("#settings", { state: "hidden" });
   await openSettingsTab(page, "sync");
   await page.waitForSelector("#syncEnabled:not([disabled])");
@@ -10306,7 +10365,7 @@ await test("Settings, Sync has your name for sharing: finding is off and cannot 
   // Rapid clicking never throws and ends on what was saved.
   for (let i = 0; i < 9; i++) await page.click("#accountFindable");
   await page.waitForFunction(() => document.querySelector("#accountFindable").checked === window.__mock.account.findable);
-  await page.click("#settings button.primary");
+  await page.click("#settings .settings-close");
   await page.waitForSelector("#settings", { state: "hidden" });
   await openSettingsTab(page, "sync");
   await page.waitForFunction(() => document.querySelector("#accountName").value === "Bob Example");
@@ -10436,10 +10495,12 @@ await test("Settings, Storage counts per folder, looks inside a folder, and free
 await test("Settings, Storage on a device that keeps everything offers the choices, and a failed count says so", async (page) => {
   await page.waitForSelector("#newNote");
   await openSettingsTab(page, "storage");
-  await page.waitForFunction(() => document.querySelector("#storageFreeText").textContent.startsWith("This device keeps everything."));
+  await page.waitForFunction(() => document.querySelector("#storageFreeText").textContent.startsWith("This device keeps everything"));
   assert.equal(await page.isVisible("#storageFree"), false);
-  await page.click("#storageChoose");
-  await page.waitForSelector("#offlineBox[open]");
+  // With no other device a choice would do nothing, and the screen says so.
+  await page.click("#offlineWhole");
+  await page.waitForSelector(".settings-inner >> text=No device is paired yet");
+  assert.equal(await page.locator("#keep-t").count(), 0);
   await page.keyboard.press("Escape");
   await page.evaluate(() => { window.__failStorage = true; });
   await openSettingsTab(page, "storage");
@@ -10612,6 +10673,7 @@ await test("when the Sync settings cannot be read the switch and the name stay l
 await test("with Tailscale on, the Sync tab and the pairing code show this device's Tailscale address, and a paired device's too", async (page) => {
   await page.waitForSelector("#newNote");
   await openSettingsTab(page, "sync");
+  await page.click("#syncAdvanced summary");
   await page.waitForSelector("#pairStart");
   // Addresses are hidden until asked for, so a screenshot does not give them away.
   await page.waitForFunction(() => /Tailscale address: hidden/.test(document.getElementById("pairTailscale").textContent));
@@ -10634,6 +10696,7 @@ await test("with Tailscale on, the Sync tab and the pairing code show this devic
   await page.evaluate(() => { window.__mock.peerPairs("p-ts"); window.__mock.syncPeers()[0].tailscale = "100.90.3.4"; });
   await page.click("#settingsTab-look");
   await page.click("#settingsTab-sync");
+  await peerMenu(page, "Show details");
   await page.waitForSelector("#pairList .pair-tailscale");
   assert.doesNotMatch(await page.textContent("#pairList"), /100\.90\.3\.4/);
   await page.click("#pairList .pair-tailscale .pair-address-show");
@@ -10643,6 +10706,7 @@ await test("with Tailscale on, the Sync tab and the pairing code show this devic
 await test("with Tailscale off, the Sync tab says what it is for and the pairing code has no Tailscale line", async (page) => {
   await page.waitForSelector("#newNote");
   await openSettingsTab(page, "sync");
+  await page.click("#syncAdvanced summary");
   await page.waitForFunction(() => /turn on Tailscale on both devices/.test(document.getElementById("pairTailscaleOff").textContent));
   assert.equal(await page.isHidden("#pairTailscale"), true);
   // The address on this network is shown above it, and nothing names a particular network.
@@ -10683,7 +10747,7 @@ await test("pairing: the Sync tab shows this device, shows a code with its addre
   await page.waitForFunction(() => document.querySelector("#pairMessage").textContent.includes("Paired with alice-phone"), null, { timeout: 5000 });
   assert.equal(await page.isHidden("#pairCodeBox"), true);
   assert.match(await page.textContent("#pairList"), /alice-phone/);
-  assert.match(await page.textContent("#pairActivity"), /paired with alice-phone/);
+  assert.match(await syncActivity(page), /paired with alice-phone/);
 }, { settings: existingUser({ updates: false }) });
 
 await test("pairing a 3DS: a QR code shows, black on white and without its secret in the page, and closes when the 3DS pairs", async (page) => {
@@ -10723,7 +10787,7 @@ await test("pairing a 3DS: closing the code or closing Settings stops it", async
   assert.match(await page.textContent("#readerPairMessage"), /closed/);
   await page.click("#readerPairStart");
   await page.waitForSelector("#readerPairBox:not([hidden])");
-  await page.click("#settings button.primary");
+  await page.click("#settings .settings-close");
   await page.waitForSelector("#settings", { state: "hidden" });
   await page.waitForFunction(() => window.__readerStops === 2, null, { timeout: 5000 });
   assert.equal(await page.evaluate(() => window.__pairReader()), false, "a 3DS can no longer pair");
@@ -10785,7 +10849,7 @@ await test("pairing: stopping the code, closing Settings while a code shows, and
   assert.equal(await page.evaluate(() => window.__pairStops), 1);
   await page.click("#pairStart");
   await page.waitForSelector("#pairCodeBox:not([hidden])");
-  await page.click("#settings button.primary");
+  await page.click("#settings .settings-close");
   await page.waitForSelector("#settings", { state: "hidden" });
   await page.waitForFunction(() => window.__pairStops === 2, null, { timeout: 5000 });
   await openSettingsTab(page, "sync");
@@ -10839,11 +10903,11 @@ await test("pairing: entering a code pairs, a wrong-length code and an unreachab
   const joins = await page.evaluate(() => window.__joins);
   assert.deepEqual(joins[joins.length - 1], { address: "bob.example.local:47821", code: "12345678" });
   assert.equal(await page.inputValue("#pairJoinCode"), "");
-  await page.click("#pairList .pair-remove");
-  assert.match(await page.textContent("#pairList"), /Click again to remove/);
+  await peerMenu(page, "Remove");
+  assert.match(await page.textContent("#pairList"), /Remove bob-laptop\? It stops syncing/);
   await page.click("#pairList .pair-remove");
   await page.waitForFunction(() => document.querySelector("#pairList").textContent.includes("No devices are paired yet"));
-  assert.match(await page.textContent("#pairActivity"), /removed/);
+  assert.match(await syncActivity(page), /removed/);
   // Rapid clicking on Pair never throws.
   for (let i = 0; i < 10; i++) await page.click("#pairJoin");
 }, { settings: existingUser({ updates: false }) });
@@ -10869,10 +10933,10 @@ await test("sync: the first sync shows what it would do and changes nothing unti
   await page.waitForFunction(() => document.querySelector(".sync-peer-panel").textContent.includes("Synced with alice-phone: 3 changed."));
   assert.deepEqual((await page.evaluate(() => window.__runs)).map((r) => r.approved), [false, true]);
   await page.waitForFunction(() => document.querySelector("#syncLine") && !document.querySelector("#syncLine").hidden && document.querySelector("#syncLine").textContent === "Synced · 3 changed");
-  assert.match(await page.textContent("#pairActivity"), /synced with alice-phone, 3 changed/);
+  assert.match(await syncActivity(page), /synced with alice-phone, 3 changed/);
   // Shown in this device's own time: noon UTC is 13:00 in Amsterdam in winter.
-  assert.match(await page.textContent("#pairList"), /Last sync: 2026-01-01 13:00:00 \(3 changed\)/);
-  assert.doesNotMatch(await page.textContent("#pairActivity"), /UTC/);
+  assert.match(await page.textContent("#pairList"), /Last sync: 1 January 2026 at 13:00 \(3 changed\)/);
+  assert.doesNotMatch(await syncActivity(page), /UTC/);
 }, { settings: existingUser({ updates: false }), timezoneId: "Europe/Amsterdam" });
 
 await test("the device list shows the last sync time and the device's app version, and says when it is older", async (page) => {
@@ -10889,10 +10953,12 @@ await test("the device list shows the last sync time and the device's app versio
   await page.click("#settingsTab-sync");
   await page.waitForSelector("#pairList .pair-version");
   const items = await page.locator("#pairList > *").allTextContents();
-  assert.match(items[0], /Last sync: 2026-01-01 13:00:00(?! \()/, "no '0 changed' after a restart");
+  assert.match(items[0], /Last sync: 1 January 2026 at 13:00(?! \()/, "no '0 changed' after a restart");
   assert.match(items[0], /App version 0\.5\.4 \(older than this device; update it\)/);
-  assert.match(items[1], /Last sync: 2026-01-02 09:30:00 \(2 changed\)/);
-  assert.match(items[1], /App version 0\.5\.5(?! \()/);
+  assert.match(items[1], /Last sync: 2 January 2026 at 09:30 \(2 changed\)/);
+  assert.doesNotMatch(items[1], /App version/, "only an older version is said without asking");
+  await peerMenu(page, "Show details", 1);
+  assert.match(await page.locator("#pairList > *").nth(1).textContent(), /App version 0\.5\.5(?! \()/);
   assert.match(items[2], /Not synced yet/);
   assert.doesNotMatch(items[2], /App version/);
 }, { settings: existingUser({ updates: false }), timezoneId: "Europe/Amsterdam" });
@@ -10910,7 +10976,6 @@ await test("each paired device shows the notes folder it belongs to; one tied to
   await page.click("#settingsTab-sync");
   await page.waitForSelector("#pairList .pair-folder");
   const items = await page.locator("#pairList > *").allTextContents();
-  assert.match(items[0], /Syncs with your notes folder \u201cvault\u201d\./);
   assert.doesNotMatch(items[0], /instead/);
   assert.match(items[1], /\u201cSchool notes\u201d, which is not open now, so it does not sync/);
   const move = page.locator("#pairList > *").nth(1).locator(".pair-move");
@@ -10919,6 +10984,7 @@ await test("each paired device shows the notes folder it belongs to; one tied to
   await page.locator("#pairList > *").nth(1).locator(".pair-move").click();
   await page.waitForFunction(() => (window.__tiedHere || []).length === 1);
   await page.waitForFunction(() => document.querySelectorAll("#pairList .pair-move").length === 0);
+  await peerMenu(page, "Show details", 1);
   assert.match((await page.locator("#pairList > *").allTextContents())[1], /Syncs with your notes folder \u201cvault\u201d\./);
 }, { settings: existingUser({ updates: false }) });
 
@@ -10926,8 +10992,8 @@ await test("sync: Compare shows the plan and runs nothing; an error says what to
   await page.waitForSelector("#newNote");
   await page.evaluate(() => window.__mock.peerPairs());
   await openSettingsTab(page, "sync");
-  await page.waitForSelector("#pairList .sync-compare");
-  await page.click("#pairList .sync-compare");
+  await page.waitForSelector("#pairList .sync-now");
+  await peerMenu(page, "Compare");
   await page.waitForFunction(() => document.querySelector(".sync-peer-panel").textContent.includes("Nothing to do: both devices already have the same files."));
   assert.equal(await page.evaluate(() => window.__runs), undefined, "compare never starts a sync");
   assert.equal((await page.evaluate(() => window.__compares)).length, 1);
@@ -10938,18 +11004,19 @@ await test("sync: Compare shows the plan and runs nothing; an error says what to
   await page.click("#pairList .sync-now");
   await page.waitForFunction(() => document.querySelector(".sync-peer-panel").textContent.includes("was not found on this network"));
   await page.evaluate(() => { window.__failSyncRun = null; });
-  for (let i = 0; i < 8; i++) await page.click("#pairList .sync-compare", { force: true }).catch(() => {});
+  for (let i = 0; i < 8; i++) await page.click("#pairList .sync-now", { force: true }).catch(() => {});
 }, { settings: existingUser({ updates: false }) });
 
 await test("sync: Pause stops the buttons and the status line says so; Resume brings them back", async (page) => {
   await page.waitForSelector("#newNote");
   await page.evaluate(() => window.__mock.peerPairs());
   await openSettingsTab(page, "sync");
+  await page.click("#syncAdvanced summary");
   await page.waitForSelector("#syncPause");
   assert.equal((await page.textContent("#syncPause")).trim(), "Pause sync");
   await page.click("#syncPause");
   await page.waitForFunction(() => document.querySelector("#syncPause").textContent === "Resume sync");
-  assert.equal(await page.isVisible("#syncPausedHint"), true);
+  assert.match(await page.textContent("#settings .setting-row:has(#syncPause)"), /Sync is paused until you resume it/);
   assert.equal(await page.isDisabled("#pairList .sync-now"), true);
   await page.waitForFunction(() => document.querySelector("#syncLine").textContent === "Sync paused");
   await page.click("#syncPause");
@@ -10961,22 +11028,23 @@ await test("sync: a paired device can be renamed here; the name is cleaned and t
   await page.waitForSelector("#newNote");
   await page.evaluate(() => window.__mock.peerPairs());
   await openSettingsTab(page, "sync");
-  await page.click("#pairList .sync-rename");
+  await peerMenu(page, "Rename");
   await page.waitForSelector(".sync-rename-input");
   await page.press(".sync-rename-input", "Escape");
   assert.equal(await page.locator(".sync-rename-input").count(), 0);
-  await page.click("#pairList .sync-rename");
+  await peerMenu(page, "Rename");
   await page.fill(".sync-rename-input", "Alice's tablet!");
   await page.getByRole("button", { name: "Save" }).click();
   await page.waitForFunction(() => document.querySelector("#pairList").textContent.includes("Alices-tablet"));
 }, { settings: existingUser({ updates: false }) });
 
-await test("sync: the status line is hidden without paired devices and the network statement is in the Sync tab", async (page) => {
+await test("sync: the status line is hidden without paired devices and the network statement is under About", async (page) => {
   await page.waitForSelector("#newNote");
   assert.equal(await page.isHidden("#syncLine"), true);
-  await openSettingsTab(page, "sync");
+  await openSettingsTab(page, "about");
+  await page.click("#aboutContacts");
   const text = await page.textContent("#settings");
-  assert.match(text, /What ScaleNote contacts/);
+  assert.match(text, /What ScaleNote connects to/);
   assert.match(text, /GitHub can see your internet address/);
   assert.match(text, /no central server/);
 }, { settings: existingUser({ updates: false }) });
@@ -10991,6 +11059,7 @@ await test("sync: conflict copies are shown beside their page, keeping the copy 
     window.__conflictsAll = [item];
   });
   await openSettingsTab(page, "sync");
+  await page.click("#syncAdvanced summary");
   await page.click("#conflictsOpen");
   await page.waitForSelector(".conflict-item");
   const sides = await page.locator(".conflict-text").allTextContents();
@@ -11059,56 +11128,61 @@ await test("on a phone Settings is a full-screen list of groups, each opening as
   assert.equal(await page.isVisible("#settingsPanel-look"), true);
   assert.equal(await page.isVisible("#settingsTab-drawing"), false);
   assert.equal(await page.isVisible(".settings-back"), true);
-  assert.equal(await page.isVisible('#settings .theme-card[data-theme="black"]'), true);
+  assert.equal(await page.isVisible("#darkTheme"), true);
   if (shots) await page.screenshot({ path: `${shots}/v054-phone-settings-look.png` });
   await page.click(".settings-back");
   assert.equal(await page.isVisible("#settingsTab-drawing"), true);
   await page.click("#settingsTab-files");
   assert.equal(await page.locator("#settings h2").textContent(), "Files");
   await page.click(".settings-back");
-  await page.click("#settingsTab-updates");
+  await page.click("#settingsTab-about");
   assert.equal(await page.isVisible('#settings .setting-row:has-text("new versions") input'), true);
 }, { viewport: { width: 390, height: 800 }, settings: existingUser({ updates: false }) });
 
-await test("the theme cards: True black is listed under Dark themes, a card switches the page at once, and Auto keeps the mode", async (page) => {
+await test("the theme lists: each has the themes of its kind, a choice for the kind on show changes the page at once, and the mode stays", async (page) => {
   await page.waitForSelector("#newNote");
   await page.click("#openSettings");
   await page.waitForSelector("#settings[open]");
-  const dark = await page.locator("#settings .theme-group").nth(1).locator(".theme-name").allTextContents();
-  assert.deepEqual(dark, ["Dark", "Midnight", "Forest", "Dusk", "True black"]);
-  const light = await page.locator("#settings .theme-group").nth(0).locator(".theme-name").allTextContents();
-  assert.deepEqual(light, ["Light", "Sepia", "Sage", "Lavender", "True white"]);
-  assert.equal(await page.getAttribute('#settings .mode-option[data-mode="auto"]', "aria-checked"), "true");
-  // In Auto a card is the choice for its kind; the page keeps following the system.
-  await page.click('#settings .theme-card[data-theme="black"]');
-  assert.equal(await page.getAttribute('#settings .mode-option[data-mode="auto"]', "aria-checked"), "true");
-  assert.equal(await page.getAttribute('#settings .theme-card[data-theme="black"]', "aria-checked"), "true");
-  // Dark mode shows the dark card chosen; a light card switches the mode to Light.
-  await page.click('#settings .mode-option[data-mode="dark"]');
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "black");
-  await page.click('#settings .theme-card[data-theme="sepia"]');
-  assert.equal(await page.getAttribute('#settings .mode-option[data-mode="light"]', "aria-checked"), "true");
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "sepia");
-  // The swatch is painted with the theme's real colours.
-  const swatch = await page.evaluate(() => getComputedStyle(document.querySelector('.theme-swatch[data-card="black"]')).backgroundColor);
-  assert.equal(swatch, "rgb(0, 0, 0)");
-  // Searching for a theme name finds the picker.
+  assert.deepEqual(await page.locator("#darkTheme option").allTextContents(), ["Dark", "Midnight", "Forest", "Dusk", "True black"]);
+  assert.deepEqual(await page.locator("#lightTheme option").allTextContents(), ["Light", "Sepia", "Sage", "Lavender", "True white"]);
+  const mode = () => page.locator('#themeMode [aria-checked="true"]').getAttribute("data-mode");
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+  assert.equal(await mode(), "auto");
+  await page.selectOption("#darkTheme", "black");
+  assert.deepEqual([await mode(), await theme()], ["auto", "light"], "the system is light, so the dark theme waits");
+  await page.click('#themeMode [data-mode="dark"]');
+  assert.equal(await theme(), "black");
+  await page.selectOption("#lightTheme", "sepia");
+  assert.deepEqual([await mode(), await theme()], ["dark", "black"], "a light theme does not leave the dark mode");
+  await page.selectOption("#darkTheme", "forest");
+  assert.deepEqual([await mode(), await theme()], ["dark", "forest"]);
+  await page.click('#themeMode [data-mode="light"]');
+  assert.equal(await theme(), "sepia");
+  // Searching for a theme's name finds its list.
   await page.fill("#settingsSearch", "true black");
-  assert.equal(await page.isVisible("#settings .theme-picker"), true);
-  if (shots) await page.screenshot({ path: `${shots}/v054-settings-theme-cards.png` });
+  assert.equal(await page.isVisible("#darkTheme"), true);
+  assert.equal(await page.isVisible("#fontSize"), false);
 }, { settings: existingUser({ updates: false }) });
 
 await test("the theme maker: a made theme shows in the list, is checked for contrast, takes a pasted code, and can be removed", async (page) => {
   await page.waitForSelector("#newNote");
   await page.click("#openSettings");
   await page.waitForSelector("#settings[open]");
+  await page.click("#ownThemes");
+  const lists = async () => {
+    await page.click(".settings-up");
+    const names = { light: await page.locator("#lightTheme option").allTextContents(), dark: await page.locator("#darkTheme option").allTextContents(), chosen: [await page.inputValue("#lightTheme"), await page.inputValue("#darkTheme")] };
+    await page.click("#ownThemes");
+    return names;
+  };
   assert.equal(await page.isVisible("#settings .maker-check"), false);
   await page.click('#settings .maker-button:has-text("Make a theme")');
   // It starts from the colours on the page, sits on the built-in theme of its kind, and is the chosen theme.
   assert.equal(await page.evaluate(() => document.documentElement.dataset.custom), "true");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
-  assert.deepEqual(await page.locator("#settings .theme-group").nth(0).locator(".theme-name").allTextContents(), ["Light", "Sepia", "Sage", "Lavender", "True white", "My theme"]);
-  assert.equal(await page.getAttribute('#settings .theme-card[data-theme="custom-1"]', "aria-checked"), "true");
+  let shown = await lists();
+  assert.deepEqual(shown.light, ["Light", "Sepia", "Sage", "Lavender", "True white", "My theme"]);
+  assert.equal(shown.chosen[0], "custom-1");
   assert.equal(await page.locator("#settings .maker-check li").count(), 10);
   assert.equal(await page.locator("#settings .maker-fail").count(), 0);
   // Changing a colour changes the page at once and keeps the check honest.
@@ -11129,61 +11203,83 @@ await test("the theme maker: a made theme shows in the list, is checked for cont
   await page.click('#settings .maker-button:has-text("Use this code")');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
   assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "#10141c");
-  assert.deepEqual(await page.locator("#settings .theme-group").nth(1).locator(".theme-name").allTextContents(), ["Dark", "Midnight", "Forest", "Dusk", "True black", "Night ink"]);
+  shown = await lists();
+  assert.deepEqual(shown.dark, ["Dark", "Midnight", "Forest", "Dusk", "True black", "Night ink"]);
   // The first made theme is still there: a code adds a theme, it does not replace one.
-  assert.equal(await page.locator("#settings .theme-group").nth(0).locator(".theme-name").count(), 6);
+  assert.equal(shown.light.length, 6);
   // With two made themes the maker offers a list to choose which one to change, and a third can be made.
   assert.equal(await page.locator('#settings select[aria-label="Theme to change"] option').count(), 2);
   await page.click('#settings .maker-button:has-text("Make another theme")');
   assert.equal(await page.locator('#settings select[aria-label="Theme to change"] option').count(), 3);
-  assert.equal(await page.locator("#settings .theme-card[data-theme^='custom']").count(), 3);
   const names = await page.locator('#settings select[aria-label="Theme to change"] option').allTextContents();
   assert.equal(new Set(names).size, 3, "the names differ: " + names.join(", "));
   // Choosing another one in the list changes the page to it, and its colours are what the pickers show.
   await page.selectOption('#settings select[aria-label="Theme to change"]', "custom-2");
   assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "#10141c");
-  assert.equal(await page.getAttribute('#settings .theme-card[data-theme="custom-2"]', "aria-checked"), "true");
   if (process.env.SHOTS_DIR_0810) await page.screenshot({ path: `${process.env.SHOTS_DIR_0810}/v0810-theme-list-dark.png` });
   // The look is kept in the settings as a list.
   assert.equal(await page.evaluate(() => JSON.parse(window.__mock.getSettings() || "{}").customThemes?.length ?? -1), 3);
   if (shots) await page.screenshot({ path: `${shots}/v087-theme-maker-dark.png` });
   // A built-in card takes the page back and clears the made colours; removing the theme takes its card away.
-  await page.click('#settings .theme-card[data-theme="sepia"]');
+  await page.click(".settings-up");
+  await page.click('#themeMode [data-mode="light"]');
+  await page.selectOption("#lightTheme", "sepia");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.custom ?? "none"), "none");
   assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue("--bg")), "");
-  await page.click('#settings .theme-card[data-theme="custom-1"]');
+  await page.selectOption("#lightTheme", "custom-1");
+  await page.click("#ownThemes");
   await page.click('#settings .maker-button:has-text("Remove this theme")');
-  assert.equal(await page.locator('#settings .theme-card[data-theme="custom-1"]').count(), 0);
-  assert.equal(await page.locator("#settings .theme-card[data-theme^='custom']").count(), 2, "the others stay");
+  shown = await lists();
+  assert.equal([...shown.light, ...shown.dark].length, 12, "the ten of ScaleNote and the two others stay");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.custom ?? "none"), "none");
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
 }, { settings: existingUser({ updates: false }) });
 
-await test("Settings, Look, Buttons: hide and move buttons, the top bar at the bottom, and a hidden button still works from the search box", async (page) => {
+await test("Settings, Layout: hide and move buttons, the top bar at the bottom, and a hidden button still works from the search box", async (page) => {
   await page.waitForSelector("#newNote");
   await page.click("#newNote");
   await page.waitForSelector("#editor .ProseMirror");
-  await page.click("#openSettings");
-  await page.waitForSelector("#settings[open]");
-  const items = await page.locator("#settings .layout-item").allTextContents();
-  assert.deepEqual(items.map((t) => t.replace(/UpDown$/, "")).slice(0, 6), ["Find in page", "Favourite", "History", "Draw over the text", "Page view", "Markdown view"]);
+  await openSettingsTab(page, "layout");
+  await page.click("#buttons-top");
+  assert.deepEqual(await page.locator(".button-line .setting-label").allTextContents(), ["Find in page", "Favourite", "History", "Draw over the text", "Page view", "Markdown view"]);
+  await page.click(".settings-up");
   // Tags is hidden from the page list, but the search box still finds it.
-  const tags = page.locator("#settings .layout-item", { hasText: "Tags" }).locator("input");
-  await tags.uncheck();
+  await page.click("#buttons-side");
+  await page.locator('.button-line[data-item="openTags"] input').uncheck();
   assert.equal(await page.isVisible("#openTags"), false);
   assert.equal(await page.isVisible("#openTrash"), true);
-  // Moving Trash up puts it before Archive.
-  await page.click('#settings button[aria-label="Up: Trash"]');
-  const order = await page.evaluate(() => ["openArchive", "openTrash"].map((id) => Number(document.getElementById(id).style.order)));
-  assert.ok(order[1] < order[0], JSON.stringify(order));
+  assert.equal(await page.locator('.side-sample[data-item="openTags"]').count(), 0, "nor in the example");
+  // Settings can be moved and not be hidden: it is the way back.
+  assert.equal(await page.locator('.button-line[data-item="openSettings"] input').count(), 0);
+  // With the keyboard: Trash goes up one place, before Settings.
+  const order = () => page.evaluate(() => ["openSettings", "openTrash"].map((id) => Number(document.getElementById(id).style.order)));
+  await page.focus('.button-line[data-item="openTrash"] .button-grip');
+  await page.keyboard.press("ArrowUp");
+  let now = await order();
+  assert.ok(now[1] < now[0], JSON.stringify(now));
+  assert.equal(await page.evaluate(() => document.activeElement.closest(".button-line")?.dataset.item), "openTrash", "the focus stays on the button that moved");
+  // With the mouse, in the example: Trash is dragged back past Settings.
+  const from = await page.locator('.side-sample[data-item="openTrash"]').boundingBox();
+  const to = await page.locator('.side-sample[data-item="openSettings"]').boundingBox();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+  await page.mouse.up();
+  now = await order();
+  assert.ok(now[0] < now[1], JSON.stringify(now));
+  // Icons only, five in a row: every button equally wide, the names kept for a screen reader.
+  await page.click('#sideNames [data-mode="icons"]');
+  await page.click('#sideRow [data-mode="5"]');
+  assert.equal(await page.getAttribute("#openTrash", "aria-label"), "Trash");
+  const saved = JSON.parse(await page.evaluate(() => window.__mock.getSettings())).layout;
+  assert.deepEqual([saved.sideNames, saved.sideIconRow, saved.side.hidden], [false, 5, ["openTags"]]);
+  await page.click(".settings-up");
+  assert.match(await page.textContent("#settings .setting-row:has(#buttons-side)"), /2 of 3 show/);
   // The bar at the bottom: below the page, not above it.
   const topBefore = await page.evaluate(() => document.querySelector(".topbar").getBoundingClientRect().top);
-  await page.selectOption('#settings select[aria-label="Top bar position"]', "bottom");
+  await page.click('#toolbarPosition [data-mode="bottom"]');
   const place = await page.evaluate(() => ({ bar: document.querySelector(".topbar").getBoundingClientRect().top, panes: document.getElementById("panes").getBoundingClientRect().top, attr: document.documentElement.dataset.toolbar }));
   assert.ok(topBefore < 100 && place.bar > place.panes && place.attr === "bottom", JSON.stringify({ topBefore, place }));
-  // The pinned buttons are not in the list, so they cannot be hidden.
-  assert.equal(await page.locator('#settings .layout-item', { hasText: "Settings" }).count(), 0);
-  if (shots) await page.screenshot({ path: `${shots}/v087-buttons-settings.png` });
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.getElementById("settings").open);
   assert.equal(await page.isVisible("#openSettings"), true);
@@ -11193,14 +11289,34 @@ await test("Settings, Look, Buttons: hide and move buttons, the top bar at the b
   assert.equal(await page.locator("#palette .palette-command", { hasText: "Tags" }).count() > 0, true);
 }, { settings: existingUser({ updates: false }) });
 
+await test("the buttons under the page list are equally wide in every row, also with all of them on (1.0.10)", async (page) => {
+  await page.waitForSelector("#openStats");
+  const rows = () => page.evaluate(() => {
+    const byTop = new Map();
+    for (const b of document.querySelectorAll(".side-foot button")) {
+      const r = b.getBoundingClientRect();
+      if (r.width) byTop.set(Math.round(r.top), [...(byTop.get(Math.round(r.top)) || []), Math.round(r.width)]);
+    }
+    return [...byTop.entries()].sort((a, b) => a[0] - b[0]).map(([, widths]) => widths);
+  });
+  const names = await rows();
+  assert.deepEqual(names.map((r) => r.length), [2, 2, 2, 2, 2], JSON.stringify(names));
+  assert.ok(names.every((r) => Math.abs(r[0] - r[1]) <= 1), JSON.stringify(names));
+  await openSettingsTab(page, "layout");
+  await page.click("#buttons-side");
+  await page.click('#sideNames [data-mode="icons"]');
+  const icons = await rows();
+  assert.deepEqual(icons.map((r) => r.length), [4, 4, 2], JSON.stringify(icons));
+  assert.ok(icons.every((r) => Math.max(...r) - Math.min(...r) <= 1), JSON.stringify(icons));
+}, { settings: existingUser({ updates: false, calendar: true, dailyNotes: true, templates: true, study: true, home: { on: true }, stats: { on: true }, graphView: true }) });
+
 await test("the home screen: off until switched on, shows its widgets when no page is open, and Home in the search box brings it back", async (page) => {
   await page.waitForSelector("#newNote");
   // Off: the plain line, nothing of the home screen on the page.
   assert.equal(await page.isVisible("#empty"), true);
   assert.equal(await page.isVisible("#homePage"), false);
   assert.equal(await page.evaluate(() => document.getElementById("homePage").children.length), 0);
-  await page.click("#openSettings");
-  await page.waitForSelector("#settings[open]");
+  await openSettingsTab(page, "features");
   await page.check("#homeOn");
   await page.waitForSelector("#homePage:not([hidden])");
   assert.equal(await page.isVisible("#empty"), false);
@@ -11209,7 +11325,8 @@ await test("the home screen: off until switched on, shows its widgets when no pa
   assert.equal(await page.locator('#homePage .home-day[aria-current="date"]').count(), 1);
   assert.match(await page.locator('#homePage [data-widget="today"]').textContent(), /Turn the calendar on/);
   // A widget can be switched off.
-  await page.uncheck('#settings .home-settings label:has-text("Favourites") input');
+  await page.click('#settings .setting-row:has(#homeOn) button');
+  await page.uncheck("#widget-favourites");
   await page.waitForFunction(() => document.querySelectorAll("#homePage .home-widget").length === 3);
   if (shots) await page.screenshot({ path: `${shots}/v087-home.png` });
   await page.keyboard.press("Escape");
@@ -11240,11 +11357,9 @@ await test("statistics: nothing is counted until switched on, then writing is co
   await page.click("#editor .ProseMirror");
   await page.keyboard.type("one two three four five six");
   await page.waitForTimeout(1500);
-  await page.click("#openSettings");
-  await page.waitForSelector("#settings[open]");
-  assert.equal(await page.isVisible("#statsShow"), false);
+  assert.equal(await page.isVisible("#openStats"), false);
+  await openSettingsTab(page, "features");
   await page.check("#statsOn");
-  assert.equal(await page.isVisible("#statsShow"), true);
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.getElementById("settings").open);
   // On: the words written after this are counted.
@@ -11252,8 +11367,7 @@ await test("statistics: nothing is counted until switched on, then writing is co
   await page.keyboard.press("Control+End");
   await page.keyboard.type(" seven eight nine ten");
   await page.waitForTimeout(1500);
-  await page.click("#openSettings");
-  await page.click("#statsShow");
+  await page.click("#openStats");
   await page.waitForSelector("#statsBox[open]");
   const figures = await page.locator("#statsBox .stat-section").first().locator(".stat-value").allTextContents();
   assert.equal(figures[0], "4", "four words were written after it was turned on, not the six before");
@@ -11277,11 +11391,11 @@ await test("the graph view: off until switched on, shows pages and links, a dot 
   await page.fill(".palette-input", "graph");
   assert.equal(await page.locator("#palette .palette-row", { hasText: "Graph view" }).count(), 0);
   await closePaletteBox(page);
-  await page.click("#openSettings");
-  await page.waitForSelector("#settings[open]");
-  assert.equal(await page.isVisible("#graphShow"), false);
+  assert.equal(await page.isVisible("#openGraph"), false);
+  await openSettingsTab(page, "features");
   await page.check("#graphOn");
-  await page.click("#graphShow");
+  await page.keyboard.press("Escape");
+  await page.click("#openGraph");
   await page.waitForSelector("#graphBox[open] .graph-svg");
   assert.equal(await page.locator("#graphBox .graph-node").count(), 4);
   assert.equal(await page.locator("#graphBox .graph-line").count(), 2);
@@ -11343,7 +11457,7 @@ await test("import: an Evernote notebook becomes a folder of pages that read the
   await page.click("#openSettings");
   await page.waitForSelector("#settings[open]");
   await page.click("#settings >> text=Files");
-  await page.getByRole("button", { name: "Import from another app" }).click();
+  await page.locator("#importOpen").click();
   await page.waitForSelector("#importBox[open] .import-kind");
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click('#importBox .import-kind[data-kind="evernote"]')]);
   await chooser.setFiles({ name: "Holidays.enex", mimeType: "application/xml", buffer: Buffer.from(enex) });
@@ -11416,7 +11530,7 @@ await test("import: a Notion export keeps its folders, turns links into page lin
   await page.click("#openSettings");
   await page.waitForSelector("#settings[open]");
   await page.click("#settings >> text=Files");
-  await page.getByRole("button", { name: "Import from another app" }).click();
+  await page.locator("#importOpen").click();
   await page.waitForSelector("#importBox[open] .import-kind");
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click('#importBox .import-kind[data-kind="notion"]')]);
   await chooser.setFiles({ name: "Export.zip", mimeType: "application/zip", buffer: Buffer.from(zip) });
@@ -11786,7 +11900,7 @@ if (process.env.SHOTS_DIR || process.env.ONLY_SHOTS) {
       await page.evaluate(() => document.getElementById("openSettings").click()); // hidden with the page list on a phone
       await page.waitForSelector("#settings[open]");
       await page.screenshot({ path: `${shots}/v0414-${label}-${scheme}-2-settings-look.png` });
-      await page.click("#settingsTab-updates");
+      await page.click("#settingsTab-about");
       await page.screenshot({ path: `${shots}/v0414-${label}-${scheme}-3-settings-updates.png` });
       await context.close();
     }
@@ -12321,9 +12435,9 @@ await test("smart typing: arrows as they are typed, Backspace takes one back, co
   await page.keyboard.type("`y -> z` done");
   assert.equal(await page.textContent("#editor .note-body code"), "y -> z");
   await page.click("#openSettings");
-  await page.click("#settingsTab-look");
+  await page.click("#settingsTab-writing");
   await page.click("#smartTyping");
-  await page.click("#settings button.primary");
+  await page.click("#settings .settings-close");
   await page.click("#editor .note-body p:last-child");
   await page.keyboard.press("End");
   await page.keyboard.type(" q ->");
@@ -12393,7 +12507,7 @@ await test("true black theme: the page is #000000 and the setting is saved", asy
   await page.waitForSelector("#newNote");
   await page.click("#openSettings");
   await page.click('#settings .mode-option[data-mode="dark"]');
-  await page.click('#settings .theme-card[data-theme="black"]');
+  await page.selectOption("#darkTheme", "black");
   assert.equal(await page.evaluate(() => document.documentElement.getAttribute("data-theme")), "black");
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".main")).backgroundColor === "rgb(0, 0, 0)" || getComputedStyle(document.body).backgroundColor === "rgb(0, 0, 0)"), true);
   await page.waitForFunction(() => JSON.parse(window.__mock.getSettings() || "{}").theme === "black");
@@ -12450,13 +12564,13 @@ await test("the phone back gesture steps out of a Settings group to the list, th
   await page.click(".settings-back");
   await page.waitForFunction(() => history.state && history.state.layer === 1);
   await page.click("#settingsTab-about");
-  await page.click("#settings button.primary");
+  await page.click("#settings .settings-close");
   await page.waitForSelector("#settings", { state: "hidden" });
   await page.waitForFunction(() => !(history.state && history.state.layer));
   // What's new (from About) is short, fits the screen, and back closes it before Settings.
   await page.click("#openSettings");
   await page.click("#settingsTab-about");
-  await page.click('#settingsPanel-about button:has-text("What\'s new")');
+  await page.click("#aboutWhatsNew");
   await page.waitForSelector("#whatsnew[open]");
   const box = await page.evaluate(() => { const b = document.getElementById("whatsnew").getBoundingClientRect(); return { top: b.top, bottom: b.bottom, vh: innerHeight }; });
   assert.ok(box.top >= 0 && box.bottom <= box.vh, JSON.stringify(box));
@@ -12482,6 +12596,29 @@ await test("the phone back gesture steps out of a Settings group to the list, th
   await page.waitForFunction(() => !(history.state && history.state.layer));
 }, { viewport: { width: 390, height: 800 }, settings: existingUser({ updates: false }) });
 
+await test("on a phone the back gesture goes from a screen inside a tab to the tab, then the list, then out of Settings (1.0.10)", async (page) => {
+  await page.waitForSelector("#newNote");
+  await openSettingsTab(page, "layout");
+  await page.click("#buttons-side");
+  await page.waitForFunction(() => history.state?.layer === 3);
+  const heading = () => page.textContent("#settings h2");
+  assert.equal(await heading(), "Buttons under the page list");
+  await page.evaluate(() => history.back());
+  await page.waitForFunction(() => document.querySelector("#settings h2").textContent === "Layout");
+  assert.equal(await page.isVisible("#buttons-side"), true);
+  // The Back button does the same, and leaves no step behind.
+  await page.click("#buttons-top");
+  await page.waitForFunction(() => history.state?.layer === 3);
+  await page.click(".settings-back");
+  assert.equal(await heading(), "Layout");
+  await page.waitForFunction(() => history.state?.layer === 2);
+  await page.evaluate(() => history.back());
+  await page.waitForSelector("#settingsTab-layout", { state: "visible" });
+  await page.evaluate(() => history.back());
+  await page.waitForSelector("#settings", { state: "hidden" });
+  assert.equal(await page.evaluate(() => history.state?.layer || 0), 0);
+}, { viewport: { width: 390, height: 800 }, settings: existingUser({ updates: false }), userAgent: ANDROID_UA });
+
 await test("the back gesture closes an open window (Settings, Trash, What's new) without changing the page, and page history still works after", async (page) => {
   await page.waitForSelector("#tree .tree-label >> text=/^A$/");
   for (const name of ["A", "B"]) {
@@ -12502,7 +12639,7 @@ await test("the back gesture closes an open window (Settings, Trash, What's new)
   // What's new opened from Settings, About sits on top: back closes it first, then Settings.
   await page.click("#openSettings");
   await page.click("#settingsTab-about");
-  await page.click('#settingsPanel-about button:has-text("What\'s new")');
+  await page.click("#aboutWhatsNew");
   await page.waitForSelector("#whatsnew[open]");
   await page.evaluate(() => history.back());
   await page.waitForSelector("#whatsnew", { state: "hidden" });
@@ -12522,7 +12659,7 @@ await test("the back gesture closes an open window (Settings, Trash, What's new)
   await page.waitForFunction(() => document.getElementById("title").value === "B");
   // A page picked from a window that then closes still gets its own step.
   await page.click("#openSettings");
-  await page.click("#settings button.primary");
+  await page.click("#settings .settings-close");
   await page.click("#tree .tree-label >> text=/^C$/");
   await page.waitForFunction(() => document.getElementById("title").value === "C");
   await page.evaluate(() => history.back());
@@ -12549,7 +12686,7 @@ await test("About copies the app's log so it can be sent from a phone", async (p
   await page.waitForFunction(async () => (await navigator.clipboard.readText()).includes("ui: example line"));
   // The button itself says it worked, since a toast would sit behind Settings.
   await page.waitForFunction(() => document.getElementById("aboutCopyLog").textContent === "Copied!");
-  await page.waitForFunction(() => document.getElementById("aboutCopyLog").textContent === "Copy the app's log", null, { timeout: 4000 });
+  await page.waitForFunction(() => document.getElementById("aboutCopyLog").textContent === "Copy", null, { timeout: 4000 });
 }, { viewport: { width: 390, height: 800 }, settings: existingUser({ updates: false }), userAgent: ANDROID_UA });
 
 // The tests compare what the screen shows with this version's own notes, read with the app's
@@ -12608,6 +12745,16 @@ await test("the Pen test records keys a pen button sends, so a button tapped awa
   const report = await page.textContent("#report");
   assert.match(report, /Keys pressed: PageDown \/ PageDown \/ 34; PageUp \/ PageUp \/ 33$/m, report);
   assert.match(await page.textContent("#live"), /Key pressed/);
+  assert.match(await page.textContent("#heard"), /sends a key: PageDown/);
+  // In plain words which button it is; a pen that only hovered does not break the report.
+  const hover = (buttons) => page.evaluate((b) => document.querySelector("#pad").dispatchEvent(new PointerEvent("pointermove", { pointerType: "pen", pointerId: 3, clientX: 60, clientY: 300, buttons: b, bubbles: true })), buttons);
+  await hover(2);
+  assert.equal(await page.textContent("#heard"), "That is the side button.");
+  await page.keyboard.press("PageUp");
+  await hover(32);
+  assert.equal(await page.textContent("#heard"), "That is the eraser button.");
+  await hover(0);
+  assert.equal(await page.textContent("#heard"), "That is the eraser button.", "it can still be read after letting go");
 });
 
 await test("the Find button shows only with a page open and opens the find bar", async (page) => {
@@ -12665,7 +12812,7 @@ await test("Settings search finds a setting by its words across the tabs and say
   for (const text of ["<b>", "\\", "  ", "%", "x".repeat(200)]) await page.fill("#settingsSearch", text);
 }, { settings: existingUser({ updates: false }) });
 
-await test("Settings has its search box above the list of groups, and no explanations under the plain choices", async (page) => {
+await test("Settings has its search box above the list of groups, and at most one grey line under a choice", async (page) => {
   await page.waitForSelector("#newNote");
   await page.click("#openSettings");
   await page.waitForSelector("#settings[open]");
@@ -12673,11 +12820,10 @@ await test("Settings has its search box above the list of groups, and no explana
   const first = await page.locator("#settingsTab-look").boundingBox();
   assert.ok(box.y + box.height <= first.y, "the box is above the groups");
   assert.equal(await page.evaluate(() => document.activeElement.id), "settingsTab-look");
-  assert.equal(await page.locator("#settingsPanel-look > p.setting-hint").textContent(), "Ctrl + makes it bigger, Ctrl − makes it smaller, Ctrl 0 goes back to 100%.");
-  assert.equal(await page.locator("#settings .theme-picker .setting-hint").count(), 0);
-  assert.equal(await page.locator("#settingsPanel-updates > p.setting-hint:not(:empty)").count(), 0);
+  assert.equal(await page.textContent("#settings .setting-row:has(#zoomSize) .setting-hint"), "Also with Ctrl + and Ctrl \u2212. Ctrl 0 goes back to 100%.");
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll("#settings .setting-row")].filter((r) => r.querySelectorAll(".setting-hint").length > 1).length), 0);
   if (shots) await page.screenshot({ path: `${shots}/v081-settings-look.png` });
-  for (const tab of ["drawing", "updates"]) {
+  for (const tab of ["drawing", "about"]) {
     await page.click(`#settingsTab-${tab}`);
     if (shots) await page.screenshot({ path: `${shots}/v081-settings-${tab}.png` });
   }
@@ -12691,10 +12837,9 @@ await test("This device: Reset to defaults needs a second press, restores the lo
   await page.evaluate(() => window.__mock.peerPairs());
   await page.click("#openSettings");
   await page.click('#settings .mode-option[data-mode="light"]');
-  await page.click('#settings .theme-card[data-theme="sepia"]');
+  await page.click('#themeMode [data-mode="light"]');
+  await page.selectOption("#lightTheme", "sepia");
   await page.click('#settings [role="tab"][id="settingsTab-device"]');
-  // A divider sits right before Reset, after the app lock.
-  assert.equal(await page.evaluate(() => document.getElementById("settingsReset").previousElementSibling.className), "setting-divider");
   await page.click("#settingsReset");
   assert.equal(await page.textContent("#settingsReset"), "Press again to reset");
   assert.equal(await page.evaluate(() => document.documentElement.getAttribute("data-theme")), "sepia", "one press changes nothing");
@@ -12714,8 +12859,9 @@ await test("Wi-Fi only: offered where the app can tell the network, saved, sent 
   await page.waitForSelector("#newNote");
   await page.evaluate((id) => window.__mock.peerPairs(id), WIFI_ID);
   await openSettingsTab(page, "sync");
-  await page.waitForSelector(".sync-wifi-only");
-  await page.check(".sync-wifi-only");
+  await page.waitForSelector("#pairList .sync-now");
+  await peerMenu(page, "Sync only on Wi-Fi");
+  await page.waitForSelector("#pairList .pair-last >> text=Only on Wi-Fi");
   await page.waitForFunction((id) => JSON.parse(window.__mock.getSettings() || "{}").wifiOnly?.includes(id), WIFI_ID);
   assert.deepEqual(await page.evaluate(() => window.__wifiCalls), [{ id: "c".repeat(64), only: true }]);
   // The page told the service the network kind at start, and tells it again when it changes.
@@ -12724,7 +12870,7 @@ await test("Wi-Fi only: offered where the app can tell the network, saved, sent 
   await page.waitForFunction(() => window.__onWifiCalls.includes(false), null, { timeout: 9000 });
   await page.click("#pairList .sync-now");
   await page.waitForFunction(() => document.querySelector(".sync-peer-panel").textContent.includes("only on Wi-Fi"));
-  await page.uncheck(".sync-wifi-only");
+  await peerMenu(page, "Sync on any network");
   await page.waitForFunction((id) => !JSON.parse(window.__mock.getSettings() || "{}").wifiOnly?.includes(id), WIFI_ID);
 }, { settings: existingUser({ updates: false }), before: (page) => page.addInitScript(() => { window.__phoneOnWifi = true; window.ScaleNoteNetwork = { isWifi: () => window.__phoneOnWifi }; }) });
 
@@ -12733,7 +12879,8 @@ await test("Wi-Fi only is not offered where the app cannot tell the network (com
   await page.evaluate(() => window.__mock.peerPairs());
   await openSettingsTab(page, "sync");
   await page.waitForSelector("#pairList .sync-now");
-  assert.equal(await page.locator(".sync-wifi-only").count(), 0);
+  await page.click("#pairList .pair-more");
+  assert.doesNotMatch(await page.textContent(".context-menu"), /Wi-Fi/);
 }, { settings: existingUser({ updates: false }) });
 
 await test("Android: after the app was in the background for a while it says so and catches up; a short break says nothing", async (page) => {
@@ -12752,7 +12899,7 @@ await test("Android: after the app was in the background for a while it says so 
   await page.waitForSelector(".toast", { state: "visible" });
   assert.match(await page.textContent(".toast"), /Android may have paused syncing/);
   await openSettingsTab(page, "sync");
-  assert.match(await page.locator("#settings .settings-body:visible").textContent(), /sync only runs while ScaleNote is open/);
+  assert.match(await page.locator("#settings .settings-body:visible").textContent(), /only runs while ScaleNote is open/);
 }, { settings: existingUser({ updates: false }), userAgent: "Mozilla/5.0 (Linux; Android 14; Phone) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36", hasTouch: true });
 
 // Screenshots for the design check of 0.5.3 (only when SHOTS_DIR is set): the first-sync plan,
@@ -12819,8 +12966,8 @@ if (process.env.SHOTS_DIR || process.env.ONLY_SHOTS) {
       if (!(await page.isVisible("#openSettings"))) await page.click("#toggle");
       await page.click("#openSettings");
       await page.click('#settings .mode-option[data-mode="dark"]');
-      await page.click('#settings .theme-card[data-theme="black"]');
-      await page.click("#settings button.primary");
+      await page.selectOption("#darkTheme", "black");
+      await page.click("#settings .settings-close");
       await page.waitForSelector("#settings", { state: "hidden" });
       // On a phone the list covers the page; the top bar is shown with it closed.
       if (await page.isVisible("#scrim")) await page.evaluate(() => document.getElementById("toggle").click());
@@ -12833,7 +12980,7 @@ if (process.env.SHOTS_DIR || process.env.ONLY_SHOTS) {
       await page.click('#settings [role="tab"][id="settingsTab-device"]');
       await page.screenshot({ path: `${shots}/v054-${label}-${scheme}-3-this-device.png` });
       await page.click('#settings [role="tab"][id="settingsTab-sync"]');
-      await page.waitForSelector(".sync-wifi-only");
+      await page.waitForSelector("#pairList .pair-more");
       await page.locator(".sync-wifi-row").scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${shots}/v054-${label}-${scheme}-4-wifi-only.png` });
       await context.close();
@@ -12903,7 +13050,7 @@ if (process.env.SHOTS_DIR && (!process.env.SHOTS_ONLY || process.env.SHOTS_ONLY 
       await page.waitForSelector("#accountFindable:not([disabled])");
       await page.locator("#accountHint").scrollIntoViewIfNeeded();
       await page.screenshot({ path: name("1-your-name") });
-      await page.click("#settings button.primary").catch(() => {});
+      await page.click("#settings .settings-close").catch(() => {});
       await page.keyboard.press("Escape");
       await page.evaluate(() => {
         window.__peopleNearby = [{ account: "b".repeat(32), name: "Dana" }, { account: "c".repeat(32), name: "Sam" }];
@@ -13024,7 +13171,7 @@ await test("calendar, daily note and templates: off until switched on, and nothi
   assert.doesNotMatch(await page.textContent("#palette"), /calendar|today's note|template/i);
   await page.keyboard.press("Escape");
   assert.equal(await loaded(), 0);
-  await page.click("#openSettings");
+  await openSettingsTab(page, "features");
   for (const id of ["#calendarOn", "#dailyOn", "#templatesOn"]) await page.check(id);
   await page.keyboard.press("Escape");
   for (const id of ["#openDaily", "#openTemplates"]) assert.equal(await page.isVisible(id), true);
@@ -13086,8 +13233,10 @@ await test("calendar: a page like any other, with the sidebar, a tab, and Back a
   // Switched off while it is open: it goes, with its tab.
   await page.click("#openCalendar");
   await onCalendar();
-  await page.click("#openSettings");
+  await openSettingsTab(page, "features");
+  assert.equal(await page.isVisible("#settingsTab-calendar"), true);
   await page.uncheck("#calendarOn");
+  assert.equal(await page.locator("#settingsTab-calendar").count(), 0, "its tab goes with it");
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => document.getElementById("calendarPage").hidden);
   assert.equal(await page.isVisible("#openCalendar"), false);
@@ -14018,9 +14167,9 @@ if (shots088) {
     await page.click("#openSettings");
     await page.waitForSelector("#settings[open]");
     await page.click("#settings >> text=Files");
-    await page.getByRole("button", { name: "Import from another app" }).scrollIntoViewIfNeeded();
+    await page.locator("#importOpen").scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${shots088}/v088-${scheme}-1-settings-files.png` });
-    await page.getByRole("button", { name: "Import from another app" }).click();
+    await page.locator("#importOpen").click();
     await page.waitForSelector("#importBox[open] .import-kind");
     await page.screenshot({ path: `${shots088}/v088-${scheme}-2-choose.png` });
     const note = (title, body) => `<note><title>${title}</title><created>20240512T093000Z</created><tag>travel</tag><content><![CDATA[<?xml version="1.0"?><en-note>${body}</en-note>]]></content></note>`;
@@ -14046,10 +14195,10 @@ await test("date settings: the week starts on the chosen day, the clock can be 1
   // Monday first until changed.
   assert.equal((await page.locator("#calendarPage .cal-weekday").first().textContent()).trim(), "Mon");
   assert.equal(await page.locator("#calendarPage .cal-weeknum").count(), 0);
-  await page.click("#openSettings");
-  await page.waitForSelector("#settings[open]");
+  await openSettingsTab(page, "writing");
   await page.selectOption("#settings #weekStart", "sunday");
-  await page.selectOption("#settings #timeFormat", "12h");
+  await page.click('#timeFormat [data-mode="12h"]');
+  await page.click("#settingsTab-calendar");
   await page.check("#settings #weekNumbersOn");
   await page.keyboard.press("Escape");
   await page.waitForSelector("#calendarPage .cal-weeknum");
@@ -14058,6 +14207,39 @@ await test("date settings: the week starts on the chosen day, the clock can be 1
   const kept = await page.evaluate(() => JSON.parse(window.__mock.getSettings()).regional);
   assert.deepEqual(kept, { dateFormat: "system", timeFormat: "12h", weekStart: "sunday", weekNumbers: true });
 }, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${today0()}\nstart: "14:30"\nend: "15:30"\n---\n` } });
+
+await test("Settings, Calendar shows own calendars and the ones from the internet by where they come from, without their addresses (1.0.10)", async (page) => {
+  await page.waitForSelector("#openCalendar");
+  const addresses = ["https://calendar.google.com/calendar/ical/secret-one/basic.ics", "https://calendar.google.com/calendar/ical/secret-two/basic.ics", "https://school.example.org/secret-three.ics"];
+  await page.evaluate(async (list) => {
+    const names = ["Subjects", "Work", "Timetable"];
+    for (const [i, url] of list.entries()) {
+      window.__mock.calendarTexts[url] = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n";
+      await window.__TAURI_INTERNALS__.invoke("calsub_add", { name: names[i], colour: "green", url });
+    }
+  }, addresses);
+  await openSettingsTab(page, "calendar");
+  await page.waitForSelector("#calendarSources .calendar-line");
+  const blocks = await page.locator("#calendarSources .setting-section").allTextContents();
+  assert.equal(blocks.length, 3, JSON.stringify(blocks));
+  assert.match(blocks[0], /In ScaleNote.*Personal/);
+  assert.match(blocks[1], /Google Calendar.*Up to date.*2 calendars, read only.*Subjects.*Read today at .*Work/);
+  assert.match(blocks[2], /school\.example\.org.*Timetable/);
+  assert.doesNotMatch(await page.evaluate(() => document.documentElement.outerHTML), /secret-/, "an address is as good as a password");
+  // One that cannot be reached says so, and keeps when it was last read.
+  await page.evaluate((url) => { delete window.__mock.calendarTexts[url]; }, addresses[2]);
+  const more = (name, entry) => page.click(`#calendarSources button[aria-label="More for ${name}"]`).then(() => page.click(`.context-menu .menu-item:text-is("${entry}")`));
+  await more("Timetable", "Read again");
+  await page.waitForSelector("#calendarSources >> text=Not reachable");
+  assert.match(await page.textContent("#calendarResult"), /could not be reached/);
+  await more("Timetable", "Remove from ScaleNote");
+  await page.waitForFunction(() => document.querySelectorAll("#calendarSources .setting-section").length === 2);
+  // Adding opens the box that was there already, over Settings.
+  await page.click("#calendarAdd");
+  await page.waitForSelector("#eventBox[open]");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.isVisible("#settings"), true);
+}, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Calendars.md": "---\nscalenote: calendars\n---\n\n- Personal: blue\n" } });
 
 await test("reminders: nothing is offered or handed over until switched on; then every event can have one", async (page) => {
   await page.waitForSelector("#openCalendar");
@@ -14071,8 +14253,7 @@ await test("reminders: nothing is offered or handed over until switched on; then
   assert.equal(await page.locator("#eventRemind").count(), 0, "no reminder row while off");
   await page.keyboard.press("Escape");
   // Switch on.
-  await page.click("#openSettings");
-  await page.waitForSelector("#settings[open]");
+  await openSettingsTab(page, "calendar");
   await page.check("#settings #remindersOn");
   await page.waitForFunction(() => Array.isArray(window.__reminders));
   const list = await page.evaluate(() => window.__reminders);
@@ -14094,8 +14275,7 @@ await test("reminders: nothing is offered or handed over until switched on; then
   const after = await page.evaluate(() => window.__reminders);
   assert.equal(after[0].at, new Date(`${dayPlus(1)}T11:00:00`).getTime(), "an hour before");
   // Switching off takes them back.
-  await page.click("#openSettings");
-  await page.waitForSelector("#settings[open]");
+  await openSettingsTab(page, "calendar");
   await page.uncheck("#settings #remindersOn");
   await page.waitForFunction(() => window.__reminders.length === 0);
 }, { settings: calendarUser(), folders: ["Calendar"], files: { "Calendar/Lecture.md": `---\ndate: ${dayPlus(1)}\nstart: "12:00"\nend: "13:00"\nremind: 10\n---\n` } });
@@ -14105,8 +14285,7 @@ const studyPage = "---\ncards: true\n---\n\nPowerhouse of the cell :: Mitochondr
 await test("flashcards: off until switched on, review keeps progress, a quiz scores and asks the missed ones sooner", async (page) => {
   await page.waitForSelector("#newNote");
   assert.equal(await page.isVisible("#openStudy"), false, "no button while off");
-  await page.click("#openSettings");
-  await page.waitForSelector("#settings[open]");
+  await openSettingsTab(page, "features");
   await page.check("#settings #studyOn");
   await page.keyboard.press("Escape");
   await page.click("#openStudy");
@@ -14167,9 +14346,9 @@ if (shots090) {
     await page.waitForSelector("#openCalendar");
     await page.click("#openSettings");
     await page.waitForSelector("#settings[open]");
-    await page.locator("#settings #weekStart").scrollIntoViewIfNeeded();
+    await page.click("#settingsTab-writing");
     await page.screenshot({ path: `${shots090}/v090-${scheme}-1-settings.png` });
-    await page.locator("#settings #remindersOn").scrollIntoViewIfNeeded();
+    await page.click("#settingsTab-calendar");
     await page.screenshot({ path: `${shots090}/v090-${scheme}-2-settings-reminders.png` });
     await page.keyboard.press("Escape");
     await page.click("#openCalendar");
@@ -14209,7 +14388,7 @@ await test("assistant: nothing of it exists or is loaded until it is switched on
   await page.click('.tree-button[data-path="Cells.md"]');
   assert.equal(await page.locator("#aiButton, #aiPanel, #aiProposal").count(), 0);
   assert.ok(!loaded.some((u) => /\/panel-/.test(u)), "the assistant's file was not read");
-  await openSettingsTab(page, "assistant");
+  await openSettingsTab(page, "features");
   assert.equal(await page.isChecked("#aiEnabled"), false);
   await page.check("#aiEnabled");
   await page.waitForSelector("#aiButton");
@@ -14223,8 +14402,9 @@ await test("assistant: nothing of it exists or is loaded until it is switched on
 await test("assistant: choose a model, ask about the page, and a change waits for Accept", async (page) => {
   await start(page);
   await page.click('.tree-button[data-path="Cells.md"]');
-  await openSettingsTab(page, "assistant");
+  await openSettingsTab(page, "features");
   await page.check("#aiEnabled");
+  await page.click("#settingsTab-assistant");
   await page.keyboard.press("Escape");
   await page.click("#aiButton");
   assert.match(await page.textContent("#aiPanel .ai-warning"), /AI makes mistakes/);
@@ -14232,6 +14412,9 @@ await test("assistant: choose a model, ask about the page, and a change waits fo
   assert.equal(await page.locator("#aiPanel .ai-model").count(), 0);
   await page.click("#aiPanel >> text=Choose a model");
   await page.waitForSelector("#settings[open] #aiModels .ai-model");
+  // First the model that fits, by what it is for; the whole list is folded away.
+  assert.match(await page.textContent('.ai-model[data-pick="best"]'), /Best for most people.*Small model/);
+  await page.click("#aiAll summary");
   // A Dutch-only model is left out when English is wanted too; one that cannot run says why.
   assert.equal(await page.locator('.ai-model[data-model="dutch"]').count(), 0);
   assert.match(await page.textContent('.ai-model[data-model="big"]'), /more memory than this computer has/);
@@ -14241,8 +14424,8 @@ await test("assistant: choose a model, ask about the page, and a change waits fo
   await page.click('.ai-model[data-model="big"] button');
   assert.equal(await page.evaluate(() => window.__ai.downloaded.size), 0);
   assert.equal(await page.textContent('.ai-model[data-model="big"] button'), "Download anyway");
-  await page.click('.ai-model[data-model="small"] button');
-  await page.waitForSelector('.ai-model[data-model="small"] >> text=In use');
+  await page.click('.ai-model[data-pick="best"] button');
+  await page.waitForSelector('.ai-model[data-pick="best"] >> text=In use');
   await page.keyboard.press("Escape");
   await page.fill("#aiQuestion", "What makes energy?");
   await page.press("#aiQuestion", "Enter");
@@ -14301,11 +14484,46 @@ await test("assistant: choose a model, ask about the page, and a change waits fo
   assert.equal(await top(), 0);
 }, { files: assistantFiles });
 
+await test("assistant: a .gguf file of one's own is used where it is, renamed and taken off the list (1.0.10)", async (page) => {
+  await start(page);
+  await page.click('.tree-button[data-path="Cells.md"]');
+  await openSettingsTab(page, "features");
+  await page.check("#aiEnabled");
+  await page.click("#settingsTab-assistant");
+  // Something that is not a model is refused in words, and nothing is added.
+  await page.evaluate(() => { window.__pickFile = "/home/alice/Models/holiday.png"; });
+  await page.click("#aiAddFile");
+  assert.match(await page.textContent(".ai-add"), /holiday\.png.*has not checked this file/);
+  await page.click(".ai-add button.primary");
+  await page.waitForSelector("#aiModels .ai-problem >> text=not a model file");
+  assert.equal(await page.locator('.ai-model[data-model="own-1"]').count(), 0);
+  // Cancelling adds nothing either.
+  await page.evaluate(() => { window.__pickFile = "/home/alice/Models/my-model-Q4_K_M.gguf"; });
+  await page.click("#aiAddFile");
+  await page.click('.ai-add >> text=Cancel');
+  assert.equal(await page.evaluate(() => (window.__ai.mine || []).length), 0);
+  await page.click("#aiAddFile");
+  await page.click(".ai-add >> text=Use it where it is");
+  await page.waitForSelector('.ai-model[data-model="own-1"] >> text=In use');
+  assert.equal(await page.evaluate(() => window.__ai.mine[0].copy), false, "no copy was asked for");
+  const menu = async (entry) => {
+    await page.click('.ai-model[data-model="own-1"] .icon-button');
+    await page.click(`.context-menu .menu-item:text-is("${entry}")`);
+  };
+  await menu("Rename");
+  await page.fill("#aiRename", "My model");
+  await page.press("#aiRename", "Enter");
+  await page.waitForSelector('.ai-model[data-model="own-1"] >> text=My model');
+  await menu("Remove from the list");
+  await page.waitForSelector('.ai-model[data-model="own-1"]', { state: "detached" });
+}, { files: assistantFiles });
+
 await test("assistant: a model found on Hugging Face can be downloaded and asked", async (page) => {
   await start(page);
   await page.click('.tree-button[data-path="Cells.md"]');
-  await openSettingsTab(page, "assistant");
+  await openSettingsTab(page, "features");
   await page.check("#aiEnabled");
+  await page.click("#settingsTab-assistant");
   await page.click('#aiModels [data-source="hub"]');
   assert.match(await page.textContent("#aiModels .ai-warning"), /has not tried or checked/);
   // Signing in: a wrong token says so, a good one shows the account and can be taken away.
@@ -14334,10 +14552,11 @@ await test("assistant: a model found on Hugging Face can be downloaded and asked
 async function assistantReady(page) {
   await start(page);
   await page.click('.tree-button[data-path="Cells.md"]');
-  await openSettingsTab(page, "assistant");
+  await openSettingsTab(page, "features");
   await page.check("#aiEnabled");
-  await page.click('.ai-model[data-model="small"] button');
-  await page.waitForSelector('.ai-model[data-model="small"] >> text=In use');
+  await page.click("#settingsTab-assistant");
+  await page.click('.ai-model[data-pick="best"] button');
+  await page.waitForSelector('.ai-model[data-pick="best"] >> text=In use');
   await page.keyboard.press("Escape");
   await page.click("#aiButton");
   await page.waitForSelector("#aiQuestion");
@@ -14457,7 +14676,7 @@ await test("Android: a backup file is saved and put back, and cancelling or a wr
   assert.match(await page.textContent("#settings"), /Removing ScaleNote from this device/);
   await page.click("#backupSaveFile");
   await page.waitForSelector("#settings >> text=The backup is saved and checked: 1 files.");
-  assert.match(await page.textContent("#backupLast"), /Last backup: \d{4}-/);
+  assert.match(await page.textContent("#settings .setting-row:has(#backupSaveFile)"), /Last backup: (today|yesterday) at /);
   assert.match(await page.evaluate(() => window.__saved), /^ScaleNote \d{4}-\d\d-\d\d \d\d-\d\d$/);
   if (shots) await page.screenshot({ path: `${shots}/v106-backup.png` });
   await page.evaluate(() => (window.__answer = "cancelled"));
@@ -14690,12 +14909,13 @@ await test("Android: the row can be switched off, and its buttons chosen; comput
   await start(page);
   await emptyPage(page);
   await page.click("#toggle");
-  await openSettingsTab(page, "look");
-  await page.locator("#keyRowOn").scrollIntoViewIfNeeded();
-  await page.locator(".layout-item", { hasText: "Redo" }).locator("input").uncheck();
+  await openSettingsTab(page, "layout");
+  await page.click("#buttons-keys");
+  await page.locator('.button-line[data-item="keyRedo"] input').uncheck();
+  await page.click(".settings-back");
   assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById("keyRedo")).display), "none");
   await page.uncheck("#keyRowOn");
-  assert.equal(await page.locator(".layout-item", { hasText: "Undo" }).count(), 0);
+  assert.equal(await page.locator("#buttons-keys").count(), 0);
   await page.keyboard.press("Escape");
   await page.click("#scrim", { position: { x: 400, y: 400 } });
   await page.click("#editor .note-body p");
@@ -14870,9 +15090,11 @@ await test("assistant on a phone: its own list and Hugging Face, and a change wa
   await start(page);
   await page.click('.tree-button[data-path="Cells.md"]');
   await page.click("#toggle");
-  await openSettingsTab(page, "assistant");
+  await openSettingsTab(page, "features");
   await page.check("#aiEnabled");
+  await page.click(".setting-row:has(#aiEnabled) .setting-gear");
   await page.waitForSelector("#aiModels .ai-model");
+  await page.click("#aiAll summary");
   assert.match(await page.textContent('.ai-model[data-model="small"]'), /Sees pictures/);
   assert.match(await page.textContent('.ai-model[data-model="big"]'), /more memory than this phone has.*A large model for a phone/s);
   if (shots) await page.screenshot({ path: `${shots}/v104-phone-models.png` });
@@ -14880,8 +15102,8 @@ await test("assistant on a phone: its own list and Hugging Face, and a change wa
   await page.waitForSelector("#aiToken");
   if (shots) await page.screenshot({ path: `${shots}/v104-phone-hub.png` });
   await page.click('#aiModels [data-source="own"]');
-  await page.click('.ai-model[data-model="small"] button');
-  await page.waitForSelector('.ai-model[data-model="small"] >> text=In use');
+  await page.click('.ai-model[data-pick="best"] button');
+  await page.waitForSelector('.ai-model[data-pick="best"] >> text=In use');
   await page.keyboard.press("Escape");
   await page.click("#scrim", { position: { x: 380, y: 400 } });
   await page.click("#aiButton");
@@ -14921,8 +15143,8 @@ if (shots) {
     await page.waitForSelector(".ai-model[data-file]");
     await page.screenshot({ path: `${shots}/v101-${scheme}-2-huggingface.png` });
     await page.click('#aiModels [data-source="own"]');
-    await page.click('.ai-model[data-model="small"] button');
-    await page.waitForSelector('.ai-model[data-model="small"] >> text=In use');
+    await page.click('.ai-model[data-pick="best"] button');
+    await page.waitForSelector('.ai-model[data-pick="best"] >> text=In use');
     await page.keyboard.press("Escape");
     await page.click("#aiButton");
     await page.fill("#aiQuestion", "What makes energy?");

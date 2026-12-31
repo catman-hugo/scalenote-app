@@ -296,8 +296,17 @@ body:not(.sidebar-open) .sidebar {
   clip-path: inset(50%);
 }
 
-@container side (max-width: 13rem) {
-  .side-actions .btn-label,
+@container side (max-width: 17rem) {
+  .side-actions .btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@container side (max-width: 14.5rem) {
   .side-foot .btn-label {
     position: absolute;
     width: 1px;
@@ -1403,6 +1412,7 @@ details.setting-section > .setting-lead, details.setting-section > .setting-bloc
 .setting-chip.is-ok { color: var(--kind-ok); }
 .setting-tile { flex: none; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 44px; height: 34px; border: 1px solid var(--line); border-radius: var(--radius); }
 .setting-row > button, .setting-row > select, .setting-row > input:not(.switch), .setting-row > .mode-switch { flex: none; max-width: 60%; }
+.setting-row > .mode-switch { max-width: none; }
 .setting-row > select, .setting-row > input[type="text"] { min-height: 36px; background: var(--bg); }
 .setting-row > input[type="text"], .setting-row > input[type="range"] { width: 13rem; box-sizing: border-box; }
 .settings-dialog input:is([type="text"], [type="password"], [type="search"], [inputmode]) { min-height: 36px; padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--text); }

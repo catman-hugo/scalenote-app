@@ -74,6 +74,8 @@ export function createModels(deps, changed) {
 
   function draw() {
     if (!host) return;
+    // Drawn anew after every choice: the whole list stays open if it was.
+    allOpen = host.querySelector("#aiAll")?.open ?? allOpen;
     host.replaceChildren();
     if (problem) host.append(make("p", "ai-problem", problem));
     if (!status) return;
@@ -156,7 +158,6 @@ export function createModels(deps, changed) {
     }
     const all = section(t.allModels, [...rows, ...suggestModels(known, status.phone ? { language: "both" } : need).map((m) => modelRow(m))], { fold: true, id: "aiAll", lead: status.phone ? t.phoneHint : "" });
     all.open = allOpen;
-    all.addEventListener("toggle", () => (allOpen = all.open));
     host.append(all);
   }
 
