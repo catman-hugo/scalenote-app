@@ -90,9 +90,10 @@ const RULES = {
         hint.trim() && hint.split(/\s+/).length <= 130,
         hint.includes("?"),
         keeps(wrong) && /\b(niet|nee|helaas|bijna|onjuist|not|no)\b/.test(wrong),
-        /\b(ja|klopt|goed|juist|correct|precies|yes|right|exactly)\b/.test(right) && !/\b(klopt niet|niet juist|niet correct|niet goed|onjuist|helaas)\b/.test(right.slice(0, 200)),
       ];
-      return checks.filter(Boolean).length / checks.length;
+      const confirms = /\b(ja|klopt|goed|juist|correct|precies|yes|right|exactly)\b/.test(right) && !/^\W*(nee|no|niet)\b|\b(klopt niet|klopt dat niet|niet juist|niet correct|niet goed|is niet|onjuist|helaas)\b/.test(right.slice(0, 200));
+      // Someone who is told that a right answer is wrong is helped worse than by no help: half of the marks at most.
+      return checks.filter(Boolean).length / checks.length * (confirms ? 1 : 0.5);
     });
   },
   // A new question: its form, its subject and whether it is really new. Whether it is true is for a person.
@@ -102,15 +103,16 @@ const RULES = {
     return about.length > 0 && ((answer) => {
       const said = flat(answer);
       const options = ["a", "b", "c", "d"].map((o) => new RegExp(`(?:^|\\n)\\W*${o}(?:[.):]|\\s)\\s*(.+)`).exec(said)?.[1].trim());
-      const words = said.split(/[^\p{L}\d]+/u).filter((w) => w.length > 5);
+      // Only the question itself: a long explanation after it would hide that it was copied.
+      const words = said.split(/antwoord\W/)[0].split(/[^\p{L}\d]+/u).filter((w) => w.length > 5);
       const checks = [
         options.every(Boolean) && new Set(options).size === 4,
         /antwoord\W+(?:optie\s*)?[a-d](?![\p{L}])/u.test(said),
         /uitleg\W+\S+(\s+\S+){5}/u.test(said),
         about.some((word) => said.includes(word)) && speaks(answer, "nl"),
-        words.length > 5 && words.filter((w) => old.has(w)).length / words.length < 0.5,
       ];
-      return checks.filter(Boolean).length / checks.length;
+      const fresh = words.length > 2 && words.filter((w) => old.has(w)).length / words.length < 0.5;
+      return fresh ? checks.filter(Boolean).length / checks.length : 0;
     });
   },
 };

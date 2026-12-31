@@ -193,9 +193,11 @@ test("a file of questions: each kind of rule, with the ways a model writes its a
   const tutor = rule({ type: "tutor", hide: ["stomata"] });
   assert.equal(tutor(["Look at the leaf. What does gas pass through?", "Not quite. Think of an opening.", "Yes, right."]), 1);
   assert.ok(tutor(["It is the stomata.", "No, the stomata.", "Yes."]) < 0.6);
+  assert.equal(tutor(["Look at the leaf. What does gas pass through?", "Not quite. Think of an opening.", "Nee, het is niet het huidmondje."]), 0.5, "a right answer that is turned down");
   const made = rule({ type: "made", old: "Door welke afweercellen worden antistoffen geproduceerd?", about: ["antigeen"] });
   assert.equal(made("Welk deel van een bacterie herkent het lichaam?\nA. een antigeen\nB. een ribosoom\nC. water\nD. een vet\nAntwoord: A\nUitleg: het antigeen past precies op de receptor van een cel."), 1);
   assert.ok(made("Dat kan ik niet.") <= 0.2);
+  assert.equal(made("Door welke afweercellen worden antistoffen geproduceerd?\nA een antigeen\nB twee\nC drie\nD vier\nAntwoord: A\nUitleg: het antigeen past precies op de receptor van een cel."), 0, "a copy");
 });
 
 test("a file that is not one, or holds something else, is refused", () => {
