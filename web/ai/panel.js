@@ -13,7 +13,7 @@ import { createModels } from "./models.js";
 import { showMarkdown } from "./markdown.js";
 import { askPhone, cancelPhone, phoneOff } from "./phone.js";
 import { button, check, fill, make, sentence } from "./parts.js";
-import { buildMessages, pictureAddresses, readCards, readProposal, takeMemories } from "./rules.js";
+import { hasMaterial, buildMessages, pictureAddresses, readCards, readProposal, takeMemories } from "./rules.js";
 import { seeDrawing, shrinkPicture } from "./see.js";
 import { addCards, readMemory, saveMemory } from "./tutor.js";
 
@@ -262,7 +262,7 @@ export function createAssistant(deps) {
       // A computer's engine holds most models to the shape of a change; a phone's, and some models, have to be told it.
       const changing = `${t.system} ${t.systemChange} ${t.systemShape}`;
       const memory = choice().memory;
-      const system = [change ? changing : t.system, choice().tutor && t.systemTutor, cards && t.systemCards, memory && t.systemMemory].filter(Boolean).join("\n\n");
+      const system = [change ? changing : hasMaterial(context) ? t.system : t.systemPlain, choice().tutor && t.systemTutor, cards && t.systemCards, memory && t.systemMemory].filter(Boolean).join("\n\n");
       const { messages, cut } = buildMessages({ system, question, history, context });
       reply.note.textContent = t.waiting;
       reply.change = change;
