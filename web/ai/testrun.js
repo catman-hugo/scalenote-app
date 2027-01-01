@@ -32,6 +32,17 @@ export function planFor(model, thinkToo, test = EVERYDAY) {
  * Asks one model everything. `deps`: ask(request) -> { text, speed, cut_off }, stop(), draw(name) -> picture,
  * now(), stopped(). `step(done, all)` hears each answer. Returns null when it was stopped halfway.
  */
+/** So many failed questions in a row mean that nothing works any more. */
+export const TROUBLE = 12;
+const isTrouble = (a) => Boolean(a.failed && a.failed !== "too_slow");
+
+/** The answers up to where nothing worked any more. */
+export function withoutTrouble(answers) {
+  let end = answers.length;
+  while (end && isTrouble(answers[end - 1])) end--;
+  return answers.slice(0, end);
+}
+
 export async function testModel(model, thinkToo, deps, step = () => {}, test = EVERYDAY) {
   const plan = planFor(model, thinkToo, test);
   const seeing = new Set(test.parts.filter((p) => p.needs === "vision").map((p) => p.id));
@@ -69,11 +80,17 @@ export async function testModel(model, thinkToo, deps, step = () => {}, test = E
     // A model that cannot start fails every question the same way, so its first three decide. Later on a
     // question that fails counts as wrong and the rest goes on: one thing a model cannot do must not cost
     // everything it did before. Only the pictures stop after three, since the model is loaded for them again.
-    const broken = (a) => a.failed && a.failed !== "too_slow";
     const row = [...answers.slice(-2), { part, failed }];
-    if (row.length === 3 && row.every(broken)) {
-      if (answers.every(broken)) throw Object.assign(new Error(failed), { code: failed });
+    if (row.length === 3 && row.every(isTrouble)) {
+      if (answers.every(isTrouble)) throw Object.assign(new Error(failed), { code: failed });
       if (seeing.has(part) && row.every((a) => a.part === part)) stopHere = true;
+    }
+    // A long row is trouble with the app or the computer (a full disk, a lock), and no answer of the model.
+    // Counting the rest as wrong would say something untrue about it, so only the real answers are kept.
+    const real = withoutTrouble(answers);
+    if (row.every(isTrouble) && answers.length - real.length + 1 >= TROUBLE) {
+      deps.asked?.(real);
+      throw Object.assign(new Error(failed), { code: failed });
     }
     const said = history.filter((m) => m.role === "assistant").map((m) => m.text);
     answers.push({ part, id: question.id, think, mark: failed ? 0 : mark(question, turns.length > 1 ? said : answer.text), points: question.points || 1, text: (turns.length > 1 ? said.map((s, i) => `${i ? `[${turns[i]}] ` : ""}${s}`).join("\n\n") : answer.text).slice(0, 2500), speed: answer.speed, seconds: (deps.now() - began) / 1000, cut: answer.cut_off, failed });
@@ -145,7 +162,7 @@ export function report(results, { computer, date, failures = [], test = EVERYDAY
 
 // One answer as it is shown to a person: what was asked, what is right, what was said and its mark.
 const shown = (question, got) => {
-  const why = got.failed ? (got.failed === "too_slow" ? w.tooSlow : t.errors[got.failed] || t.errors.unknown) : "";
+  const why = got.failed ? (got.failed === "too_slow" ? w.tooSlow : t.errors[got.failed] || strings.errors[got.failed] || t.errors.unknown) : "";
   return [`**${oneLine(question.question).slice(0, 300)}**${got.think ? ` (${w.with})` : ""}`, "", `- ${w.right}: ${oneLine(question.right)}`, `- ${w.said}: ${why || oneLine(got.text) || w.nothing}${got.cut ? ` (${w.cut})` : ""}`, `- ${w.mark}: ${Math.round(got.mark * 100)}`, ""];
 };
 const answersOf = (result, part, question) => result.answers.filter((a) => a.part === part.id && a.id === question.id);

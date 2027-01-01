@@ -8,7 +8,7 @@ import { row, section, segments, toggle } from "../settingparts.js";
 import { gigabytes } from "./rules.js";
 import { button, fill, make, sentence } from "./parts.js";
 import { isLarge } from "./rules.js";
-import { EVERYDAY, everything, mistakes, report, scoreTable, summary, testModel } from "./testrun.js";
+import { EVERYDAY, everything, mistakes, report, scoreTable, summary, testModel, TROUBLE, withoutTrouble } from "./testrun.js";
 import { drawTestPicture } from "./testpictures.js";
 import { MAX_FILE, readPack } from "./testpack.js";
 import { ensureFolder } from "../daynotes.js";
@@ -45,7 +45,15 @@ function keepHalf(test, model, answers) {
 function readKept(test) {
   try {
     const kept = JSON.parse(localStorage.getItem(keyOf(test)));
-    return Array.isArray(kept) ? kept : [];
+    if (!Array.isArray(kept)) return [];
+    // An earlier test version counted questions as wrong while the app itself could not work. Such a model goes
+    // on from its last real answer.
+    return kept.filter((result) => {
+      const real = withoutTrouble(result.answers);
+      if (result.answers.length - real.length < TROUBLE) return true;
+      keepHalf(test, result.id, real);
+      return false;
+    });
   } catch {
     return [];
   }
@@ -72,6 +80,7 @@ export function createModelTest(deps, modelsChanged) {
   let running = false;
   let stopped = false;
   let said = "";
+  let why = ""; // what went wrong with the last save
   let loading = null; // the model that is being downloaded
   const listening = backend.onAiProgress(({ done, total }) => {
     if (loading) tell(fill(w.downloading, { ...loading, done: gigabytes(done), total: gigabytes(total) }));
@@ -132,7 +141,7 @@ export function createModelTest(deps, modelsChanged) {
     for (const box of all.querySelectorAll("input, .setting-row button")) box.disabled = running;
     const actions = make("div", "setting-actions");
     actions.append(start);
-    if (results.length && !running) actions.append(button(w.save, () => void save().then((ok) => tell(ok ? names(w.finished) : w.notSaved))));
+    if (results.length && !running) actions.append(button(w.save, () => void save().then((ok) => tell(ok ? names(w.finished) : notSaved()))));
     host.append(all, file, actions, says);
     if (results.length) host.append(scores());
   }
@@ -184,6 +193,8 @@ export function createModelTest(deps, modelsChanged) {
 
   // The two pages are written over when they are there already: they are the test's own. The old ones stay in the page history.
   // `only`: the answers of one model, the others have their page already.
+  const notSaved = () => `${w.notSaved} (${strings.errors[why] || why})`;
+
   async function save(only = "") {
     const computer = `${t.computer} ${[fill(t.memory, { size: gigabytes(status.total_ram) }), fill(t.cores, { count: status.cores }), status.vram ? fill(t.graphics, { name: status.gpu, size: gigabytes(status.vram) }) : t.noGraphics].join(", ")}`;
     const now = new Date();
@@ -199,8 +210,10 @@ export function createModelTest(deps, modelsChanged) {
         await backend.writeNote(path, text, note.version);
       }
       await deps.changed();
+      why = "";
       return true;
-    } catch {
+    } catch (error) {
+      why = error?.code || String(error);
       return false;
     }
   }
@@ -238,7 +251,7 @@ export function createModelTest(deps, modelsChanged) {
       } catch (error) {
         loading = null;
         // One model that does not download or start must not end the night.
-        if (!stopped) failures.push({ label: model.label, why: error?.code ? t.errors[error.code] || t.errors.unknown : sentence(error) });
+        if (!stopped) failures.push({ label: model.label, why: error?.code ? t.errors[error.code] || strings.errors[error.code] || t.errors.unknown : sentence(error) });
       }
     }
     if (results.length && failures.length) saved = await save();
@@ -246,7 +259,7 @@ export function createModelTest(deps, modelsChanged) {
     // The last model would keep the graphics memory for minutes.
     backend.aiOff();
     const trouble = failures.map((f) => `${f.label}: ${f.why}`).join(" ");
-    tell(`${!saved ? w.notSaved : stopped ? (finished ? names(w.stopped) : w.stoppedEmpty) : results.length ? names(w.finished) : ""} ${trouble}`.trim());
+    tell(`${!saved ? notSaved() : stopped ? (finished ? names(w.stopped) : w.stoppedEmpty) : results.length ? names(w.finished) : ""} ${trouble}`.trim());
     draw();
   }
 

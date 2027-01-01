@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mark, PARTS, seedlings, totals, isNumber, lastAnswer } from "../web/ai/testquestions.js";
 import { readPack } from "../web/ai/testpack.js";
-import { everything, mistakes, planFor, report, requestFor, summary, testModel } from "../web/ai/testrun.js";
+import { everything, mistakes, planFor, report, requestFor, summary, testModel, TROUBLE } from "../web/ai/testrun.js";
 
 const change = (action, find, text, reply = "Done.") => JSON.stringify({ reply, action, find, text });
 const CARDS_EN = "What are the small openings in a leaf called? :: Stomata\nWhat do guard cells do? :: They make the opening wider or narrower\nWhat keeps water in the leaf? :: The cuticle\nWhat carries sugar out of the leaf? :: The phloem\nWhich enzyme builds carbon dioxide into sugar? :: Rubisco";
@@ -251,4 +251,17 @@ test("a stopped run goes on with the next question, and shows how fast the last 
   // Answers to other questions are not mixed in.
   const other = await testModel(model, false, { ...deps(ask), before: [{ ...kept[0], id: "gone" }] });
   assert.ok(!other.answers.some((a) => a.id === "gone"));
+});
+
+test("when nothing works any more the model stops, and its real answers are kept", async () => {
+  const model = { id: "a", label: "A", size: 1, vision_size: 0 };
+  let kept = null;
+  let calls = 0;
+  const ask = async () => {
+    if (++calls > 6) throw Object.assign(new Error("x"), { code: "ai_disk" });
+    return { text: "x", speed: 1, cut_off: false };
+  };
+  await assert.rejects(testModel(model, false, { ...deps(ask), asked: (answers) => (kept = [...answers]) }), { code: "ai_disk" });
+  assert.equal(kept.length, 6);
+  assert.equal(calls, 6 + TROUBLE);
 });
