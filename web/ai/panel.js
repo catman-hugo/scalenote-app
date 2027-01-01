@@ -12,7 +12,7 @@ import { createModels } from "./models.js";
 import { showMarkdown } from "./markdown.js";
 import { askPhone, cancelPhone, phoneOff } from "./phone.js";
 import { button, check, fill, make, sentence } from "./parts.js";
-import { hasMaterial, buildMessages, pictureAddresses, readCards, readProposal, takeMemories } from "./rules.js";
+import { hasMaterial, buildMessages, isLarge, pictureAddresses, readCards, readProposal, takeMemories } from "./rules.js";
 import { seeDrawing, shrinkPicture } from "./see.js";
 import { addCards, readMemory, saveMemory } from "./tutor.js";
 
@@ -260,7 +260,7 @@ export function createAssistant(deps) {
       const changing = `${t.system} ${t.systemChange} ${t.systemShape}`;
       const memory = choice().memory;
       const system = [change ? changing : hasMaterial(context) ? t.system : t.systemPlain, choice().tutor && t.systemTutor, cards && t.systemCards, memory && t.systemMemory].filter(Boolean).join("\n\n");
-      const { messages, cut } = buildMessages({ system, question, history, context });
+      const { messages, cut, read: alsoRead } = buildMessages({ system, question, history, context, large: isLarge(status) });
       reply.note.textContent = t.waiting;
       reply.change = change;
       answering = reply;
@@ -282,7 +282,7 @@ export function createAssistant(deps) {
       // A small model can spend all its room on thinking and never reach an answer.
       if (answer.cut_off) notes.push(!read.reply.trim() && options.think ? t.onlyThought : t.cutOff);
       if (cut) notes.push(t.pageCut);
-      if (context.related?.length) notes.push(fill(t.alsoRead, { pages: context.related.map((r) => r.title).join(", ") }));
+      if (alsoRead.length) notes.push(fill(t.alsoRead, { pages: alsoRead.join(", ") }));
       if (answer.speed) notes.push(fill(t.speed, { speed: Math.round(answer.speed) }));
       follow(() => {
         showMarkdown(reply.text, read.reply);

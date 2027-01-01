@@ -16,6 +16,15 @@ pub struct Hardware {
     pub free_disk: u64,
 }
 
+/// How many tokens a model is started with: what it can hold in mind at once, and that costs memory.
+pub fn context_for(total_ram: u64) -> u32 {
+    if total_ram >= 15_000_000_000 {
+        8192
+    } else {
+        4096
+    }
+}
+
 pub fn probe(folder: &Path) -> Hardware {
     let (total_ram, available_ram) = memory();
     Hardware {

@@ -15,7 +15,7 @@ use zeroize::Zeroize;
 use super::{blocking, lock, with_vault, AppState};
 
 /// A model that has not been asked anything for this long is taken out of memory.
-const IDLE: Duration = Duration::from_secs(10 * 60);
+const IDLE: Duration = Duration::from_secs(3 * 60);
 
 struct Running {
     model: String,
@@ -122,6 +122,8 @@ pub struct StatusReply {
     vram: u64,
     gpu: String,
     free_disk: u64,
+    /// How many tokens a model is started with here.
+    context: u32,
     /// The Hugging Face account that is signed in, or empty.
     account: String,
     models: Vec<ModelReply>,
@@ -190,6 +192,7 @@ pub async fn ai_status(app: AppHandle, state: State<'_, AppState>, ai: State<'_,
             vram: computer.vram,
             gpu: computer.gpu,
             free_disk: computer.free_disk,
+            context: hardware::context_for(computer.total_ram),
             account: sign_in(&app, &data_dir).map(|s| s.0).unwrap_or_default(),
             models,
         }
@@ -601,7 +604,7 @@ pub async fn ai_ask(
             if !fits {
                 // The old one is ended first, so two models are never in memory together.
                 *running = None;
-                let context = if hardware::probe(&root).total_ram >= 15_000_000_000 { 8192 } else { 4096 };
+                let context = hardware::context_for(hardware::probe(&root).total_ram);
                 let model_file = models.join(&entry.file.name);
                 let vision_file = eyes.map(|f| models.join(&f.name));
                 let start = runtime::Start {
