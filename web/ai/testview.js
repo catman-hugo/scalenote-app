@@ -22,6 +22,25 @@ const countOf = (test) => test.parts.reduce((n, p) => n + p.questions.length, 0)
 // The results of a file of questions are kept beside those of the everyday ones.
 const keyOf = (test) => (test.id ? `${KEPT}:${test.id}` : KEPT);
 
+// A model that was stopped halfway goes on where it was.
+const halfOf = (test, model) => `${keyOf(test)}:half:${model}`;
+function readHalf(test, model) {
+  try {
+    const half = JSON.parse(localStorage.getItem(halfOf(test, model)));
+    return Array.isArray(half) ? half : [];
+  } catch {
+    return [];
+  }
+}
+function keepHalf(test, model, answers) {
+  try {
+    if (answers) localStorage.setItem(halfOf(test, model), JSON.stringify(answers));
+    else localStorage.removeItem(halfOf(test, model));
+  } catch {
+    // Then it starts again from the first question.
+  }
+}
+
 // The finished models are kept in the app's own storage, so a night's work is not lost when it closes.
 function readKept(test) {
   try {
@@ -208,8 +227,9 @@ export function createModelTest(deps, modelsChanged) {
           modelsChanged();
         }
         if (stopped) break;
-        const result = await testModel(model, thinkToo, { large: isLarge(status), ask: backend.aiAsk, stop: () => backend.aiCancel(), draw: drawTestPicture, now: () => Date.now(), stopped: () => stopped }, (at, questions) => tell(fill(w.asking, { ...place, question: at + 1, questions })), test);
+        const result = await testModel(model, thinkToo, { before: readHalf(test, model.id), asked: (answers) => keepHalf(test, model.id, answers), large: isLarge(status), ask: backend.aiAsk, stop: () => backend.aiCancel(), draw: drawTestPicture, now: () => Date.now(), stopped: () => stopped }, (at, questions, speed) => tell(`${fill(w.asking, { ...place, question: at + 1, questions })}${speed ? fill(w.speed, { speed: Math.round(speed) }) : ""}`), test);
         if (!result) break;
+        keepHalf(test, model.id);
         results = [...results.filter((r) => r.id !== model.id), result];
         finished++;
         keep(test, results);

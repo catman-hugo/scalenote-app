@@ -233,3 +233,22 @@ test("points count, someone being helped is asked on with what was said, and eve
   assert.match(everything(result, pack), /## Exam[\s\S]*One\?[\s\S]*Mark: 100/);
   assert.ok(!mistakes([result], pack).includes("One?"));
 });
+
+test("a stopped run goes on with the next question, and shows how fast the last answer came", async () => {
+  const model = { id: "a", label: "A", size: 1, vision_size: 0 };
+  let kept = [];
+  let calls = 0;
+  const ask = async () => ({ text: `Answer ${++calls}`, speed: 7, cut_off: false });
+  const note = (answers) => (kept = JSON.parse(JSON.stringify(answers)));
+  assert.equal(await testModel(model, false, { ...deps(ask, { stopped: () => calls >= 5 }), asked: note }), null);
+  // The fifth answer came in while Stop was pressed, so that one is asked again.
+  assert.equal(kept.length, 4);
+  const steps = [];
+  const whole = await testModel(model, false, { ...deps(ask), before: kept, asked: note }, (...step) => steps.push(step));
+  assert.deepEqual(steps[0], [4, planFor(model, false).length, 7]);
+  assert.equal(whole.answers.length, planFor(model, false).length);
+  assert.equal(whole.answers[0].text, "Answer 1");
+  // Answers to other questions are not mixed in.
+  const other = await testModel(model, false, { ...deps(ask), before: [{ ...kept[0], id: "gone" }] });
+  assert.ok(!other.answers.some((a) => a.id === "gone"));
+});

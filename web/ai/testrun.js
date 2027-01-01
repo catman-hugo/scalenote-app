@@ -35,11 +35,15 @@ export function planFor(model, thinkToo, test = EVERYDAY) {
 export async function testModel(model, thinkToo, deps, step = () => {}, test = EVERYDAY) {
   const plan = planFor(model, thinkToo, test);
   const seeing = new Set(test.parts.filter((p) => p.needs === "vision").map((p) => p.id));
-  const answers = [];
+  // What an earlier, stopped run already asked is not asked again.
+  const answers = (deps.before || []).slice(0, plan.length);
+  if (answers.some((a, i) => a.id !== plan[i].question.id || a.think !== plan[i].think)) answers.length = 0;
+  const first = answers.length;
   let stopHere = false;
   for (const [at, { part, question, think }] of plan.entries()) {
+    if (at < first) continue;
     if (deps.stopped()) return null;
-    step(at, plan.length);
+    step(at, plan.length, answers.at(-1)?.speed || 0);
     const pictures = question.picture ? [deps.draw(question.picture)] : question.images || [];
     // Some questions go on after the first answer, like someone who is being helped.
     const turns = [question.question, ...(question.turns || [])];
@@ -73,6 +77,7 @@ export async function testModel(model, thinkToo, deps, step = () => {}, test = E
     }
     const said = history.filter((m) => m.role === "assistant").map((m) => m.text);
     answers.push({ part, id: question.id, think, mark: failed ? 0 : mark(question, turns.length > 1 ? said : answer.text), points: question.points || 1, text: (turns.length > 1 ? said.map((s, i) => `${i ? `[${turns[i]}] ` : ""}${s}`).join("\n\n") : answer.text).slice(0, 2500), speed: answer.speed, seconds: (deps.now() - began) / 1000, cut: answer.cut_off, failed });
+    deps.asked?.(answers);
     if (stopHere) break;
   }
   return { id: model.id, label: model.label, size: model.size + model.vision_size, answers };
