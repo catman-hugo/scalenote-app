@@ -57,7 +57,9 @@ pub fn request(messages: &[Message], vision: bool, think: bool, propose: bool) -
         "messages": out,
         "stream": true,
         "temperature": 0.3,
-        "max_tokens": if think { 4096 } else { 1024 },
+        // Enough for a long sum with its steps: with half of this, models were cut off in the middle of one.
+        // The engine ends an answer by itself when there is no room left.
+        "max_tokens": if think { 4096 } else { 2048 },
         "chat_template_kwargs": {"enable_thinking": think},
     });
     if propose {

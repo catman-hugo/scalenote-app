@@ -4,7 +4,11 @@ use crate::{Vault, VaultError};
 
 /// The longest text one change may put into a page.
 pub const MAX_CHANGE_BYTES: usize = 20_000;
-const EXCERPT_CHARS: usize = 1_200;
+/// Of a longer page the part around the first found word is handed on. Which pieces of it a model gets is
+/// chosen in web/ai/pieces.js, where it is known how much room there is.
+const TEXT_CHARS: usize = 60_000;
+/// More pages than this with a word in them say that the word is an ordinary one.
+const LOOK_AT: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Related {
@@ -23,35 +27,48 @@ fn key_words(question: &str) -> Vec<String> {
     words.sort_by_key(|w| std::cmp::Reverse(w.chars().count()));
     words.dedup();
     words.truncate(6);
+    // The end of a long word changes with its use ("mitochondrion", "mitochondria"), so it is left off.
+    for word in &mut words {
+        let letters = word.chars().count();
+        if letters >= 8 {
+            *word = word.chars().take(letters - 2).collect();
+        }
+    }
+    words.dedup();
     words
 }
 
 /// A piece of `text` around the first of `words` in it.
 fn excerpt(text: &str, words: &[String]) -> String {
+    if text.len() <= TEXT_CHARS {
+        return text.to_string();
+    }
     let lower = text.to_lowercase();
     let at = words.iter().filter_map(|w| lower.find(w.as_str())).min().unwrap_or(0);
     // Counted in letters, so a cut never falls inside one.
     let before = lower[..at].chars().count();
-    text.chars().skip(before.saturating_sub(EXCERPT_CHARS / 4)).take(EXCERPT_CHARS).collect()
+    text.chars().skip(before.saturating_sub(TEXT_CHARS / 4)).take(TEXT_CHARS).collect()
 }
 
 /// Up to `limit` other pages that share words with the question, best first.
 pub fn related(vault: &Vault, question: &str, open_page: &str, limit: usize) -> Vec<Related> {
     let words = key_words(question);
-    let mut scores: Vec<(String, String, usize)> = Vec::new();
+    let mut scores: Vec<(String, String, f64)> = Vec::new();
     for word in &words {
-        let Ok(found) = vault.search(word, 20) else { continue };
+        let Ok(found) = vault.search(word, LOOK_AT) else { continue };
+        // A word that stands on few pages says more about the subject than one that stands on many.
+        let worth = 1.0 / found.hits.len().max(1) as f64;
         for hit in found.hits {
             if hit.path == open_page {
                 continue;
             }
             match scores.iter_mut().find(|s| s.0 == hit.path) {
-                Some(score) => score.2 += 1,
-                None => scores.push((hit.path, hit.title, 1)),
+                Some(score) => score.2 += worth,
+                None => scores.push((hit.path, hit.title, worth)),
             }
         }
     }
-    scores.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+    scores.sort_by(|a, b| b.2.total_cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
     scores
         .into_iter()
         .filter_map(|(path, title, _)| {
@@ -168,6 +185,16 @@ mod tests {
         let found = related(&vault, "What do mitochondria do?", "Other.md", 3);
         assert_eq!(found.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(), ["Cells.md"]);
         assert!(related(&vault, "What do mitochondria do?", "Cells.md", 3).is_empty());
+        // Another form of the word, and a rare word before an ordinary one.
+        assert_eq!(related(&vault, "What is a mitochondrion?", "", 3).len(), 1);
+        for n in 0..6 {
+            std::fs::write(folder.join(format!("A{n}.md")), "What energy costs.\n").expect("write");
+        }
+        let first = related(&vault, "energy of mitochondria", "", 3);
+        assert_eq!(first.first().map(|r| r.path.as_str()), Some("Cells.md"));
+        let long = format!("{}needle{}", "é".repeat(70_000), "x".repeat(70_000));
+        let part = excerpt(&long, &["needle".to_string()]);
+        assert!(part.contains("needle") && part.chars().count() == TEXT_CHARS);
         apply(&vault, "Cells.md", "replace", "energy", "ATP").expect("applied");
         assert_eq!(std::fs::read_to_string(folder.join("Cells.md")).expect("read"), "Mitochondria make ATP.\n");
         assert_eq!(vault.history_list("Cells.md").expect("history").len(), 1);
