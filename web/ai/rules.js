@@ -2,9 +2,13 @@
 // sent with a question, and how a model's answer is read. No browser objects, so the unit
 // tests call these directly.
 
-// How much page text goes with a question. A small model on a small computer holds about four
-// thousand tokens at once, and each picture takes about a thousand of them.
-export const TEXT_BUDGET = { plain: 6000, withPictures: 2500 };
+import { pickPieces } from "./pieces.js";
+
+// How much text goes with a question, in characters. A small model on a small computer holds about four
+// thousand tokens at once, and each picture takes about a thousand of them. `large` is for a computer that holds
+// twice as much and has a graphics card: without one, reading that much would take minutes.
+export const TEXT_BUDGET = { plain: 6000, withPictures: 2500, large: 12000, largeWithPictures: 7000 };
+export const LARGE_GRAPHICS = 4e9;
 export const HISTORY_TURNS = 6;
 export const MEMORY_BUDGET = 1200;
 
@@ -84,32 +88,63 @@ const fenced = (tag, title, text) => `<${tag} title="${title.replace(/["<>]/g, "
 /** Whether anything of the notes goes with a question. `context` is as for buildMessages. */
 export const hasMaterial = (context) => Boolean([context.page, context.drawingNotes, context.slideText].some((text) => text?.trim()) || context.images?.length || context.related?.length);
 
-// Builds the messages for one question. `context` is { title, page, related, drawingNotes,
-// slideText, memory, images }. Returns { messages, cut } where `cut` says the page did not fit whole.
-export function buildMessages({ system, question, history = [], context = {} }) {
+/** How much fits on this device. `status` is the answer of ai_status. */
+export const isLarge = (status) => Boolean(!status.phone && status.context >= 8192 && status.vram >= LARGE_GRAPHICS);
+
+// Divides the room: the open page comes first, but what else was asked for keeps a part of it, or switching on
+// "other pages" would do nothing next to a long page.
+const OTHERS_SHARE = 0.4;
+const EARLIER_SHARE = 1 / 3;
+
+/**
+ * Builds the messages for one question. `context` is { title, page, related, drawingNotes, slideText, memory,
+ * images }, and `large` says that the device holds more. Returns { messages, cut, read }: `cut` says the page did
+ * not fit whole, and `read` holds the titles of the other pages that really went along.
+ */
+export function buildMessages({ system, question, history = [], context = {}, large = false }) {
   const images = context.images || [];
-  let room = images.length ? TEXT_BUDGET.withPictures : TEXT_BUDGET.plain;
-  let cut = false;
+  let room = large ? (images.length ? TEXT_BUDGET.largeWithPictures : TEXT_BUDGET.large) : images.length ? TEXT_BUDGET.withPictures : TEXT_BUDGET.plain;
+  const others = [["drawing-notes", context.title || "", context.drawingNotes, 1500], ["slide-text", context.title || "", context.slideText, 2000], ...(context.related || []).map((other) => ["other-page", other.title, other.excerpt, 1200])]
+    .filter(([, , text]) => text?.trim())
+    .map(([tag, title, text, most]) => ({ tag, title, text, size: Math.min(text.length, most) }));
+  const page = context.page?.trim() ? context.page : "";
+  const memory = (context.memory || "").trim() ? context.memory.slice(0, MEMORY_BUDGET) : "";
+  const asked = others.reduce((sum, other) => sum + other.size, 0);
+  room -= memory.length;
+
+  // The newest talk first, until its share is full: a long talk must not push the page out.
+  const before = [];
+  let talk = Math.max(Math.floor(room * EARLIER_SHARE), room - page.length - asked);
+  for (const message of history.slice(-HISTORY_TURNS).reverse()) {
+    const text = message.text.slice(0, Math.min(1500, talk));
+    if (!text) break;
+    before.unshift({ role: message.role, text, images: [] });
+    talk -= text.length;
+  }
+  // Several models refuse a talk that does not begin with the person.
+  while (before.length && before[0].role !== "user") before.shift();
+  room -= before.reduce((sum, message) => sum + message.text.length, 0);
+  // "And why is that?" is about what was asked before it.
+  const about = [question, history.findLast((m) => m.role === "user")?.text.slice(0, 300)].filter(Boolean).join(" ");
+
+  const forOthers = Math.min(asked, Math.max(room - page.length, Math.floor(room * OTHERS_SHARE)));
+  const picked = pickPieces(page, about, room - forOthers);
+
   const parts = [];
-  const add = (tag, title, text, atMost = room) => {
-    if (!text || !text.trim()) return false;
-    const limit = Math.min(room, atMost);
-    if (limit <= 0) return true;
-    const piece = text.slice(0, limit);
-    parts.push(fenced(tag, title, piece));
-    room -= piece.length;
-    return piece.length < text.length;
-  };
-  // What the person saved about how they learn goes first, so a long page cannot crowd it out.
-  add("memory", "", context.memory, MEMORY_BUDGET);
-  cut = add("page", context.title || "", context.page);
-  add("drawing-notes", context.title || "", context.drawingNotes, 1500);
-  add("slide-text", context.title || "", context.slideText, 2000);
-  for (const other of context.related || []) add("other-page", other.title, other.excerpt, 1200);
-  const before = history.slice(-HISTORY_TURNS).map((m) => ({ role: m.role, text: m.text.slice(0, 1500), images: [] }));
+  // What the person saved about how they learn goes first.
+  if (memory) parts.push(fenced("memory", "", memory));
+  if (page) parts.push(fenced("page", context.title || "", picked.text));
+  const read = [];
+  for (const other of others) {
+    const { text } = pickPieces(other.text, about, Math.floor((forOthers * other.size) / asked));
+    if (!text.trim()) continue;
+    parts.push(fenced(other.tag, other.title, text));
+    if (other.tag === "other-page") read.push(other.title);
+  }
   return {
     messages: [{ role: "system", text: system, images: [] }, ...before, { role: "user", text: [...parts, question].join("\n\n"), images }],
-    cut,
+    cut: picked.cut,
+    read,
   };
 }
 

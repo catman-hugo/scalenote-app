@@ -7,6 +7,7 @@ import { strings } from "../strings.js";
 import { row, section, segments, toggle } from "../settingparts.js";
 import { gigabytes } from "./rules.js";
 import { button, fill, make, sentence } from "./parts.js";
+import { isLarge } from "./rules.js";
 import { EVERYDAY, everything, mistakes, report, scoreTable, summary, testModel } from "./testrun.js";
 import { drawTestPicture } from "./testpictures.js";
 import { MAX_FILE, readPack } from "./testpack.js";
@@ -207,7 +208,7 @@ export function createModelTest(deps, modelsChanged) {
           modelsChanged();
         }
         if (stopped) break;
-        const result = await testModel(model, thinkToo, { ask: backend.aiAsk, stop: () => backend.aiCancel(), draw: drawTestPicture, now: () => Date.now(), stopped: () => stopped }, (at, questions) => tell(fill(w.asking, { ...place, question: at + 1, questions })), test);
+        const result = await testModel(model, thinkToo, { large: isLarge(status), ask: backend.aiAsk, stop: () => backend.aiCancel(), draw: drawTestPicture, now: () => Date.now(), stopped: () => stopped }, (at, questions) => tell(fill(w.asking, { ...place, question: at + 1, questions })), test);
         if (!result) break;
         results = [...results.filter((r) => r.id !== model.id), result];
         finished++;
@@ -222,6 +223,8 @@ export function createModelTest(deps, modelsChanged) {
     }
     if (results.length && failures.length) saved = await save();
     running = false;
+    // The last model would keep the graphics memory for minutes.
+    backend.aiOff();
     const trouble = failures.map((f) => `${f.label}: ${f.why}`).join(" ");
     tell(`${!saved ? w.notSaved : stopped ? (finished ? names(w.stopped) : w.stoppedEmpty) : results.length ? names(w.finished) : ""} ${trouble}`.trim());
     draw();

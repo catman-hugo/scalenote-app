@@ -138,7 +138,7 @@ export function readPack(raw) {
       const rule = Object.hasOwn(RULES, q?.rule?.type) ? RULES[q.rule.type](q.rule) : null;
       const images = list(q?.images).slice(0, 3);
       if (!rule || !text(q.question, 1) || !text(q.id, 1) || !images.every(picture) || ++count > MAX_QUESTIONS) return null;
-      return { id: text(q.id, 60), title: text(q.title, 200), page: text(q.page, 6000) || undefined, question: text(q.question, 4000), right: text(q.right, 500), points: q.points > 0 && q.points <= 100 ? q.points : 1, images, turns: list(q.turns).slice(0, 4).map((turn) => text(turn, 1000)).filter(Boolean), tutor: q.rule.type === "tutor", good: rule };
+      return { id: text(q.id, 60), title: text(q.title, 200), page: text(q.page, 300_000) || undefined, question: text(q.question, 4000), right: text(q.right, 500), points: q.points > 0 && q.points <= 100 ? q.points : 1, images, turns: list(q.turns).slice(0, 4).map((turn) => text(turn, 1000)).filter(Boolean), tutor: q.rule.type === "tutor", good: rule };
     }).filter(Boolean),
   })).filter((part) => part.id && part.name && part.questions.length);
   return parts.length ? { id: data.id, name: text(data.name, 60) || data.id, parts } : null;

@@ -1516,22 +1516,55 @@ label.setting-row:has(> .switch) { cursor: pointer; }
 .layout-hidden { display: none !important; }
 /* The top bar at the bottom: after the page, with its line on top instead. */
 [data-toolbar="bottom"] .topbar { order: 10; border-bottom: 0; border-top: 1px solid var(--line); }
-.maker-button:disabled { opacity: 0.5; cursor: default; }
-.setting-row.theme-maker { flex-direction: column; align-items: stretch; padding: var(--space-3) 0; }
-.theme-maker > h3 { margin: 0; font-size: var(--text-m); }
-.maker-body { display: flex; flex-direction: column; gap: var(--space-2); }
+/* One's own themes (thememaker.js): a list with small previews, and the box to make one. */
 .maker-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .maker-row input[type="text"] { flex: 1 1 10rem; min-width: 0; }
-.maker-colour { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.maker-colour input[type="color"] { width: 3rem; height: 2rem; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: transparent; }
-.maker-button { padding: var(--space-1) var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: var(--text); font: inherit; cursor: pointer; }
-.maker-button:hover { background: var(--bg-hover); }
-.maker-body > .maker-button { align-self: flex-start; }
-.maker-subtitle { margin: var(--space-2) 0 0; font-size: 0.9em; font-weight: 600; }
-.dialog .maker-check { margin: 0; padding: 0; list-style: none; font-size: 0.9em; }
+.maker-note:empty { display: none; }
+.theme-dialog { width: min(34rem, calc(100vw - 2 * var(--space-3))); max-height: calc(100dvh - 2 * var(--space-3)); overflow-y: auto; }
+.maker-form { display: flex; flex-direction: column; gap: var(--space-3); }
+.maker-form > h2, .maker-form > .dialog-actions { margin: 0; }
+.maker-form > .setting-row { padding: 0; border: 0; }
+.maker-form #themeKind { flex: 1; }
+.maker-form #themeKind .mode-option { flex: 1; }
+.maker-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--space-3); }
+.maker-group { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+.maker-group legend, .maker-subtitle { margin: 0 0 var(--space-1); padding: 0; font-size: var(--text-s); font-weight: 600; }
+.maker-colour { display: flex; align-items: center; gap: var(--space-2); min-height: 2.25rem; }
+.maker-colour label { display: flex; align-items: center; gap: var(--space-2); margin-right: auto; cursor: pointer; }
+.maker-colour input[type="color"] { flex: none; width: 2.5rem; height: 1.75rem; min-height: 0; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius); background: transparent; cursor: pointer; }
+.maker-reset { min-height: 0; padding: 0 var(--space-1); border-color: transparent; background: transparent; color: var(--accent); font-size: var(--text-s); }
+.maker-reading { font-size: var(--text-s); }
+.maker-reading-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.maker-reading summary { width: fit-content; color: var(--text-soft); cursor: pointer; }
+.dialog .maker-check { margin: 0; padding: 0; list-style: none; }
 .dialog .maker-check li { margin: 0; padding: 2px 0; }
+.maker-pass { color: var(--kind-ok); }
+.maker-check .maker-pass { color: inherit; }
 .maker-fail { color: var(--bad); font-weight: 600; }
-.maker-code { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+/* The colours are set on the box itself, so everything in it reads them the way the app does. */
+.maker-preview { display: grid; grid-template-columns: 8rem minmax(0, 1fr); overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--text); font-size: var(--text-s); line-height: 1.4; }
+.maker-preview-side { display: flex; flex-direction: column; gap: 2px; padding: var(--space-2); border-right: 1px solid var(--line); background: var(--bg-side); }
+.maker-preview-side > div { padding: 2px var(--space-2); border-radius: var(--radius); }
+.maker-preview-side > .is-chosen { background: var(--accent-soft); }
+.maker-preview-page { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); }
+.maker-preview-page strong { font-size: var(--text-l); }
+.maker-preview-page small { color: var(--text-soft); }
+.maker-preview-page p { margin: 0; }
+.maker-preview-page mark { background: var(--highlight); color: inherit; }
+.maker-preview-link { color: var(--accent); text-decoration: underline; }
+.maker-preview-last { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.maker-preview-page code { padding: 2px var(--space-1); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-code); }
+.maker-preview-button { padding: 2px var(--space-2); border-radius: var(--radius); background: var(--accent); color: var(--accent-text); }
+/* In the list the same picture, small: only its shapes and colours are left to see. */
+.theme-row .maker-preview { flex: none; width: 5.5rem; height: 3.25rem; grid-template-columns: 1.75rem minmax(0, 1fr); font-size: 0; }
+.theme-row .maker-preview-side { gap: 3px; padding: 5px 3px; }
+.theme-row .maker-preview-side > div { height: 5px; padding: 0; border-radius: 1px; }
+.theme-row .maker-preview-side > div:not(.is-chosen) { background: var(--line); }
+.theme-row .maker-preview-page { gap: 4px; padding: 6px; }
+.theme-row .maker-preview-page strong { width: 60%; height: 5px; overflow: hidden; font-size: 0; background: var(--text); }
+.theme-row .maker-preview-page small { width: 90%; height: 3px; overflow: hidden; font-size: 0; background: var(--text-soft); }
+.theme-row .maker-preview-page p, .theme-row .maker-preview-page code { display: none; }
+.theme-row .maker-preview-button { width: 1.25rem; height: 8px; margin-left: auto; padding: 0; }
 @media (max-width: 640px) {
   /* On a phone the settings fill the screen: first a list of the groups, then one group as its own page. */
   /* It covers the whole screen, so it keeps clear of the clock and the system bars itself. */

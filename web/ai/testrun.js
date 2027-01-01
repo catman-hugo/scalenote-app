@@ -15,10 +15,10 @@ export const LONGEST_THINKING = 10 * 60 * 1000;
 export const EVERYDAY = { id: "", name: w.everyday, parts: PARTS.map((p) => ({ ...p, name: w.parts[p.id] })) };
 
 /** What is sent for a question: the same as the panel sends for it. `history` is what was said before it. */
-export function requestFor(question, { pictures = [], think = false, asked = question.question, history = [] } = {}) {
+export function requestFor(question, { pictures = [], think = false, asked = question.question, history = [], large = false } = {}) {
   const context = { title: question.title, page: question.page, images: pictures };
   const system = [question.change ? `${t.system} ${t.systemChange} ${t.systemShape}` : hasMaterial(context) ? t.system : t.systemPlain, question.tutor && t.systemTutor, question.cards && t.systemCards].filter(Boolean).join("\n\n");
-  return { vision: pictures.length > 0, think, propose: Boolean(question.change), messages: buildMessages({ system, question: asked, history, context }).messages };
+  return { vision: pictures.length > 0, think, propose: Boolean(question.change), messages: buildMessages({ system, question: asked, history, context, large }).messages };
 }
 
 /** What a model is asked: [{ part, question, think }]. Pictures come last, since the model is loaded again for them. */
@@ -54,7 +54,7 @@ export async function testModel(model, thinkToo, deps, step = () => {}, test = E
     let failed = "";
     try {
       for (const asked of turns) {
-        answer = await deps.ask({ model: model.id, ...requestFor(question, { pictures, think, asked, history }) });
+        answer = await deps.ask({ model: model.id, ...requestFor(question, { pictures, think, asked, history, large: deps.large }) });
         history.push({ role: "user", text: asked }, { role: "assistant", text: answer.text });
       }
     } catch (error) {
