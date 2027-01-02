@@ -32,9 +32,22 @@ function readHalf(test, model) {
     return [];
   }
 }
+// This storage holds about five megabytes. When it is full, the results of other files of questions make room:
+// those are pages in the notes already. Only when even that is not enough, nothing is kept.
+function store(test, key, value) {
+  const text = JSON.stringify(value);
+  try {
+    localStorage.setItem(key, text);
+  } catch {
+    for (const other of Object.keys(localStorage)) {
+      if (other.startsWith(KEPT) && other !== keyOf(test) && !other.startsWith(`${keyOf(test)}:half:`)) localStorage.removeItem(other);
+    }
+    localStorage.setItem(key, text);
+  }
+}
 function keepHalf(test, model, answers) {
   try {
-    if (answers) localStorage.setItem(halfOf(test, model), JSON.stringify(answers));
+    if (answers) store(test, halfOf(test, model), answers);
     else localStorage.removeItem(halfOf(test, model));
   } catch {
     // Then it starts again from the first question.
@@ -60,7 +73,7 @@ function readKept(test) {
 }
 function keep(test, results) {
   try {
-    localStorage.setItem(keyOf(test), JSON.stringify(results));
+    store(test, keyOf(test), results);
   } catch {
     // The report in the notes is what counts.
   }

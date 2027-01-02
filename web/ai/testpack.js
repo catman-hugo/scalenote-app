@@ -133,6 +133,7 @@ export function readPack(raw) {
     id: text(part?.id, 20),
     name: text(part?.name, 60),
     inTotal: part?.inTotal === true,
+    thinks: part?.thinks === true,
     needs: part?.needs === "vision" ? "vision" : undefined,
     questions: list(part?.questions).map((q) => {
       const rule = Object.hasOwn(RULES, q?.rule?.type) ? RULES[q.rule.type](q.rule) : null;
