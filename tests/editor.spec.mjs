@@ -11188,6 +11188,19 @@ await test("own themes: made in a box with a preview, nothing changes until Save
   assert.equal(await shown("--bg"), "#f9f7f4");
   assert.equal(await shown("--bg-side"), "#e8e5e1");
   assert.match(await page.textContent(".maker-reading-line"), /Easy to read/);
+  // The preview stands beside the colours on a wide screen and under them on a narrow one; nothing sticks out.
+  const was = page.viewportSize();
+  for (const [width, height, beside] of [[1280, 760, true], [800, 1240, false], [412, 850, false]]) {
+    await page.setViewportSize({ width, height });
+    const at = await page.evaluate(() => {
+      const box = (query) => document.querySelector(query).getBoundingClientRect();
+      const dialog = document.getElementById("themeBox");
+      return { groups: box("#themeBox .maker-groups"), seen: box("#themeBox .maker-preview"), wide: dialog.scrollWidth - dialog.clientWidth, dialog: box("#themeBox") };
+    });
+    assert.equal(at.seen.left >= at.groups.right, beside, `${width}`);
+    assert.ok(at.wide <= 0 && at.dialog.left >= 0 && at.dialog.right <= width, `${width}`);
+  }
+  await page.setViewportSize(was);
   // A colour changes the preview and not the app; Cancel leaves nothing.
   await set("bg", "#e8f0e4");
   assert.equal(await shown("--bg"), "#e8f0e4");

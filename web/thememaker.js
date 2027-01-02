@@ -141,7 +141,12 @@ function openMaker({ title, theme, fresh, save }) {
   }
 
   const form = make("form", "maker-form");
-  form.append(make("h2", "", title), name);
+  // Beside each other where there is room: what to choose, and what it looks like.
+  const columns = make("div", "maker-columns");
+  const choose = make("div", "maker-side");
+  const look = make("div", "maker-side");
+  columns.append(choose, look);
+  choose.append(name);
   if (fresh) {
     const from = make("select");
     from.id = "themeStart";
@@ -150,13 +155,15 @@ function openMaker({ title, theme, fresh, save }) {
       now = { ...(from.value ? builtIn(from.value) : normalizeCustomTheme(theme)), name: "" };
       paint();
     });
-    form.append(row(s.startFrom, from));
+    choose.append(row(s.startFrom, from));
   }
   const actions = make("div", "dialog-actions");
   const keep = make("button", "primary", s.save);
   keep.type = "submit";
   actions.append(button(s.cancel, () => dialog.close()), keep);
-  form.append(kind, groups, make("h3", "maker-subtitle", s.preview), seen, check, actions);
+  choose.append(kind, groups);
+  look.append(make("h3", "maker-subtitle", s.preview), seen, check);
+  form.append(make("h2", "", title), columns, actions);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     save(normalizeCustomTheme({ ...now, name: name.value }));
