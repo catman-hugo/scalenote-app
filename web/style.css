@@ -1520,10 +1520,13 @@ label.setting-row:has(> .switch) { cursor: pointer; }
 .maker-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .maker-row input[type="text"] { flex: 1 1 10rem; min-width: 0; }
 .maker-note:empty { display: none; }
-.theme-dialog { width: min(34rem, calc(100vw - 2 * var(--space-3))); max-height: calc(100dvh - 2 * var(--space-3)); overflow-y: auto; }
+.theme-dialog { width: min(64rem, calc(100vw - 2 * var(--space-3))); max-width: none; box-sizing: border-box; max-height: calc(100dvh - 2 * var(--space-3)); overflow-y: auto; }
 .maker-form { display: flex; flex-direction: column; gap: var(--space-3); }
 .maker-form > h2, .maker-form > .dialog-actions { margin: 0; }
-.maker-form > .setting-row { padding: 0; border: 0; }
+.maker-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-5); }
+.maker-side { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.maker-side > .setting-row { padding: 0; border: 0; }
+.maker-seen > .maker-preview { min-height: 18rem; }
 .maker-form #themeKind { flex: 1; }
 .maker-form #themeKind .mode-option { flex: 1; }
 .maker-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--space-3); }
@@ -1565,6 +1568,11 @@ label.setting-row:has(> .switch) { cursor: pointer; }
 .theme-row .maker-preview-page small { width: 90%; height: 3px; overflow: hidden; font-size: 0; background: var(--text-soft); }
 .theme-row .maker-preview-page p, .theme-row .maker-preview-page code { display: none; }
 .theme-row .maker-preview-button { width: 1.25rem; height: 8px; margin-left: auto; padding: 0; }
+@media (max-width: 860px) {
+  .theme-dialog { width: min(40rem, calc(100vw - 2 * var(--space-3))); }
+  .maker-columns { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .maker-seen > .maker-preview { min-height: 0; }
+}
 @media (max-width: 640px) {
   /* On a phone the settings fill the screen: first a list of the groups, then one group as its own page. */
   /* It covers the whole screen, so it keeps clear of the clock and the system bars itself. */
